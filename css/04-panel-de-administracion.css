@@ -506,6 +506,15 @@ body.es-sso #gr-nuevo, body.es-sso #gr-subir, body.es-sso #gr-empresas{display:n
 .sg-ppa-det .sg-ppa-sect:first-child{margin-top:0;}
 .sg-ppa-det .sg-ppa-sect span{font-size:11px;font-weight:500;color:var(--text-tertiary);} .sg-ppa-det .sg-ppa-sect .ve{color:#DC2626;} .sg-ppa-det .sg-ppa-sect .pv{color:#D97706;}
 .sg-ppa-det .sg-ppa-grupo{color:#7C3AED;font-weight:600;}
+/* 29-11-2026 · tarjetas de medidas: color suave por estado, id en gris y fecha de vencimiento */
+.sg-ppa-det > div.ve{background:#FEF2F2;border-color:#FECACA;border-left:4px solid #EF4444;}
+.sg-ppa-det > div.pv{background:#FFFBEB;border-color:#FDE68A;border-left:4px solid #F59E0B;}
+.sg-ppa-det > div.ok{background:#F0FDF4;border-color:#BBF7D0;border-left:4px solid #10B981;}
+.sg-ppa-det > div > b{font-size:12.5px;line-height:1.3;}
+.sg-ppa-det .sg-ppa-id{color:#94A3B8 !important;font-size:10.5px;font-weight:600;letter-spacing:.3px;}
+.sg-ppa-det .sg-ppa-vence{color:#B45309 !important;font-weight:700;margin:2px 0;}
+.sg-ppa-det .sg-ppa-vence.pasada{color:#DC2626 !important;}
+.sg-ppa-det .sg-ppa-vence.ok{color:#16A34A !important;}
 .sg-tu-area .barra .sg-ppa-kpis{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px;font-weight:500;color:var(--text-tertiary);}
 .sg-tu-area .barra .sg-ppa-kpis span{font-size:11px;font-weight:500;}
 .sg-tu-area .barra .sg-ppa-kpis b{color:var(--text-primary,#0F172A);}
@@ -708,6 +717,70 @@ body.es-sso #gr-nuevo, body.es-sso #gr-subir, body.es-sso #gr-empresas{display:n
 /* 🪜 Implementación por comuna (SQL 124) */
 #implementacion-panel{position:absolute;top:60px;left:0;right:0;bottom:0;z-index:350;background:var(--bg-light);display:none;flex-direction:column;color:var(--text-primary);}
 #implementacion-panel.show{display:flex;}
+/* 🔎 Auditoría y control del sistema (29-11-2026, js/44, SQL 206) — solo Administrador */
+#auditoria-panel{position:absolute;top:60px;left:0;right:0;bottom:0;z-index:350;background:var(--bg-light);display:none;flex-direction:column;color:var(--text-primary);}
+#auditoria-panel.show{display:flex;}
+#aud-cuerpo{padding:12px 14px 30px;}
+.aud-filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px;}
+.aud-filtros select,.aud-filtros input[type=search]{padding:6px 9px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:13px;color:var(--text-primary);}
+.aud-filtros input[type=search]{min-width:200px;}
+.aud-chk{font-size:13px;display:flex;align-items:center;gap:5px;cursor:pointer;}
+.aud-esc{display:inline-flex;border:1px solid var(--border);border-radius:9px;overflow:hidden;}
+.aud-esc button{border:0;background:#fff;padding:6px 12px;font-size:13px;cursor:pointer;color:#475569;font-weight:600;}
+.aud-esc button+button{border-left:1px solid var(--border);}
+.aud-esc button.on.esc-Verde{background:#10B981;color:#fff;}
+.aud-esc button.on.esc-Amarilla{background:#F59E0B;color:#fff;}
+.aud-esc button.on.esc-Roja{background:#EF4444;color:#fff;}
+.aud-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px;}
+.aud-kpi{background:#fff;border:1px solid var(--border);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;}
+.aud-kpi b{font-size:22px;line-height:1.1;}
+.aud-kpi b small{font-size:13px;color:#64748B;font-weight:600;}
+.aud-kpi span{font-size:12px;color:#64748B;}
+.aud-tabla-wrap{overflow:auto;background:#fff;border:1px solid var(--border);border-radius:12px;}
+.aud-tabla{width:100%;border-collapse:collapse;font-size:12.5px;}
+.aud-tabla th{position:sticky;top:0;z-index:1;background:#F1F5F9;color:#334155;text-align:left;padding:8px;font-size:11.5px;border-bottom:1px solid var(--border);white-space:nowrap;}
+.aud-tabla td{padding:7px 8px;border-bottom:1px solid #EEF2F7;vertical-align:top;}
+.aud-tabla td.num{text-align:center;white-space:nowrap;}
+.aud-tabla td.num b{display:block;font-size:14px;}
+.aud-tabla td.num small{display:block;color:#64748B;font-size:11px;}
+.aud-area td{background:#ECFDF5;color:#0F766E;border-top:2px solid #A7F3D0;padding:8px 10px;}
+.aud-subg{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#0F766E;color:#fff;font-size:11px;font-weight:700;}
+.aud-area-res{float:right;font-size:12px;color:#334155;}
+.aud-fila{cursor:pointer;}
+.aud-fila:hover td,.aud-fila.abierta td{background:#F8FAFC;}
+.aud-prio{display:inline-block;padding:2px 8px;border-radius:9px;font-size:11.5px;font-weight:700;white-space:nowrap;}
+.aud-prio-sin{background:#F1F5F9;color:#64748B;}
+.aud-cop{white-space:nowrap;color:#94A3B8;}
+.aud-cop span.on{color:#0F172A;font-weight:800;}
+.aud-cop i{margin:0 4px;font-style:normal;}
+.aud-nivel{display:inline-block;min-width:38px;text-align:center;padding:2px 8px;border-radius:9px;font-weight:800;color:#fff;background:var(--c);}
+.aud-inst{min-width:230px;}
+.aud-tot{font-weight:700;margin-bottom:3px;}
+.aud-chip{display:inline-block;margin:2px 4px 2px 0;padding:1px 7px 1px 6px;border-radius:9px;border-left:4px solid var(--c);background:#F8FAFC;font-size:11px;white-space:nowrap;}
+.aud-mas{display:inline-block;margin:2px 0;padding:1px 6px;border-radius:9px;background:#E2E8F0;font-size:11px;}
+.aud-cero{color:#EF4444;font-weight:700;}
+.aud-sc{color:#B45309 !important;}
+.aud-usrs{min-width:170px;}
+.aud-usr{display:inline-block;margin:2px 4px 2px 0;padding:1px 7px;border-radius:9px;background:#FCE7F3;color:#9D174D;font-size:11px;white-space:nowrap;}
+.aud-det td{background:#F8FAFC;}
+.aud-det-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;padding:4px 2px;}
+.aud-det-grid h5{margin:6px 0 4px;font-size:12px;color:#0F766E;}
+.aud-ctl{list-style:none;margin:0;padding:0;font-size:12px;}
+.aud-ctl li.no{color:#B91C1C;}
+.aud-mini{border-collapse:collapse;font-size:11.5px;width:100%;}
+.aud-mini th,.aud-mini td{padding:3px 6px;border-bottom:1px solid #E2E8F0;text-align:left;}
+.aud-pt{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;}
+.aud-nota{margin-top:10px;font-size:11.5px;color:#64748B;}
+/* 206c: figuras y rutas CMPC / SIGEI */
+.aud-figs{display:inline-flex;flex-wrap:wrap;gap:4px;white-space:nowrap;}
+.aud-f{display:inline-block;padding:1px 6px;border-radius:8px;background:#F1F5F9;font-size:11px;font-weight:700;color:#334155;}
+.aud-f.cero{color:#CBD5E1;font-weight:500;}
+.aud-figs.grande .aud-f{font-size:14px;padding:2px 7px;}
+.aud-tabla th.aud-th-cmpc{background:#ECFDF5;color:#166534;}
+.aud-tabla th.aud-th-sigei{background:#FEF2F2;color:#B91C1C;}
+.aud-tabla td.aud-td-cmpc{background:#F7FEF9;}
+.aud-tabla td.aud-td-sigei{background:#FFF8F8;}
+.aud-sig{color:#B91C1C !important;font-weight:600;}
 /* 👥 Turnos de Gestores (20-10-2026, SQL 134) */
 /* 🗺️ Descargas geográficas (02-11-2026) */
 #descargas-panel{position:absolute;top:60px;left:0;right:0;bottom:0;z-index:350;background:var(--bg-light);display:none;flex-direction:column;color:var(--text-primary);}

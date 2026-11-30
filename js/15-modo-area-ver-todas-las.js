@@ -170,6 +170,9 @@ const MENU_MODULOS = [
     nota: () => state.perfil && state.perfil.perfil === 'Administrador' ? 'Todas las áreas' : esSupervisor_() ? 'Su empresa en sus áreas' : 'Sus áreas' },
   { id: 'tab-bitacoraind', grupo: '📋 Bitácora', nombre: 'Indicadores de la Bitácora (avance, horas, sin apertura)', ver: () => puedeBitacoraWeb_(), nivel: () => 'ver',
     nota: () => state.perfil && state.perfil.perfil === 'Administrador' ? 'Todas las áreas' : esSupervisor_() ? 'Su empresa en sus áreas' : 'Sus áreas' },
+  // 🔎 Auditoría y control del sistema (29-11-2026, SQL 206, js/44): solo el Administrador (no al simular otro perfil)
+  { id: 'tab-auditoria', grupo: '⚙️ Administración', nombre: 'Auditoría y control del sistema (nivel de información por área y comuna)',
+    ver: () => !!(state.perfil && state.perfil.perfil === 'Administrador'), nivel: () => 'ver' },
   { id: 'tab-admin', grupo: '⚙️ Administración', nombre: 'Administración del sistema', ver: () => !!(state.perfil && state.perfil.perfil === 'Administrador'), nivel: () => 'editar' },
 ];
 /** ¿Se ve el menú? La Asociación de Agricultores ve SOLO 🌾 Agricultores (y los menús marcados con asoc: true). */

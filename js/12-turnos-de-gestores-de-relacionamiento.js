@@ -1,7 +1,8 @@
 /* ==================== 👥 TURNOS DE GESTORES DE RELACIONAMIENTO (Planificador CMPC ▾, 20-10-2026, SQL 134 · 21-11-2026, SQL 185) ====================
  * Cada área de relacionamiento programa a sus gestores (gestores_relacionamiento.area, puede traer varias « / »).
  * 21-11-2026 (SQL 185):
- *   · Se ve la TEMPORADA completa (Diciembre → Marzo) y solo los días que se programan: SÁBADOS, DOMINGOS y FERIADOS (tabla feriados).
+ *   · Se ve la TEMPORADA completa (Noviembre → Marzo desde el 28-11-2026; antes Dic → Mar) y solo los días que se programan: SÁBADOS,
+ *     DOMINGOS y FERIADOS (tabla feriados). Pinceles: solo «Turno» y «Borrar» (TG_PINCELES).
  *   · Días anteriores a hoy: bloqueados 🔒 (solo el Administrador los cambia).
  *   · Programan: Administrador, el JEFE DE ÁREA del área (no Subgerentes ni GRT) y el DELEGADO DE PREVENCIÓN del área
  *     (Administración › 🦺 Delegados de prevención). A quien no puede editar se le indica a qué delegado informar.
@@ -13,7 +14,11 @@ const TG_ESTADOS = {
   licencia: { t: 'Licencia', l: 'LM', bg: '#DC2626', fg: '#fff' },
   capacitacion: { t: 'Capacitación', l: 'C', bg: '#7C3AED', fg: '#fff' },
 };
-const TG_MESES_TEMPORADA = [[0, 11], [1, 0], [1, 1], [1, 2]];   // [año +, mes]: Dic del año T, Ene–Mar del año T+1
+// 28-11-2026 (pedido del usuario): solo se programan TURNOS (pincel «Turno» + «Borrar»). Los demás estados se dejan aquí únicamente para MOSTRAR
+// los días que ya se guardaron con ellos (no hay pincel para crearlos).
+const TG_PINCELES = ['turno'];
+// [año +, mes]: Nov y Dic del año T, Ene–Mar del año T+1 (28-11-2026: se sumó noviembre)
+const TG_MESES_TEMPORADA = [[0, 10], [0, 11], [1, 0], [1, 1], [1, 2]];
 const TG_MES_NOMBRE = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 state.tg = { temporada: null, area: '', pincel: 'turno', turnos: {}, feriados: {}, listeners: false, sinSql: false, pendientes: new Map(), timer: null, pintando: false };
 /** Temporada vigente = año de su Diciembre (Abr–Dic → este año; Ene–Mar → el anterior). */
@@ -58,7 +63,7 @@ function tgDiasTemporada_() {
   });
   return dias;
 }
-function tgRango_() { const T = state.tg.temporada; return [T + '-12-01', (T + 1) + '-03-31']; }
+function tgRango_() { const T = state.tg.temporada; return [T + '-11-01', (T + 1) + '-03-31']; }
 
 async function abrirTurnosGestores_() {
   const S = state.tg;
@@ -90,14 +95,15 @@ async function abrirTurnosGestores_() {
 }
 function pintarPincelesTg_() {
   const S = state.tg, cont = document.getElementById('tg-pinceles');
-  cont.innerHTML = Object.keys(TG_ESTADOS).map(k => '<button data-tg-pincel="' + k + '"' + (S.pincel === k ? ' class="on"' : '') + ' title="Pintar «' + TG_ESTADOS[k].t + '»"><i style="background:' + TG_ESTADOS[k].bg + '"></i>' + TG_ESTADOS[k].t + '</button>').join('') +
+  if (!TG_PINCELES.includes(S.pincel) && S.pincel !== 'borrar') S.pincel = 'turno';
+  cont.innerHTML = TG_PINCELES.map(k => '<button data-tg-pincel="' + k + '"' + (S.pincel === k ? ' class="on"' : '') + ' title="Pintar «' + TG_ESTADOS[k].t + '»"><i style="background:' + TG_ESTADOS[k].bg + '"></i>' + TG_ESTADOS[k].t + '</button>').join('') +
     '<button data-tg-pincel="borrar"' + (S.pincel === 'borrar' ? ' class="on"' : '') + ' title="Borrar el día"><i style="background:#fff;border:1px dashed #94A3B8;"></i>Borrar</button>';
 }
 
 async function cargarTurnosGestores_() {
   const S = state.tg, est = document.getElementById('tg-estado'), cuerpo = document.getElementById('tg-cuerpo');
   est.textContent = 'Cargando…';
-  document.getElementById('tg-mes').textContent = 'Temporada Dic ' + S.temporada + ' – Mar ' + (S.temporada + 1);
+  document.getElementById('tg-mes').textContent = 'Temporada Nov ' + S.temporada + ' – Mar ' + (S.temporada + 1);
   await cargarGestoresRutas_(true);
   if (state.gest.sinSql) { cuerpo.innerHTML = '<div class="gr-aviso">⚠️ Falta ejecutar en Supabase el SQL 128 (catálogo de gestores).</div>'; est.textContent = 'Error'; return; }
   const [ini, fin] = tgRango_();
@@ -180,7 +186,8 @@ function renderTurnosGestores_() {
           '<td class="tg-tot" data-tg-tot="' + g.id + '"></td></tr>';
       }).join('') +
       '</tbody><tfoot><tr><td class="tg-nom">Gestores de turno</td>' + dias.map(x => '<td data-tg-cob="' + x.f + '"></td>').join('') + '<td></td></tr></tfoot></table></div>' +
-    '<div class="tg-ley">' + Object.keys(TG_ESTADOS).map(k => '<span><i style="background:' + TG_ESTADOS[k].bg + '"></i>' + TG_ESTADOS[k].l + ' = ' + TG_ESTADOS[k].t + '</span>').join('') +
+    // Leyenda: Turno + los estados antiguos que aún aparezcan en los días visibles
+    '<div class="tg-ley">' + Object.keys(TG_ESTADOS).filter(k => TG_PINCELES.includes(k) || Object.values(S.turnos).some(t => t.estado === k)).map(k => '<span><i style="background:' + TG_ESTADOS[k].bg + '"></i>' + TG_ESTADOS[k].l + ' = ' + TG_ESTADOS[k].t + '</span>').join('') +
       '<span>🎉 = feriado</span><span>🔒 días pasados: solo el Administrador</span><span>• = con horario o nota</span>' +
       (algunoEditable ? '<span>✏️ Elige el pincel arriba y haz clic o arrastra sobre los días · doble clic = horario / nota · se guarda solo</span>' : '<span>👁️ Solo lectura: para cambiar un turno, informa al delegado de prevención de tu área</span>') + '</div>';
   renderTotalesTg_();

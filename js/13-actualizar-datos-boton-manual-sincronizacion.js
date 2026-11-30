@@ -115,6 +115,7 @@ async function actualizarDatos_(origen) {
     else if (/^bitacora/.test(vista)) tareas.push(correr(() => cargarBitacoraWeb_()));
     else if (vista === 'agradmin') tareas.push(correr(() => abrirAdminAgricultores_(true)));
     else if (/^ppa/.test(vista)) tareas.push(correr(() => abrirPpa_(vista, true)));
+    else if (vista === 'auditoria') tareas.push(correr(() => cargarAuditoriaControl_(true)));
     else if (vista === 'planificador') {
       tareas.push(correr(async () => {
         await cargarRecursosPlanificador_();
@@ -149,6 +150,7 @@ function mostrarVista_(vista, modoMapa) {
   if (/^bitacora/.test(vista) && !puedeBitacoraWeb_()) vista = 'dashboard';   // 📋 Bitácora ▾ (js/42)
   if (/^ppa/.test(vista) && !puedePpa_()) vista = 'dashboard';   // 📋 PPA (js/38)
   if (vista === 'admin' && state.perfil.perfil !== 'Administrador') vista = 'dashboard';
+  if (vista === 'auditoria' && !puedeAuditoriaControl_()) vista = 'dashboard';   // 🔎 Auditoría y control (js/44, SQL 206)
   if (vista === 'patrullajes' && !esAdminOJefe_()) vista = 'dashboard';   // 17-10-2026: también Jefe de Área
   // Turnos y Planificador gráfico: según perfil + permisos por usuario (SQL 83).
   if (vista === 'turnos' && !((puedeGestionarTurnos_() || esSupervisor_()) && puedeVerModulo_('turnos'))) vista = 'dashboard';
@@ -225,6 +227,8 @@ function mostrarVista_(vista, modoMapa) {
   if (apP) apP.classList.toggle('show', vista === 'agradmin');
   const ppaP = document.getElementById('ppa-panel');
   if (ppaP) ppaP.classList.toggle('show', /^ppa/.test(vista));
+  const audP = document.getElementById('auditoria-panel');
+  if (audP) audP.classList.toggle('show', vista === 'auditoria');
   document.body.classList.toggle('modo-dashboard', !esMapa);
   actualizarBotonLogoMunicipal_();
   const esVisor = esMapa && state.modoMapa === 'visor';
@@ -262,6 +266,7 @@ function mostrarVista_(vista, modoMapa) {
   else if (/^bitacora/.test(vista)) abrirBitacoraWeb_(vista);
   else if (vista === 'agradmin') abrirAdminAgricultores_();
   else if (/^ppa/.test(vista)) abrirPpa_(vista);
+  else if (vista === 'auditoria') abrirAuditoriaControl_();
   else setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 60);
 
   // Mostrar/ocultar controles del mapa según la vista activa

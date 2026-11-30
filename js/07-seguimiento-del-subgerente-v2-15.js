@@ -593,7 +593,24 @@ function sgPpaMedida_(a, hoy, mesAct) {
   const porVencer = !vencida && pendMes > 0 && av < exig + pendMes;
   const metaTot = ppaMetaPeriodo_(id);   // 19-11-2026: meta de todo el período (avance general)
   return { a, exig, av, lleva: Math.min(av, exig), metaTot, llevaGen: Math.min(av, metaTot), vencida, porVencer,
-    falta: Math.max(0, exig - av), faltaMes: Math.max(0, exig + pendMes - av) };
+    falta: Math.max(0, exig - av), faltaMes: Math.max(0, exig + pendMes - av), vence: sgPpaVence_(a, av, hoy) };
+}
+/** 29-11-2026 · Vencimiento de la meta pendiente: la PRIMERA quincena (o mes, si la medida es mensual) cuya meta acumulada supera el
+ *  avance cargado. Devuelve { fin, txt, pasada } (fin = último día de esa quincena / mes) o null si ya cumplió todo el período. */
+function sgPpaVence_(a, av, hoy) {
+  const id = a.id_ppa, mensual = a.frecuencia === 'Mensual';
+  let acum = 0;
+  for (const q of ppaQuincenas_()) {
+    const m = ppaMetaQ_(id, q.mes, q.per); if (!m) continue;
+    acum += m;
+    if (acum > av) {
+      const mes = ppaMesTxt_(q.mes).toLowerCase();
+      const ini = mensual ? q.mes : q.ini;
+      const txt = mensual ? 'mes de ' + mes : (q.per === 'Q1' ? '1ª' : '2ª') + ' quincena de ' + mes;
+      return { fin: q.fin, ini, txt, pasada: q.fin < hoy };
+    }
+  }
+  return null;
 }
 /** Subgerencia del tablero: la del Seguimiento; en el PPA › Tablero de Avance, ninguna (manda el alcance del usuario). */
 function sgPpaSubg_() { return state.sg.ppaHost === 'ppa' ? '' : sgSubgActiva_(); }
@@ -1049,7 +1066,14 @@ function sgPpaModalPendientes_(k, filtro) {
         const estado = m.vencida ? ['⏰ ', '', 'Vencida · faltan ' + n(m.falta)]
           : m.porVencer ? ['⏳ ', ' style="color:#D97706;"', 'Por vencer · faltan ' + n(m.faltaMes) + ' antes de fin de mes']
           : m.exig > 0 ? ['✅ ', ' style="color:#16A34A;"', 'Al día'] : ['⚪ ', ' style="color:var(--text-tertiary);"', 'Aún sin metas vencidas'];
-        return '<div><b>' + estado[0] + escapeHtml_(m.a.id_ppa) + '</b><span>' + escapeHtml_(m.a.accion) + '</span>' +
+        // 29-11-2026: la descripción de la medida va como título, el id en gris; fecha de vencimiento de la meta (quincena o mes) y color suave por estado
+        const clase = m.vencida ? 've' : m.porVencer ? 'pv' : m.exig > 0 ? 'ok' : '';
+        const v = m.vence;
+        const vence = v ? '<small class="sg-ppa-vence' + (v.pasada ? ' pasada' : '') + '">📅 ' + (v.pasada ? 'Venció el ' : 'Vence el ') + ppaFechaTxt_(v.fin) +
+            ' · ' + escapeHtml_(v.txt) + ' (' + ppaFechaTxt_(v.ini).slice(0, 5) + ' al ' + ppaFechaTxt_(v.fin).slice(0, 5) + ')</small>'
+          : (m.metaTot > 0 ? '<small class="sg-ppa-vence ok">📅 Meta del período cumplida</small>' : '<small class="sg-ppa-vence">📅 Sin metas con fecha</small>');
+        return '<div class="' + clase + '"><b>' + estado[0] + escapeHtml_(m.a.accion || m.a.id_ppa) + '</b><small class="sg-ppa-id">' + escapeHtml_(m.a.id_ppa) + '</small>' +
+          vence +
           '<small class="sg-ppa-grupo">🗂️ ' + escapeHtml_(m.a.grupo || 'Sin grupo plan') + (x.k && x.k.startsWith('G_') ? ' · 🧭 ' + escapeHtml_(aTitulo_(m.a.area_nombre || m.a.area || '')) : '') + '</small>' +
           '<em' + estado[1] + '>' + estado[2] + '</em>' +
           '<small>Lleva ' + n(m.av) + ' de ' + n(m.exig) + ' a la fecha</small>' +

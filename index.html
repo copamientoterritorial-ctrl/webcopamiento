@@ -628,6 +628,24 @@
     <div class="gr-cuerpo" id="im-cuerpo" style="overflow:auto;"><div class="tb-vacio">Cargando…</div></div>
   </div>
 
+  <!-- 🔎 Auditoría y control del sistema (29-11-2026, SQL 206, js/44): SOLO Administrador. Nivel de información por Área de
+       Relacionamiento › Comuna (orden por prioridad): copamiento, rutas y km por institución, CMPC por pertenencia, Red de Prevención,
+       recursos CMPC y usuarios que hicieron rutas. -->
+  <div id="auditoria-panel">
+    <div class="pat-toolbar">
+      <div class="pat-toolbar-left">
+        <strong>🔎 Auditoría y control del sistema</strong>
+        <span class="turnos-estado">Solo Administrador</span>
+      </div>
+      <div class="pat-toolbar-right" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="turnos-estado" id="aud-estado">—</span>
+        <button class="turnos-btn" id="aud-recargar" title="Volver a leer los datos">🔄 Actualizar</button>
+        <button class="turnos-btn" id="aud-excel" title="Descargar el control a Excel">⬇️ Descargar Excel</button>
+      </div>
+    </div>
+    <div class="gr-cuerpo" id="aud-cuerpo" style="overflow:auto;"><div class="tb-vacio">Cargando…</div></div>
+  </div>
+
   <!-- 🗺️ Descargas geográficas (Planificador CMPC ▾, 02-11-2026, solo Administrador): KML y GeoJSON de recursos, rutas
        asociadas, rutas SIGEI, entidades planificadas y límites de comunas, con filtros (js/34). -->
   <div id="descargas-panel">
@@ -1010,6 +1028,7 @@
             <button class="vista-subitem" data-vista="ppametas" id="tab-ppametas" style="display:none;"><span class="vs-ico">🎯</span><span><b>Metas por fecha</b><small>Metas por quincena y mes de cada acción</small></span></button>
           </div>
         </div>
+        <button class="vista-tab" data-vista="auditoria" id="tab-auditoria" style="display:none;" title="Auditoría y control del sistema (solo Administrador)"><span class="vt-ico">🔎</span><span class="vt-txt">Auditoría</span></button>
         <button class="vista-tab" data-vista="admin" id="tab-admin" style="display:none;" title="Administración"><span class="vt-ico">⚙️</span><span class="vt-txt">Administración</span></button>
       </nav>
     </div>
@@ -2440,5 +2459,6 @@
 <script src="js/40-novedades.js"></script>
 <script src="js/41-usuarios-recursos.js"></script>
 <script src="js/42-bitacora-reportabilidad.js"></script>
+<script src="js/44-auditoria-control.js"></script>
 </body>
 </html>

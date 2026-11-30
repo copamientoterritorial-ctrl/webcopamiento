@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Turnos de Gestores</title>
+<!-- 29-11-2026 (SQL 204 / 205): página PÚBLICA de solo lectura para personas fuera del sistema. Se abre con la clave del enlace:
+     https://www.copamientoterritorial.cl/turnos-gestores/?clave=<uuid>  (tabla enlaces_externos; sin clave válida no muestra nada).
+     Lee la RPC turnos_gestores_tabla (anon + clave) en cada carga, al volver a la pestaña y cada 5 min → siempre al día. Descarga CSV / Excel. -->
+<style>
+  :root{--fondo:#F4F7F6;--tarjeta:#fff;--borde:#E2E8F0;--texto:#0F172A;--sec:#475569;--ter:#94A3B8;--pri:#0F766E;--pri2:#14B8A6;--ok:#10B981;}
+  @media (prefers-color-scheme: dark){:root{--fondo:#0B1220;--tarjeta:#111A2E;--borde:#22304A;--texto:#E2E8F0;--sec:#A3B1C6;--ter:#64748B;--pri:#2DD4BF;--pri2:#14B8A6;}}
+  *{box-sizing:border-box;} body{margin:0;background:var(--fondo);color:var(--texto);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  header{background:linear-gradient(135deg,#0F5132,#0F766E);color:#fff;padding:18px 16px 16px;}
+  header .in{max-width:1100px;margin:0 auto;display:flex;gap:12px;align-items:center;flex-wrap:wrap;}
+  header h1{margin:0;font-size:19px;font-weight:800;} header small{display:block;opacity:.85;font-size:12.5px;margin-top:2px;}
+  header .acc{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;}
+  button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--borde);background:var(--tarjeta);color:var(--texto);padding:7px 12px;font-weight:600;}
+  header button{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.35);color:#fff;} header button:hover{background:rgba(255,255,255,.24);}
+  main{max-width:1100px;margin:0 auto;padding:14px 16px 40px;}
+  .filtros{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;}
+  .filtros input,.filtros select{font:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--borde);background:var(--tarjeta);color:var(--texto);}
+  .filtros input{flex:1;min-width:180px;}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px;}
+  .kpi{background:var(--tarjeta);border:1px solid var(--borde);border-radius:12px;padding:10px 12px;} .kpi b{display:block;font-size:22px;color:var(--pri);} .kpi span{font-size:12px;color:var(--sec);}
+  .dia{background:var(--tarjeta);border:1px solid var(--borde);border-radius:14px;margin-bottom:10px;overflow:hidden;}
+  .dia h2{margin:0;padding:9px 14px;font-size:14px;background:color-mix(in srgb,var(--pri) 10%,var(--tarjeta));display:flex;justify-content:space-between;gap:8px;}
+  .dia h2 small{color:var(--sec);font-weight:600;} .dia.hoy h2{background:color-mix(in srgb,var(--ok) 22%,var(--tarjeta));}
+  table{width:100%;border-collapse:collapse;} th,td{text-align:left;padding:8px 14px;border-top:1px solid var(--borde);vertical-align:top;}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.3px;color:var(--ter);font-weight:700;}
+  td a{color:var(--pri);text-decoration:none;} td a:hover{text-decoration:underline;}
+  .rol{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;background:color-mix(in srgb,var(--pri2) 15%,transparent);color:var(--pri);margin-left:6px;}
+  .nulo{color:var(--ter);}
+  tr.sin td{background:color-mix(in srgb,#EF4444 7%,transparent);} .sinlbl{color:#DC2626;font-weight:700;}
+  .fer{font-size:11px;font-weight:700;color:#B45309;margin-left:6px;}
+  .aviso{background:var(--tarjeta);border:1px solid var(--borde);border-radius:14px;padding:22px;text-align:center;color:var(--sec);}
+  footer{max-width:1100px;margin:0 auto;padding:0 16px 24px;color:var(--ter);font-size:12px;}
+  @media (max-width:700px){ thead{display:none;} tr{display:block;border-top:1px solid var(--borde);padding:6px 0;} td{display:block;border:0;padding:3px 14px;}
+    td[data-c]::before{content:attr(data-c) ': ';color:var(--ter);font-size:12px;} }
+</style>
+</head>
+<body>
+<header><div class="in">
+  <div><h1>👥 Turnos de Gestores de Relacionamiento</h1><small id="sub">Cargando…</small></div>
+  <div class="acc"><button id="b-act" title="Volver a leer los turnos">🔄 Actualizar</button><button id="b-csv" title="Descargar la tabla (Excel / CSV)">⬇️ Descargar</button></div>
+</div></header>
+<main>
+  <div class="filtros" id="filtros" style="display:none;">
+    <input id="f-q" type="search" placeholder="Buscar nombre, área, correo o teléfono…">
+    <select id="f-area"><option value="">Todas las áreas</option></select>
+    <select id="f-rol"><option value="">Todos los roles</option><option>Jefe de Área</option><option>GRT</option></select>
+    <select id="f-est"><option value="">Con y sin turno</option><option value="con">Solo con turno</option><option value="sin">Solo áreas sin turno</option></select>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div id="lista"><div class="aviso">Cargando los turnos…</div></div>
+</main>
+<footer>Información de solo lectura, siempre al día: se actualiza sola cada 5 minutos. Los datos que falten aparecen como «—».</footer>
+<script>
+const API = 'https://api.copamientoterritorial.cl';
+const LLAVE = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';   // llave pública (anon), la misma de la web
+const CLAVE = (new URLSearchParams(location.search).get('clave') || '').trim();
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+let FILAS = [], actualizado = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const titulo = s => String(s || '').toLowerCase().replace(/(^|[\s-])\S/g, m => m.toUpperCase());
+const hoyISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+function fechaLarga(iso) { const d = new Date(iso + 'T12:00:00'); return DIAS[d.getDay()] + ' ' + d.getDate() + ' de ' + MESES[d.getMonth()] + ' ' + d.getFullYear(); }
+const nulo = '<span class="nulo">—</span>';
+
+async function cargar() {
+  if (!/^[0-9a-fA-F-]{36}$/.test(CLAVE)) { $('sub').textContent = 'Enlace incompleto'; $('lista').innerHTML = '<div class="aviso">Este enlace no trae una clave válida. Pide el enlace completo a quien te lo compartió.</div>'; return; }
+  $('b-act').disabled = true;
+  try {
+    const r = await fetch(API + '/rest/v1/rpc/turnos_gestores_tabla', {
+      method: 'POST', cache: 'no-store',
+      headers: { apikey: LLAVE, Authorization: 'Bearer ' + LLAVE, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_clave: CLAVE }),
+    });
+    if (!r.ok) throw new Error('El servidor respondió ' + r.status);
+    FILAS = await r.json();
+    actualizado = new Date();
+    if (!FILAS.length) {
+      // ¿Clave desactivada o simplemente sin turnos programados?
+      const g = await fetch(API + '/rest/v1/rpc/turnos_gestores_geojson', { method: 'POST', cache: 'no-store',
+        headers: { apikey: LLAVE, Authorization: 'Bearer ' + LLAVE, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_clave: CLAVE, p_geometria: 'ninguna' }) }).then(x => x.json()).catch(() => null);
+      if (g && g.error) { $('sub').textContent = 'Enlace desactivado'; $('filtros').style.display = 'none'; $('kpis').innerHTML = '';
+        $('lista').innerHTML = '<div class="aviso">Este enlace ya no está activo. Pide uno nuevo a quien te lo compartió.</div>'; return; }
+    }
+    const areas = [...new Set(FILAS.map(f => f.area).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    const sel = $('f-area'), act = sel.value;
+    sel.innerHTML = '<option value="">Todas las áreas</option>' + areas.map(a => '<option' + (a === act ? ' selected' : '') + '>' + esc(a) + '</option>').join('');
+    $('filtros').style.display = '';
+    pintar();
+  } catch (e) {
+    $('sub').textContent = 'Sin conexión';
+    if (!FILAS.length) $('lista').innerHTML = '<div class="aviso">No se pudieron leer los turnos: ' + esc(e.message || e) + '. Revisa tu conexión y toca «Actualizar».</div>';
+  } finally { $('b-act').disabled = false; }
+}
+function filtradas() {
+  const q = norm($('f-q').value), a = $('f-area').value, rol = $('f-rol').value, est = $('f-est').value;
+  return FILAS.filter(f => (!a || f.area === a) && (!rol || f.rol === rol) &&
+    (!est || (est === 'sin' ? f.sin_turno : !f.sin_turno)) &&
+    (!q || norm([f.nombre, f.area, f.correo, f.telefono, f.rol, f.horario, f.observacion, f.sin_turno ? 'sin turno' : ''].join(' ')).includes(q)));
+}
+function pintar() {
+  const l = filtradas(), hoy = hoyISO(), con = l.filter(f => !f.sin_turno);
+  const nTurnos = FILAS.filter(f => !f.sin_turno).length;
+  $('sub').textContent = 'Desde hoy · ' + nTurnos + ' turno(s) · todas las áreas · actualizado ' + (actualizado ? actualizado.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) : '—');
+  const personas = new Set(con.map(f => f.nombre)).size, dias = new Set(l.map(f => f.fecha)).size;
+  const hoyN = con.filter(f => f.fecha === hoy).length, sinHoy = l.filter(f => f.fecha === hoy && f.sin_turno).length;
+  $('kpis').innerHTML = [[con.length, 'turnos'], [dias, 'días'], [personas, 'personas'], [hoyN, 'de turno hoy'], [sinHoy, 'áreas sin turno hoy']]
+    .map(([n, t]) => '<div class="kpi"><b>' + n + '</b><span>' + t + '</span></div>').join('');
+  if (!l.length) { $('lista').innerHTML = '<div class="aviso">No hay datos con estos filtros.</div>'; return; }
+  const porDia = new Map(); l.forEach(f => { if (!porDia.has(f.fecha)) porDia.set(f.fecha, []); porDia.get(f.fecha).push(f); });
+  $('lista').innerHTML = [...porDia.entries()].map(([d, fs]) => {
+    const nCon = fs.filter(f => !f.sin_turno).length, nSin = fs.filter(f => f.sin_turno).length, fer = fs.find(f => f.feriado);
+    return '<section class="dia' + (d === hoy ? ' hoy' : '') + '"><h2><span>' + (d === hoy ? '📍 Hoy · ' : '') + esc(fechaLarga(d)) +
+      (fer ? '<span class="fer">🎉 ' + esc(fer.feriado) + '</span>' : '') + '</span><small>' + nCon + ' de turno' + (nSin ? ' · ' + nSin + ' área(s) sin turno' : '') + '</small></h2>' +
+    '<table><thead><tr><th>Área</th><th>Nombre</th><th>Teléfono</th><th>Correo</th><th>Horario</th></tr></thead><tbody>' +
+    fs.map(f => f.sin_turno
+      ? '<tr class="sin"><td data-c="Área"><b>' + (f.area ? esc(titulo(f.area)) : nulo) + '</b></td><td data-c="Nombre" colspan="4"><span class="sinlbl">Sin gestor de turno</span></td></tr>'
+      : '<tr><td data-c="Área">' + (f.area ? esc(titulo(f.area)) : nulo) + '</td><td data-c="Nombre"><b>' + esc(f.nombre) + '</b>' + (f.rol ? '<span class="rol">' + esc(f.rol) + '</span>' : '') +
+        (f.observacion ? '<br><small class="nulo">' + esc(f.observacion) + '</small>' : '') + '</td>' +
+      '<td data-c="Teléfono">' + (f.telefono ? '<a href="tel:' + esc(f.telefono.replace(/[^\d+]/g, '')) + '">' + esc(f.telefono) + '</a>' : nulo) + '</td>' +
+      '<td data-c="Correo">' + (f.correo ? '<a href="mailto:' + esc(f.correo) + '">' + esc(f.correo) + '</a>' : nulo) + '</td>' +
+      '<td data-c="Horario">' + (f.horario ? esc(f.horario) : nulo) + '</td></tr>').join('') +
+    '</tbody></table></section>';
+  }).join('');
+}
+function descargar() {
+  const l = filtradas(); if (!l.length) return;
+  const cols = ['fecha', 'feriado', 'area', 'subgerencia', 'sin_turno', 'nombre', 'rol', 'telefono', 'correo', 'horario', 'observacion'];
+  const cel = v => { if (v == null) return ''; if (v === true) return 'Sí'; if (v === false) return 'No'; const s = String(v); return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const csv = '﻿' + [cols.join(';')].concat(l.map(f => cols.map(c => cel(f[c])).join(';'))).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'turnos_gestores_' + hoyISO() + '.csv';
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+$('b-act').onclick = cargar;
+$('b-csv').onclick = descargar;
+['f-q', 'f-area', 'f-rol', 'f-est'].forEach(id => $(id).addEventListener('input', pintar));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (!actualizado || Date.now() - actualizado > 60000)) cargar(); });
+setInterval(() => { if (!document.hidden) cargar(); }, 5 * 60 * 1000);
+cargar();
+</script>
+</body>
+</html>

@@ -6,6 +6,25 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-11-29-auditoria-control', fecha: '29-11-2026', titulo: 'Auditoría y control del sistema',
+    items: [
+      { ico: '🔎', t: 'Nueva pestaña 🔎 Auditoría', perfiles: ['admin'],
+        d: 'Panel de control por <b>Área de Relacionamiento › Comuna</b>, ordenado por prioridad comunal: copamiento N · A · R, rutas y km por institución, ' +
+           'recursos y rutas CMPC (Relacionamiento / Operaciones / Protección), rutas de la Red de Prevención y los usuarios que han hecho rutas. ' +
+           'Cada comuna muestra su <b>nivel de información</b> (5 controles) y se descarga a Excel.' },
+      { ico: '📅', t: 'PPA: medidas con su fecha de vencimiento', perfiles: ['admin', 'subgerente', 'jefe', 'grt'],
+        d: 'En el detalle de las medidas (⚠️ Pendientes / 📋 Todas) cada tarjeta muestra la <b>descripción de la medida</b> (el código va en gris), ' +
+           '<b>cuándo vence su meta</b> (la quincena o el mes, con sus fechas) y un color suave: rojo = vencida, ámbar = por vencer, verde = al día.' },
+    ],
+  },
+  {
+    id: '2026-11-28-turnos-gestores-noviembre', fecha: '28-11-2026', titulo: 'Turnos de Gestores',
+    items: [
+      { ico: '👥', t: 'Turnos de Gestores: desde noviembre y solo «Turno»', perfiles: ['admin', 'subgerente', 'jefe', 'grt'],
+        d: 'La temporada ahora va de <b>noviembre a marzo</b> (sábados, domingos y feriados). Para programar quedan solo dos opciones: <b>Turno</b> y <b>Borrar</b>.' },
+    ],
+  },
+  {
     id: '2026-11-27-supervisor-edita', fecha: '27-11-2026', titulo: 'Supervisor de empresa: turnos, mapa y gestión',
     items: [
       { ico: '👷', t: 'Ahora gestionas tus recursos', perfiles: ['sup'],
