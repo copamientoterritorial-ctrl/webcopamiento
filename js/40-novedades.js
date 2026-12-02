@@ -6,6 +6,48 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-01-bosques-mes-fotos', fecha: '01-12-2026', titulo: 'Visitas por mes y fotos desde la galería',
+    items: [
+      { ico: '📅', t: 'Bosque Recreativo: visitas por mes', perfiles: ['admin', 'subgerente', 'jefe', 'grt'],
+        d: 'En <b>Prevención › 🌳 Gestión Bosque Recreativo › 📊 Resumen</b> hay un gráfico nuevo con el <b>total de visitas de cada mes</b> escrito sobre cada barra, ' +
+           'comparando la temporada elegida con la anterior.' },
+      { ico: '🖼️', t: 'App Bitácora: fotos desde la galería', perfiles: ['admin', 'subgerente', 'jefe', 'grt', 'sup'],
+        d: 'Al registrar una actividad, las fotos se toman con <b>📷 Cámara</b> o se eligen del teléfono con <b>🖼️ Galería</b> (varias a la vez, hasta 6).' },
+    ],
+  },
+  {
+    id: '2026-12-01-turnos-semana-tipo', fecha: '01-12-2026', titulo: 'Turnos: resumen de la semana por tipo',
+    items: [
+      { ico: '🗓️', t: 'Turnos › Semana por tipo', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'En <b>📅 Turnos</b> hay un botón nuevo, <b>🗓️ Semana por tipo</b>: una tabla de lunes a domingo con, por cada tipo de recurso, el <b>total</b>, ' +
+           'los <b>activos</b>, cuántos están <b>con turno</b>, <b>libres</b> y <b>sin turno</b> (sin calendario cargado en la semana). ' +
+           'Filtros por subgerencia y área, clic en un tipo para ver sus recursos y <b>📥 Excel</b>.' },
+    ],
+  },
+  {
+    id: '2026-12-01-ppa-mapa-ampliar', fecha: '01-12-2026', titulo: 'Mapa de las acciones del PPA',
+    items: [
+      { ico: '⛶', t: 'Ampliar el mapa y ver todas las acciones', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'En el <b>🗺️ Mapa de las acciones</b> del PPA (Seguimiento › PPA y PPA › Tablero de Avance) hay dos botones nuevos bajo el zoom: ' +
+           '<b>⛶</b> lo amplía a <b>pantalla completa</b> (✕ o Esc para volver) y <b>🌐</b> encuadra <b>todas las acciones</b> registradas en una sola panorámica.' },
+    ],
+  },
+  {
+    id: '2026-11-30-meteo-dmc', fecha: '30-11-2026', titulo: 'Meteorología oficial de la DGAC',
+    items: [
+      { ico: '🇨🇱', t: 'Dashboard › DGAC con datos oficiales', perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'grd', 'visor'],
+        d: 'La pestaña <b>DGAC</b> del tablero meteorológico ahora trae los datos de la Dirección Meteorológica de Chile: <b>📋 pronóstico oficial</b> de las ciudades de la región ' +
+           '(la más cercana a tu comuna primero), <b>📡 la estación más cercana</b> con las últimas 12 horas, <b>🔥 riesgo de incendio hoy y mañana</b> con la regla 30-30-30 ' +
+           'y el <b>🧮 modelo WRF a 5 días</b>. La página de siempre sigue en «🌐 Página DGAC».' },
+      { ico: '📝', t: 'Informe ejecutivo de la DGAC', perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'grd', 'visor'],
+        d: 'Nueva pestaña <b>📝 Informe ejecutivo</b> en DGAC: en una sola página, el <b>riesgo de incendio de hoy y mañana</b>, los mensajes clave, <b>qué hacer</b>, ' +
+           'el pronóstico oficial y si los modelos GFS y ECMWF coinciden. Se puede <b>📋 copiar como texto</b> (para WhatsApp) o <b>🖨️ imprimir / guardar en PDF</b>.' },
+      { ico: '🎯', t: 'PPA: metas en las tarjetas de avance', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'En el tablero del PPA, <b>Avance general</b> muestra la <b>meta general del período</b> y <b>Avance a la fecha</b> la <b>meta que debe llevar hoy</b>, ' +
+           'lo que lleva, lo que falta y la <b>meta de la quincena en curso</b> con su fecha de vencimiento.' },
+    ],
+  },
+  {
     id: '2026-11-29-auditoria-control', fecha: '29-11-2026', titulo: 'Auditoría y control del sistema',
     items: [
       { ico: '🔎', t: 'Nueva pestaña 🔎 Auditoría', perfiles: ['admin'],

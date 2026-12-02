@@ -87,6 +87,67 @@
 .mv-abrir{margin-left:auto;font-size:11px;padding:3px 10px;border-radius:999px;border:1px solid var(--border);color:var(--cobalt,#2563EB);text-decoration:none;font-weight:700;}
 .mv-abrir + .mv-abrir{margin-left:0;}
 @media (max-width:640px){ .meteo-vision-frame{height:420px;} .mv-abrir{margin-left:0;} }
+/* 🇨🇱 DGAC · datos oficiales de la DMC (30-11-2026, js/03 dmc*) */
+.meteo-vision-frame[hidden],.dmc-cuerpo[hidden]{display:none;}
+.dmc-subs{display:inline-flex;flex-wrap:wrap;gap:4px;}
+.dmc-subs button{border:1px solid var(--border);background:#fff;border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:700;color:#475569;cursor:pointer;}
+.dmc-subs button.on{background:#0F766E;border-color:#0F766E;color:#fff;}
+.dmc-cuerpo{border:1px solid var(--border);border-radius:10px;background:#fff;padding:10px 12px;min-height:200px;}
+.dmc-nota{font-size:11.5px;color:#64748B;margin:0 0 8px;}
+.dmc-fuente{font-size:10.5px;color:#94A3B8;margin-top:8px;}
+.dmc-aviso{font-size:12.5px;background:#F0F9FF;border:1px solid #BAE6FD;border-radius:9px;padding:10px 12px;color:#0C4A6E;}
+.dmc-aviso.err{background:#FEF2F2;border-color:#FECACA;color:#991B1B;}
+.dmc-aviso ol{margin:6px 0 6px 18px;padding:0;} .dmc-aviso code{background:#E0F2FE;padding:0 4px;border-radius:4px;}
+.dmc-ciudades{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px;}
+.dmc-ciudad{border:1px solid var(--border);border-radius:10px;padding:8px 10px;background:#fff;}
+.dmc-ciudad.cerca{border-color:#0F766E;box-shadow:0 0 0 2px #CCFBF1;}
+.dmc-ciudad-cab{display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:6px;}
+.dmc-ciudad-cab b{font-size:14px;} .dmc-ciudad-cab span{font-size:11px;color:#0F766E;font-weight:700;}
+.dmc-resto{display:flex;gap:6px;align-items:center;font-size:11.5px;background:#F8FAFC;border-radius:8px;padding:4px 6px;margin-bottom:6px;}
+.dmc-resto img{width:30px;height:30px;}
+.dmc-dias{display:grid;grid-template-columns:repeat(auto-fit,minmax(56px,1fr));gap:4px;}
+.dmc-dia{text-align:center;background:#F8FAFC;border-radius:8px;padding:4px 3px;}
+.dmc-dia-f{font-size:10.5px;font-weight:700;color:#334155;text-transform:capitalize;}
+.dmc-dia-i img{width:30px;height:30px;}
+.dmc-dia-t{font-size:12px;} .dmc-dia-t .mn{color:#2563EB;font-weight:700;} .dmc-dia-t .mx{color:#DC2626;font-weight:700;}
+.dmc-dia-x{font-size:9.5px;color:#64748B;line-height:1.2;margin-top:2px;}
+.dmc-red{font-size:10px;color:#94A3B8;margin-top:5px;}
+.dmc-fila{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:8px;}
+.dmc-sel{font-size:12px;font-weight:600;} .dmc-sel select{margin-left:4px;padding:4px 6px;border:1px solid var(--border);border-radius:7px;font-size:12px;}
+.dmc-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:8px;}
+.dmc-kpi{border:1px solid var(--border);border-radius:10px;padding:7px 9px;display:flex;flex-direction:column;}
+.dmc-kpi span{font-size:11px;color:#64748B;} .dmc-kpi b{font-size:19px;} .dmc-kpi small{font-size:10.5px;color:#64748B;}
+.dmc-graf{position:relative;height:260px;} .dmc-graf.chico{height:180px;}
+.dmc-wrf{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;}
+.dmc-wrf-g{border:1px solid var(--border);border-radius:10px;padding:6px 8px;} .dmc-wrf-g h5{margin:0 0 4px;font-size:12px;color:#0F766E;}
+.dmc-tabla-wrap{overflow:auto;}
+.dmc-tabla{width:100%;border-collapse:collapse;font-size:12px;}
+.dmc-tabla th{background:#F1F5F9;color:#334155;padding:5px 6px;font-size:11px;border-bottom:1px solid var(--border);white-space:nowrap;}
+.dmc-tabla td{padding:5px 6px;border-bottom:1px solid #EEF2F7;text-align:center;white-space:nowrap;}
+.dmc-tabla td:first-child{text-align:left;} .dmc-tabla td small{display:block;color:#64748B;font-size:10.5px;}
+.dmc-tabla td.malo{color:#DC2626;font-weight:800;}
+.dmc-30{display:inline-block;padding:1px 7px;border-radius:9px;color:#fff;font-size:10.5px;font-weight:800;}
+/* 01-12-2026: aviso de pronóstico Open-Meteo desde el respaldo guardado */
+.meteo-respaldo{font-size:12px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;border-radius:9px;padding:7px 10px;margin-bottom:10px;}
+/* 📝 Informe ejecutivo DGAC */
+.dmc-inf{display:flex;flex-direction:column;gap:10px;}
+.dmc-inf-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;border-bottom:2px solid #0F766E;padding-bottom:6px;}
+.dmc-inf-cab h4{margin:0;font-size:16px;color:#0F172A;} .dmc-inf-cab small{font-size:11px;color:#64748B;}
+.dmc-inf-acc{display:flex;gap:6px;}
+.dmc-inf-acc button{border:1px solid #0F766E;background:#fff;color:#0F766E;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;}
+.dmc-inf-acc button:hover{background:#0F766E;color:#fff;}
+.dmc-inf-nivel{display:flex;gap:12px;align-items:stretch;border:1px solid var(--border);border-left:6px solid var(--nc);border-radius:10px;padding:8px 12px;background:#fff;}
+.dmc-inf-sem{display:flex;flex-direction:column;justify-content:center;min-width:170px;padding-right:12px;border-right:1px solid #EEF2F7;}
+.dmc-inf-sem small{font-size:11px;color:#64748B;} .dmc-inf-sem>b{font-size:26px;color:var(--nc);line-height:1.15;} .dmc-inf-sem em{font-size:12px;font-style:normal;color:#334155;}
+.dmc-inf-sem-t{font-size:12.5px;color:#334155;align-self:center;} .dmc-inf-sem-t small{color:#64748B;}
+.dmc-inf-cols{display:grid;grid-template-columns:3fr 2fr;gap:10px;}
+.dmc-inf-bloque{border:1px solid var(--border);border-radius:10px;padding:8px 12px;background:#fff;}
+.dmc-inf-bloque h5{margin:0 0 6px;font-size:13px;color:#0F766E;} .dmc-inf-bloque h5 small{font-weight:500;color:#64748B;font-size:11px;}
+.dmc-inf-bloque ul{margin:0;padding-left:18px;font-size:12.5px;line-height:1.5;color:#1E293B;} .dmc-inf-bloque li{margin-bottom:3px;}
+.dmc-inf-hacer{background:#F0FDF4;border-color:#BBF7D0;}
+.dmc-inf .dmc-tabla td span.malo,.dmc-inf .dmc-dia-t .malo{color:#DC2626;font-weight:800;text-decoration:underline;}
+@media (max-width:640px){ .dmc-ciudades,.dmc-wrf,.dmc-inf-cols{grid-template-columns:1fr;} .dmc-inf-nivel{flex-direction:column;} .dmc-inf-sem{border-right:0;padding-right:0;} }
+@media print{ .dmc-inf-bloque,.dmc-inf-nivel{break-inside:avoid;} }
 .meteo-det-sub{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:12.5px;font-weight:700;color:var(--text-primary);margin-bottom:6px;}
 .meteo-det-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
 body.tema-oscuro .mr-hoy, body.tema-oscuro .mr-bloque{background:#0F1A2E;}

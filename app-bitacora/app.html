@@ -289,7 +289,9 @@
   .foto img { width:100%; height:100%; object-fit:cover; display:block; }
   .foto .quitar { position:absolute; top:2px; right:2px; background: rgba(255,255,255,.9); border-radius:50%; width:26px; height:26px; padding:0; font-size:13px; }
   .foto .f-pend { position:absolute; left:0; right:0; bottom:0; background: rgba(120,53,15,.8); color:#fff; font-size:10px; font-weight:700; text-align:center; padding:1px 0; }
-  .foto-add { width:84px; height:84px; border-radius:10px; border:2px dashed var(--borde); background: var(--card); font-size:26px; cursor:pointer; }
+  .foto-add { width:84px; height:84px; border-radius:10px; border:2px dashed var(--borde); background: var(--card); font-size:26px; cursor:pointer;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; color: var(--txt); }
+  .foto-add small { font-size:11px; font-weight:700; color: var(--sub); }
   .foto-ver { position:fixed; inset:0; z-index:80; background: rgba(2,6,23,.92); display:flex; align-items:center; justify-content:center; }
   .foto-ver img { max-width:100%; max-height:100%; }
   /* v1.2.0 · Formulario de apertura en secciones plegables */
@@ -1062,7 +1064,7 @@
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'sig-bitacora-app', detectSessionInUrl: false } });
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.7.2';
 const DOMINIO_CUENTAS = 'recursos.copamientoterritorial.cl';   // = Edge Function admin-cuentas-recurso y js/41 de la web
 const DIAS_CARGA = 14;   // aperturas que se descargan hacia atrás
 
@@ -3207,7 +3209,7 @@ function pintarActividadForm() {
   html += tgHtml('ubic', '📍', 'Lugar y fundo', '<div class="geo-row" style="margin-top:6px;"><button type="button" class="btn btn-mini" data-gps="1">📍 Usar mi ubicación</button><span id="ff-gps" class="muted gms"></span></div>' +
     '<div class="av-mapa" id="ff-mapa"></div><div class="muted" style="margin-top:4px;">Puntos grises = otras actividades de la jornada. Toca el mapa o un fundo para marcar el lugar; 🔎 busca una coordenada.</div>' +
     '<div id="fs-coord"></div><div id="fs-fundo"></div>');
-  html += tgHtml('fotos', '📷', 'Fotos', '<div class="muted" style="margin-top:6px;">Opcional · hasta 6</div><div class="fotos" id="fs-fotos"></div><input type="file" id="fa-foto" accept="image/*" capture="environment" style="display:none;">');
+  html += tgHtml('fotos', '📷', 'Fotos', '<div class="muted" style="margin-top:6px;">Opcional · hasta 6</div><div class="fotos" id="fs-fotos"></div><input type="file" id="fa-foto" accept="image/*" capture="environment" style="display:none;"><input type="file" id="fa-galeria" accept="image/*" multiple style="display:none;">');
   html += tgHtml('obs', '📝', 'Observación', '<textarea id="ff-obs" rows="2" maxlength="500" placeholder="Opcional" style="margin-top:6px;">' + esc(F.observacion) + '</textarea>');
   html += '<div id="ff-extra"></div><div id="ff-err" class="aviso err" style="display:none;"></div></div>';
   html += '<div class="sh-foot"><button class="btn" data-act-volver="1">Cancelar</button>' + (!F.nuevo && F.esUltima ? '<button class="btn btn-rojo" data-act-eliminar="1">🗑️ Eliminar</button>' : '') +
@@ -3353,7 +3355,9 @@ function pintarFotos() {
   const tot = F.fotos.length + F.fotosNuevas.length;
   c.innerHTML = F.fotos.map(f => '<div class="foto" data-foto-ver="' + esc(f.id) + '"><img alt="Foto" data-foto-img="' + esc(f.id) + '">' + (f._pend ? '<span class="f-pend">' + (f._err ? '⚠️ error' : '⏳ por enviar') + '</span>' : '') + '</div>').join('') +
     F.fotosNuevas.map((f, i) => '<div class="foto"><img alt="Foto nueva" src="' + f.url + '"><button type="button" class="quitar" data-foto-quitar="' + i + '" aria-label="Quitar foto">✕</button><span class="f-pend">nueva</span></div>').join('') +
-    (tot < 6 ? '<button type="button" class="foto-add" data-foto-add="1" aria-label="Agregar foto">📷</button>' : '');
+    // v1.7.2: 📷 tomar con la cámara o 🖼️ elegir del teléfono (galería / archivos, varias a la vez)
+    (tot < 6 ? '<button type="button" class="foto-add" data-foto-add="camara" aria-label="Tomar foto con la cámara">📷<small>Cámara</small></button>' +
+      '<button type="button" class="foto-add" data-foto-add="galeria" aria-label="Elegir fotos del teléfono">🖼️<small>Galería</small></button>' : '');
   cargarMiniaturas(F.fotos);
   resumenForm();
 }
@@ -3749,7 +3753,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (t.closest('[data-grupo-volver]')) { F.grupo = ''; F.q = ''; return pintarSelAct(); }
       if (t.closest('[data-ahora]')) { const ci = new Date(F.j.cierre_programado), ah = new Date(); F.fin = hhmm(ah < ci ? ah : ci); if ($('fa-fin')) $('fa-fin').value = F.fin; return pintarDur(); }
       if (t.closest('[data-fin-turno]')) { const av = avanceDe(F.j); if (av) { F.fin = hhmm(av.fin); if ($('fa-fin')) $('fa-fin').value = F.fin; } return pintarDur(); }
-      if (t.closest('[data-foto-add]')) { const inp = $('fa-foto'); if (inp) { inp.value = ''; inp.click(); } return; }
+      const fAdd = t.closest('[data-foto-add]');
+      if (fAdd) { const inp = $(fAdd.dataset.fotoAdd === 'galeria' ? 'fa-galeria' : 'fa-foto'); if (inp) { inp.value = ''; inp.click(); } return; }
       const fq = t.closest('[data-foto-quitar]'); if (fq) { const x = F.fotosNuevas.splice(Number(fq.dataset.fotoQuitar), 1)[0]; if (x) URL.revokeObjectURL(x.url); return pintarFotos(); }
       if (t.closest('[data-gps]')) return usarGps(false);
       const ga = t.closest('[data-guardar]'); if (ga) return guardarActividad(ga);
@@ -3777,10 +3782,22 @@ document.addEventListener('DOMContentLoaded', async () => {
   hoja.addEventListener('change', async e => {
     if (!F) return;
     const t = e.target;
-    if (t.id === 'fa-foto' && t.files && t.files[0]) {
-      if (F.fotos.length + F.fotosNuevas.length >= 6) return toast('Hasta 6 fotos por actividad');
-      try { const fo = await comprimirFoto(t.files[0]); if (!F) return; fo.url = URL.createObjectURL(fo.blob); fo.tomada_en = new Date().toISOString(); F.fotosNuevas.push(fo); pintarFotos(); }
-      catch (err) { toast(msgError(err)); }
+    if ((t.id === 'fa-foto' || t.id === 'fa-galeria') && t.files && t.files.length) {
+      const libres = 6 - F.fotos.length - F.fotosNuevas.length;
+      if (libres <= 0) return toast('Hasta 6 fotos por actividad');
+      const arch = [...t.files].filter(f => !f.type || /^image\//.test(f.type));
+      if (!arch.length) return toast('Elige una imagen (foto).');
+      if (arch.length > libres) toast('Se agregan ' + libres + ' de ' + arch.length + ': hasta 6 fotos por actividad', 4000);
+      for (const a of arch.slice(0, libres)) {
+        try {
+          const fo = await comprimirFoto(a); if (!F) return;
+          fo.url = URL.createObjectURL(fo.blob);
+          // De la galería: la fecha del archivo (cuándo se tomó o guardó); de la cámara: ahora
+          fo.tomada_en = t.id === 'fa-galeria' && a.lastModified ? new Date(Math.min(a.lastModified, Date.now())).toISOString() : new Date().toISOString();
+          F.fotosNuevas.push(fo);
+        } catch (err) { toast(msgError(err)); }
+      }
+      pintarFotos();
       return;
     }
     if (t.id === 'fa-fin') { leerCamposAct(); return pintarDur(); }

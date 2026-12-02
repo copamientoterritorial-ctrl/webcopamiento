@@ -142,10 +142,19 @@
                 <option value="10b">Los Lagos</option>
                 <option value="11">Aysén</option>
               </select>
-              <span class="dash-fuente">Pronóstico oficial de la Dirección Meteorológica de Chile (DGAC)</span>
+              <!-- 30-11-2026: datos oficiales de la DMC vía la Edge Function meteo-dmc (js/03, sección DGAC · DATOS OFICIALES) -->
+              <div class="dmc-subs" id="mv-dgac-subs">
+                <button data-dmc="inf">📝 Informe ejecutivo</button>
+                <button data-dmc="pron" class="on">📋 Pronóstico oficial</button>
+                <button data-dmc="est">📡 Estación más cercana</button>
+                <button data-dmc="riesgo">🔥 Riesgo incendio</button>
+                <button data-dmc="wrf">🧮 Modelo WRF 5 días</button>
+                <button data-dmc="web">🌐 Página DGAC</button>
+              </div>
               <a id="mv-dgac-abrir" href="https://www.meteochile.gob.cl/PortalDMC-web/index.xhtml" target="_blank" rel="noopener" class="mv-abrir">Abrir en Meteochile ↗</a>
             </div>
-            <iframe id="mv-dgac-frame" class="meteo-vision-frame" title="Pronóstico DGAC" loading="lazy" referrerpolicy="no-referrer"></iframe>
+            <div id="mv-dgac-cuerpo" class="dmc-cuerpo"><div class="layer-empty-msg">Cargando…</div></div>
+            <iframe id="mv-dgac-frame" class="meteo-vision-frame" title="Pronóstico DGAC" loading="lazy" referrerpolicy="no-referrer" hidden></iframe>
           </div>
           <!-- 17-11-2026: Windfinder (widget oficial de pronóstico; el lugar = el más cercano a la comuna, js/03 mvWfLugares_) -->
           <div id="meteo-vision-windfinder" class="meteo-vision" hidden>
@@ -325,6 +334,7 @@
           <div class="turnos-seg" id="turnos-modo">
             <button id="turnos-modo-cal" class="active">📅 Calendario</button>
             <button id="turnos-modo-seg" title="Qué recursos falta actualizar en el calendario">📊 Seguimiento</button>
+            <button id="turnos-modo-sem" title="Resumen de una semana por tipo de recurso: total, activos, con turno, libres y sin turno por día">🗓️ Semana por tipo</button>
           </div>
           <span class="turnos-estado" id="turnos-estado">Sin cambios</span>
         </div>
@@ -395,6 +405,24 @@
           <button class="turnos-btn" id="seg-recargar" title="Volver a leer">↻</button>
         </div>
         <div id="turnos-seguimiento"><div class="turnos-vacio">Cargando…</div></div>
+      </div>
+
+      <!-- Semana por tipo: resumen de turnos de 7 días por tipo de recurso (01-12-2026) -->
+      <div id="turnos-vista-sem" style="display:none;">
+        <div class="turnos-toolbar">
+          <select id="sem-subg" title="Subgerencia"></select>
+          <select id="sem-area" title="Área"></select>
+          <div class="sep"></div>
+          <div class="turnos-nav">
+            <button id="sem-prev" title="Semana anterior">‹</button>
+            <span class="lbl" id="sem-label"></span>
+            <button id="sem-next" title="Semana siguiente">›</button>
+            <button id="sem-hoy" title="Semana actual">Hoy</button>
+          </div>
+          <button class="turnos-btn" id="sem-recargar" title="Volver a leer">↻</button>
+          <button class="turnos-btn" id="sem-excel" title="Excel con el resumen por tipo y el detalle por recurso y día">📥 Excel</button>
+        </div>
+        <div id="turnos-semana"><div class="turnos-vacio">Cargando…</div></div>
       </div>
     </div>
   </div>

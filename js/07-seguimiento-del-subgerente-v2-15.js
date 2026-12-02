@@ -592,7 +592,10 @@ function sgPpaMedida_(a, hoy, mesAct) {
   const vencida = exig > 0 && av < exig;
   const porVencer = !vencida && pendMes > 0 && av < exig + pendMes;
   const metaTot = ppaMetaPeriodo_(id);   // 19-11-2026: meta de todo el período (avance general)
-  return { a, exig, av, lleva: Math.min(av, exig), metaTot, llevaGen: Math.min(av, metaTot), vencida, porVencer,
+  // 30-11-2026: meta de la quincena EN CURSO (aún no exigible; vence al cierre de la quincena de hoy)
+  const qAct = ppaQuincenaActual_();
+  const metaQAct = qAct ? ppaMetaQ_(id, qAct.mes, qAct.per) : 0;
+  return { a, exig, av, lleva: Math.min(av, exig), metaTot, llevaGen: Math.min(av, metaTot), vencida, porVencer, metaQAct,
     falta: Math.max(0, exig - av), faltaMes: Math.max(0, exig + pendMes - av), vence: sgPpaVence_(a, av, hoy) };
 }
 /** 29-11-2026 · Vencimiento de la meta pendiente: la PRIMERA quincena (o mes, si la medida es mensual) cuya meta acumulada supera el
@@ -633,8 +636,8 @@ function sgPpaDatos_() {
 function sgPpaMesVigente_() { const m = ppaHoy_().slice(0, 7) + '-01'; return ppaMesesPeriodo_().includes(m) ? m : null; }
 /** Totales de un grupo de medidas (área o sector): medidas, vencidas, por vencer, al día, debe llevar, lleva y %. */
 function sgPpaResumir_(med) {
-  const r = { total: med.length, vencidas: 0, porVencer: 0, alDia: 0, sinExig: 0, debe: 0, lleva: 0, falta: 0, metaTot: 0, llevaGen: 0 };
-  med.forEach(m => { r.debe += m.exig; r.lleva += m.lleva; r.falta += m.falta; r.metaTot += m.metaTot || 0; r.llevaGen += m.llevaGen || 0;
+  const r = { total: med.length, vencidas: 0, porVencer: 0, alDia: 0, sinExig: 0, debe: 0, lleva: 0, falta: 0, metaTot: 0, llevaGen: 0, metaQAct: 0 };
+  med.forEach(m => { r.debe += m.exig; r.lleva += m.lleva; r.falta += m.falta; r.metaTot += m.metaTot || 0; r.llevaGen += m.llevaGen || 0; r.metaQAct += m.metaQAct || 0;
     if (m.vencida) r.vencidas++; else if (m.porVencer) r.porVencer++; else if (m.exig > 0) r.alDia++; else r.sinExig++; });
   r.pct = r.debe > 0 ? Math.round(r.lleva * 1000 / r.debe) / 10 : null;
   r.pctGen = r.metaTot > 0 ? Math.round(r.llevaGen * 1000 / r.metaTot) / 10 : null;   // avance general (todo el período)
@@ -737,7 +740,7 @@ function sgPpaUnidades_(R) {
 }
 function sgPpaHtmlAreas_(R) {
   const S = state.sg, U = sgPpaUnidades_(R);
-  if (!U.u.length) { S.ppaDist = Object.assign(S.ppaDist || {}, { a: null }); return '<h4 class="sg-ppa-h4">🧭 Control por área</h4><div class="tb-vacio">No hay medidas del PPA en ' + (sgPpaSubg_() ? 'la subgerencia' : 'las áreas') + '.</div>'; }
+  if (!U.u.length) { S.ppaDist = Object.assign(S.ppaDist || {}, { a: null }); return '<h4 class="sg-ppa-h4">🧭 Control por área</h4><div class="tb-vacio">No hay acciones del PPA en ' + (sgPpaSubg_() ? 'la subgerencia' : 'las áreas') + '.</div>'; }
   const porMed = [...U.u].sort((p, q) => q.total - p.total);
   const col = {}; porMed.forEach((x, i) => { col[x.k] = SG_PPA_UCOL[i % SG_PPA_UCOL.length]; });
   const quien = U.tipo === 'sector' ? 'sector' : 'área';
@@ -753,12 +756,12 @@ function sgPpaHtmlDist_(cfg) {
   const alto = Math.max(240, cfg.u.length * 42 + 40), sel = cfg.sel || '';
   const ley = (c, t) => '<span><i style="background:' + c + '"></i>' + t + '</span>';
   return '<div class="sg-ppa-dist">' +
-      '<div class="sg-ppa-dcard2"><div class="cab"><b>Medidas por ' + cfg.quien + '</b></div>' +
-        '<div class="dona"><canvas id="sg-ppa-' + cfg.pre + '1"></canvas><div class="centro"><b>' + SG_PPA_NUM(cfg.total) + '</b><span>medidas</span></div></div>' +
+      '<div class="sg-ppa-dcard2"><div class="cab"><b>Acciones por ' + cfg.quien + '</b></div>' +
+        '<div class="dona"><canvas id="sg-ppa-' + cfg.pre + '1"></canvas><div class="centro"><b>' + SG_PPA_NUM(cfg.total) + '</b><span>acciones</span></div></div>' +
         '<div class="ley">' + porMed.map(x => '<div' + (sel && sel !== x.gk ? ' class="off"' : '') + '><i style="background:' + cfg.col[x.k] + '"></i><span title="' + escapeHtml_(x.etq) + '">' + escapeHtml_(x.etq) + '</span><b>' + x.total + '</b><small>' + Math.round(x.total * 100 / tot) + ' %</small></div>').join('') + '</div></div>' +
       '<div class="sg-ppa-dcard2"><div class="cab"><b>Avance por ' + cfg.quien + '</b><div class="lg">' + ley(SG_PPA_PAL.general, 'General') + ley(SG_PPA_PAL.fecha, 'A la fecha') + '</div></div>' +
         '<div class="barras" style="height:' + alto + 'px"><canvas id="sg-ppa-' + cfg.pre + '2"></canvas></div></div>' +
-      '<div class="sg-ppa-dcard2"><div class="cab"><b>Estado de las medidas</b><div class="lg">' + ley(SG_PPA_PAL.rojo, 'Vencidas') + ley(SG_PPA_PAL.ambar, 'Por vencer') + ley(SG_PPA_PAL.verde, 'Al día') + ley(SG_PPA_PAL.gris, 'Sin vencer') + '</div></div>' +
+      '<div class="sg-ppa-dcard2"><div class="cab"><b>Estado de las acciones</b><div class="lg">' + ley(SG_PPA_PAL.rojo, 'Vencidas') + ley(SG_PPA_PAL.ambar, 'Por vencer') + ley(SG_PPA_PAL.verde, 'Al día') + ley(SG_PPA_PAL.gris, 'Sin vencer') + '</div></div>' +
         '<div class="barras" style="height:' + alto + 'px"><canvas id="sg-ppa-' + cfg.pre + '3"></canvas></div></div>' +
     '</div>';
 }
@@ -780,7 +783,7 @@ function sgPpaGraficosDist_(cfg) {
   if (c1) S.ppaAreaCharts.push(new Chart(c1, {
     type: 'doughnut',
     data: { labels: porMed.map(x => x.etq), datasets: [{ data: porMed.map(x => x.total), backgroundColor: porMed.map(x => alfa(col[x.k] || '#64748B', tenue(x) ? 0.25 : 1)), borderColor: cs.getPropertyValue('--white').trim() || '#fff', borderWidth: 3 }] },
-    options: { responsive: true, maintainAspectRatio: false, cutout: '68%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + c.label + ': ' + c.raw + ' medidas' } } },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '68%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + c.label + ': ' + c.raw + ' acciones' } } },
       onClick: (e, els) => { if (els.length) abrir(porMed[els[0].index]); }, onHover: cursor },
   }));
   // (2) avance general / a la fecha (ordenadas por avance a la fecha, de mayor a menor)
@@ -819,7 +822,7 @@ function sgPpaGraficosDist_(cfg) {
     type: 'bar',
     data: { labels: porAv.map(x => x.etq), datasets: tramos.map(([t, k, c], i) => ({ label: t, data: porAv.map(x => x[k] || 0), backgroundColor: porAv.map(x => alfa(c, tenue(x) ? 0.25 : 1)), stack: 'e',
       barPercentage: 0.6, categoryPercentage: 0.8, borderRadius: i === tramos.length - 1 ? { topRight: 6, bottomRight: 6 } : 0, borderSkipped: false,
-      sinEtq: i < tramos.length - 1, fmt: (v, j) => porAv[j].total + ' medidas' })) },
+      sinEtq: i < tramos.length - 1, fmt: (v, j) => porAv[j].total + ' acciones' })) },
     options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, layout: { padding: { right: 70 } },
       plugins: { legend: { display: false }, tooltip: { callbacks: { label: it => ' ' + it.dataset.label + ': ' + it.raw } } },
       scales: { x: { stacked: true, beginAtZero: true, ticks: { color: txtCol, precision: 0 }, grid: { color: gridCol }, border: { display: false } }, y: Object.assign({ stacked: true }, ejeY) },
@@ -849,15 +852,18 @@ function sgPpaHtmlResumen_(R, mesTxt) {
     (medidor !== undefined ? sgPpaMedidor_(medidor, unidad) : '<div class="v"><b>' + valor + '</b><span>' + unidad + '</span></div>') +
     '<div class="f">' + filas.map(f => '<div><span>' + f[0] + '</span><b>' + f[1] + '</b></div>').join('') + '</div></div>';
   const alc = S.ppaArea && R.areas[0] ? aTitulo_(R.areas[0].nombre) : R.areas.length + ' áreas';
+  const qAct = ppaQuincenaActual_();
   return '<div class="sg-ppa-kpis4">' +
-      kpi('#8B5CF6', 'lista', 'Medidas del PPA', n(T.total), 'medidas · ' + escapeHtml_(alc), [
+      kpi('#8B5CF6', 'lista', 'Acciones del PPA', n(T.total), 'acciones · ' + escapeHtml_(alc), [
         ['⏰ Vencidas', n(T.vencidas) + pctDe(T.vencidas, T.total)], ['⏳ Por vencer en ' + escapeHtml_(mesTxt), n(T.porVencer) + pctDe(T.porVencer, T.total)]]) +
+      // 30-11-2026 (pedido del usuario): vuelve la Meta general; en «a la fecha», la meta que debe llevar hoy y la de la quincena en curso
       kpi('#10B981', 'barras', 'Avance general', pc(T.pctGen), 'avance general del período', [
-        ['Acciones realizadas', n(T.llevaGen)]], T.pctGen) +   // 26-11-2026: sin la fila «Meta del período» (pedido del usuario)
+        ['🎯 Meta general del período', n(T.metaTot)], ['Acciones realizadas', n(T.llevaGen)]], T.pctGen) +
       kpi('#F59E0B', 'reloj', 'Avance a la fecha', pc(T.pct), 'de lo exigible hoy', [
-        ['Lleva', n(T.lleva) + ' de ' + n(T.debe)], ['Faltan (medidas vencidas)', n(T.falta)]], T.pct) +
+        ['🎯 Meta que debe llevar hoy', n(T.debe)], ['Lleva', n(T.lleva)], ['Faltan (acciones vencidas)', n(T.falta)],
+        ['⏳ Meta de la quincena en curso' + (qAct ? ' (vence ' + ppaFechaTxt_(qAct.fin) + ')' : ''), n(T.metaQAct)]], T.pct) +
       kpi('#0EA5E9', 'camara', 'Acciones registradas', n(avs.length), 'registros desde la App Prevención', [
-        ['Medidas con avance', n(conAvance) + ' de ' + n(T.total) + pctDe(conAvance, T.total)], ['Último registro', ultimo ? ppaFechaTxt_(ultimo) : '—']]) +
+        ['Acciones con avance', n(conAvance) + ' de ' + n(T.total) + pctDe(conAvance, T.total)], ['Último registro', ultimo ? ppaFechaTxt_(ultimo) : '—']]) +
     '</div>';
 }
 /** Medidor semicircular (26-11-2026, referencia del usuario): arco gris + arco de avance con degradado y extremos redondeados, % grande abajo.
@@ -918,11 +924,11 @@ function sgPpaHtmlGrupos_(R0, R) {
   S.ppaDist = Object.assign(S.ppaDist || {}, { g: cfg });
   const alc = unaArea ? 'Área ' + aTitulo_(unaArea) : (sgPpaSubg_() ? 'Subgerencia ' + aTitulo_(sgPpaSubg_()) : R.areas.length + ' áreas');
   const gSel = grupos.find(g => g.gk === S.ppaGrupo);
-  return '<h4 class="sg-ppa-h4">🗂️ Avance por Grupo · ' + escapeHtml_(alc) + '<small>' + grupos.length + ' grupo(s) · ' + med.length + ' medidas · toca un grupo para verlo solo en el mapa</small></h4>' +
+  return '<h4 class="sg-ppa-h4">🗂️ Avance por Grupo · ' + escapeHtml_(alc) + '<small>' + grupos.length + ' grupo(s) · ' + med.length + ' acciones · toca un grupo para verlo solo en el mapa</small></h4>' +
     sgPpaHtmlDist_(cfg) +
-    '<h4 class="sg-ppa-h4">🗺️ Mapa de las medidas · ' + escapeHtml_(alc) + '<small id="sg-ppa-gm-est">Cargando…</small>' +
+    '<h4 class="sg-ppa-h4">🗺️ Mapa de las acciones · ' + escapeHtml_(alc) + '<small id="sg-ppa-gm-est">Cargando…</small>' +
       (gSel ? '<button class="sg-chip on" data-sg-f="ppaGrupo|' + escapeHtml_(gSel.gk) + '" style="margin-left:auto;">🗂️ ' + escapeHtml_(gSel.nombre) + ' ✕</button>' : '') + '</h4>' +
-    '<div class="sg-ppa-mapa-full">' +
+    '<div class="sg-ppa-mapa-full' + (S.ppaMapaAmp ? ' ampliado' : '') + '">' +
       '<div class="sg-ppa-gm-mapa"><div id="sg-ppa-gmapa"></div></div>' +
       '<div class="sg-ppa-gm-ley">' + grupos.map(g => '<button type="button" class="' + (S.ppaGrupo && S.ppaGrupo !== g.gk ? 'off' : '') + '" data-sg-f="ppaGrupo|' + escapeHtml_(g.gk) + '"><i style="background:' + col[g.gk] + '"></i>' + escapeHtml_(g.nombre) + '</button>').join('') + '</div>' +
     '</div>';
@@ -930,6 +936,7 @@ function sgPpaHtmlGrupos_(R0, R) {
 async function sgPpaMapaGeneral_(R) {
   const S = state.sg, div = document.getElementById('sg-ppa-gmapa');
   if (S.ppaMapaG) { try { S.ppaMapaG.remove(); } catch (e) {} S.ppaMapaG = null; }
+  if (!div) { S.ppaMapaAmp = false; document.body.classList.remove('sg-ppa-amp-on'); }
   if (!div || !window.L) return;
   const turno = (S.ppaMapaGN = (S.ppaMapaGN || 0) + 1), vigente = () => S.ppaMapaGN === turno && S.ppaMapaG === m;
   const est = t => { const e = document.getElementById('sg-ppa-gm-est'); if (e && S.ppaMapaGN === turno) e.textContent = t; };
@@ -947,6 +954,14 @@ async function sgPpaMapaGeneral_(R) {
   // 🧭 Límites de las áreas (sectores oficiales; si no hay, el contorno por comunas del SQL 140)
   const limites = L.layerGroup().addTo(m), limBounds = L.latLngBounds([]);
   ctl.addOverlay(limites, '🧭 Límite de las áreas');
+  // ⛶ / 🌐 (01-12-2026, pedido del usuario): ampliar a pantalla completa y ver todas las acciones en una panorámica
+  const verTodo = () => {
+    if (S.ppaMapaG !== m) return;
+    const bb = L.latLngBounds(pts); if (limBounds.isValid()) bb.extend(limBounds);
+    if (bb.isValid()) m.fitBounds(bb, { padding: [30, 30], maxZoom: 14 });
+  };
+  S.ppaVerTodo = verTodo;
+  sgPpaControlAmpliar_(m, verTodo);
   areas.forEach(async x => {
     try {
       let feats = await featuresAreaRelacionamiento_(x.nombre);
@@ -1016,6 +1031,37 @@ async function sgPpaMapaGeneral_(R) {
   else if (limBounds.isValid()) m.fitBounds(limBounds, { padding: [20, 20] });
   est(nTot ? resumenTxt() : 'Aún no hay acciones registradas' + (gSel ? ' en este grupo' : '') + ' (se registran desde la App Prevención)');
 }
+/** ⛶ Ampliar / 🌐 Ver todo en el mapa de las acciones del PPA (01-12-2026). Botones bajo el zoom. */
+function sgPpaControlAmpliar_(m, verTodo) {
+  const S = state.sg;
+  const Ctl = L.Control.extend({
+    options: { position: 'topleft' },
+    onAdd() {
+      const d = L.DomUtil.create('div', 'leaflet-bar sg-ppa-amp');
+      d.innerHTML = '<a href="#" role="button" data-a="amp"></a><a href="#" role="button" data-a="todo" title="Ver todas las acciones (panorámica)">🌐</a>';
+      L.DomEvent.disableClickPropagation(d);
+      L.DomEvent.on(d, 'click', e => {
+        const a = e.target.closest('a[data-a]'); if (!a) return;
+        L.DomEvent.preventDefault(e);
+        if (a.dataset.a === 'amp') sgPpaAmpliarMapa_(!S.ppaMapaAmp); else verTodo();
+      });
+      return d;
+    }
+  });
+  new Ctl().addTo(m);
+  sgPpaAmpliarMapa_(!!S.ppaMapaAmp, true);   // al repintar (p. ej. al tocar un grupo de la leyenda) se mantiene ampliado
+}
+function sgPpaAmpliarMapa_(on, sinAjustar) {
+  const S = state.sg, box = document.querySelector('.sg-ppa-mapa-full');
+  S.ppaMapaAmp = !!on && !!box;
+  if (box) box.classList.toggle('ampliado', S.ppaMapaAmp);
+  document.body.classList.toggle('sg-ppa-amp-on', S.ppaMapaAmp);
+  const b = document.querySelector('.sg-ppa-amp a[data-a="amp"]');
+  if (b) { b.textContent = S.ppaMapaAmp ? '✕' : '⛶'; b.title = S.ppaMapaAmp ? 'Salir de pantalla completa (Esc)' : 'Ampliar el mapa a pantalla completa'; }
+  const m = S.ppaMapaG;
+  if (m && !sinAjustar) setTimeout(() => { try { m.invalidateSize(); if (S.ppaVerTodo) S.ppaVerTodo(); } catch (e) {} }, 80);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.sg && state.sg.ppaMapaAmp) sgPpaAmpliarMapa_(false); });
 
 /* ── Modales del PPA (16-11-2026) ── */
 function sgPpaModal_() {
@@ -1059,7 +1105,7 @@ function sgPpaModalPendientes_(k, filtro) {
     const nv = ms.filter(m => m.vencida).length, np = ms.length - nv;
     const tot = x.med.filter(m => (m.a.sector || 'Toda el área') === s), debe = tot.reduce((t, m) => t + m.exig, 0), lleva = tot.reduce((t, m) => t + m.lleva, 0);
     const pS = debe > 0 ? Math.round(lleva * 1000 / debe) / 10 : null;
-    return '<h5 class="sg-ppa-sect">📍 ' + escapeHtml_(s) + '<span>' + tot.length + ' medida(s) · ' + (nv ? '<b class="ve">⏰ ' + nv + ' vencida(s)</b>' : '') + (nv && np ? ' · ' : '') +
+    return '<h5 class="sg-ppa-sect">📍 ' + escapeHtml_(s) + '<span>' + tot.length + ' acción(es) · ' + (nv ? '<b class="ve">⏰ ' + nv + ' vencida(s)</b>' : '') + (nv && np ? ' · ' : '') +
         (np ? '<b class="pv">⏳ ' + np + ' por vencer</b>' : '') + ' · avance ' + pctTxt(pS) + ' (lleva ' + n(lleva) + ' de ' + n(debe) + ')</span></h5>' +
       ms.map(m => {
         const nAv = (state.ppa.avPorId.get(m.a.id_ppa) || []).length;
@@ -1083,11 +1129,11 @@ function sgPpaModalPendientes_(k, filtro) {
   }).join('');
   const chip = (f, t, c) => '<button class="sg-chip' + (filtro === f ? ' on' : '') + '" data-sg-ppa="pend|' + escapeHtml_(k) + '|' + f + '">' + t + ' <small>' + c + '</small></button>';
   ov.innerHTML = '<div class="modal-card sg-ppa-modal">' +
-    '<div class="sg-ppa-mcab"><div><h3>' + (filtro === 'todas' ? '📋 Medidas' : '⚠️ Pendientes y atrasadas') + ' · ' + escapeHtml_(aTitulo_(x.nombre)) + '</h3>' +
+    '<div class="sg-ppa-mcab"><div><h3>' + (filtro === 'todas' ? '📋 Acciones' : '⚠️ Pendientes y atrasadas') + ' · ' + escapeHtml_(aTitulo_(x.nombre)) + '</h3>' +
       '<p class="coords">Al ' + ppaFechaTxt_(ppaHoy_()) + ' · avance del área ' + pctTxt(x.pct) + ' (lleva ' + n(x.lleva) + ' de ' + n(x.debe) + ' acciones)</p></div>' +
       '<button class="turnos-btn" data-sg-ppa-cerrar>✕</button></div>' +
-    '<div class="sg-chips" style="margin:0 0 8px;">' + chip('todas', '📋 Todas las medidas', x.total) + chip('', '⚠️ Pendientes', x.vencidas + x.porVencer) + chip('vencidas', '⏰ Vencidas', x.vencidas) + chip('porvencer', '⏳ Por vencer', x.porVencer) + '</div>' +
-    '<div class="sg-ppa-mbody">' + (lista.length ? '<div class="sg-tu-det sg-ppa-det">' + cuerpo + '</div>' : '<div class="tb-vacio">Sin medidas en este filtro. 🎉</div>') + '</div></div>';
+    '<div class="sg-chips" style="margin:0 0 8px;">' + chip('todas', '📋 Todas las acciones', x.total) + chip('', '⚠️ Pendientes', x.vencidas + x.porVencer) + chip('vencidas', '⏰ Vencidas', x.vencidas) + chip('porvencer', '⏳ Por vencer', x.porVencer) + '</div>' +
+    '<div class="sg-ppa-mbody">' + (lista.length ? '<div class="sg-tu-det sg-ppa-det">' + cuerpo + '</div>' : '<div class="tb-vacio">Sin acciones en este filtro. 🎉</div>') + '</div></div>';
   ov.classList.add('show');
 }
 
@@ -1124,7 +1170,7 @@ async function sgPpaModalAcciones_(k, idPpa, filtro) {
   S.ppaAccMedida = idPpa || '';
   if (S.ppaMapa) { try { S.ppaMapa.remove(); } catch (e) {} S.ppaMapa = null; }
   const cab = '<div class="sg-ppa-mcab"><div><h3>📸 Acciones registradas · ' + escapeHtml_(aTitulo_(x.nombre)) + '</h3>' +
-    '<p class="coords">' + (idPpa ? 'Medida ' + escapeHtml_(idPpa) + ' · ' + escapeHtml_((state.ppa.porId.get(idPpa) || {}).accion || '') : 'Todas las medidas del área') + '</p></div>' +
+    '<p class="coords">' + (idPpa ? 'Acción ' + escapeHtml_(idPpa) + ' · ' + escapeHtml_((state.ppa.porId.get(idPpa) || {}).accion || '') : 'Todas las acciones del área') + '</p></div>' +
     '<button class="turnos-btn" data-sg-ppa-cerrar>✕</button></div>';
   ov.innerHTML = '<div class="modal-card sg-ppa-modal sg-ppa-modal-ancho">' + cab + '<div class="tb-vacio">Leyendo las acciones, fotos y ubicaciones…</div></div>';
   ov.classList.add('show');
@@ -1154,7 +1200,7 @@ async function sgPpaModalAcciones_(k, idPpa, filtro) {
       (idPpa ? '<button class="sg-chip" data-sg-ppa="acc|' + escapeHtml_(k) + '|" style="margin-left:auto;">Ver todas las del área</button>' : '') + '</div>' +
     (lista.length ? '<div class="sg-ppa-acc-grid"><div class="sg-ppa-acc-lista">' + lista.map(tarjeta).join('') + '</div>' +
       '<div class="sg-ppa-acc-mapa"><div id="sg-ppa-mapa"></div>' + (lista.some(f => f.lat != null && f.lng != null) ? '' : '<div class="sg-ppa-sinmapa">Ninguna de estas acciones tiene ubicación registrada.</div>') + '</div></div>'
-      : '<div class="tb-vacio">' + (base.length ? 'Ninguna acción en este filtro.' : 'Aún no hay acciones registradas' + (idPpa ? ' para esta medida.' : ' en el área.') + ' Se registran desde la App Prevención Territorial.') + '</div>') +
+      : '<div class="tb-vacio">' + (base.length ? 'Ninguna acción en este filtro.' : 'Aún no hay acciones registradas' + (idPpa ? ' para esta acción.' : ' en el área.') + ' Se registran desde la App Prevención Territorial.') + '</div>') +
   '</div>';
   if (lista.length) sgPpaMapaAcciones_(lista, 'area' in x ? x.area : x.nombre);   // grupo con varias áreas: sin capas de contexto
 }
@@ -1568,15 +1614,15 @@ async function descargarSeguimiento_() {
     const PP = state.sg.ultimoPpa;
     if (PP) {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(PP.areas.map(x => ({
-        'Área': aTitulo_(x.nombre), 'Total medidas': x.total, 'Por vencer': x.porVencer, 'Vencidas': x.vencidas,
+        'Área': aTitulo_(x.nombre), 'Total acciones': x.total, 'Por vencer': x.porVencer, 'Vencidas': x.vencidas,
         'Al día': x.alDia, 'Sin metas vencidas aún': x.sinExig, 'Acciones que debe llevar': ppaNum_(x.debe), 'Acciones que lleva': ppaNum_(x.lleva),
         'Avance a la fecha %': x.pct,
       }))), 'PPA por área');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(PP.areas.flatMap(x => x.med.filter(m => m.vencida || m.porVencer).map(m => ({
-        'Área': aTitulo_(x.nombre), 'ID': m.a.id_ppa, 'Medida': m.a.accion, 'Sector': m.a.sector || 'Toda el área', 'Grupo plan': m.a.grupo || '',
+        'Área': aTitulo_(x.nombre), 'ID': m.a.id_ppa, 'Acción': m.a.accion, 'Sector': m.a.sector || 'Toda el área', 'Grupo plan': m.a.grupo || '',
         'Estado': m.vencida ? 'Vencida' : 'Por vencer', 'Debe llevar a la fecha': ppaNum_(m.exig), 'Lleva': ppaNum_(m.av),
         'Faltan': ppaNum_(m.vencida ? m.falta : m.faltaMes),
-      })))), 'PPA medidas');
+      })))), 'PPA acciones');
     }
     // 🖥️ Uso del sistema (si ya se abrió la vista; SQL 197)
     const UU = state.sg.ultimoUso;

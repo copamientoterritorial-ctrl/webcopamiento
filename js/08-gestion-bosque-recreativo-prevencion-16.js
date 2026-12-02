@@ -211,6 +211,7 @@ function renderBrResumen_(lista, cuerpo) {
       '<div class="br-card"><div class="br-sec">👥 Visitas por bosque <small>temporada ' + escapeHtml_(T) + (Tant ? ' vs ' + Tant : '') + ' · los 20 con más visitas</small></div><div class="br-canvas" style="height:420px;"><canvas id="br-ch-bosques"></canvas></div></div>' +
       '<div class="br-card"><div class="br-sec">📈 Visitas por semana de la temporada <small>semana 1 = primera de diciembre</small></div><div class="br-canvas" style="height:420px;"><canvas id="br-ch-semanas"></canvas></div></div>' +
     '</div>' +
+    '<div class="br-card"><div class="br-sec">📅 Visitas por mes <small>total de visitas de cada mes de la temporada' + (Tant ? ' · ' + escapeHtml_(T) + ' vs ' + Tant : '') + '</small></div><div class="br-canvas" style="height:340px;"><canvas id="br-ch-meses"></canvas></div></div>' +
     '<div class="br-card"><div class="br-sec">🏆 Ranking de visitas <small>clic en un bosque para ver su ficha' + (parcial ? ' · * variación' + corteTxt : '') + '</small></div><div class="br-tabla-wrap"><table class="admin-table br-tabla"><thead><tr>' +
       '<th>#</th><th>Bosque</th><th>Área · Comuna</th><th>Administración</th><th>Acceso</th><th style="text-align:right">' + escapeHtml_(T) + '</th>' + (Tant ? '<th style="text-align:right">' + Tant + '</th><th style="text-align:right" title="' + (parcial ? 'Variación contra ' + Tant + corteTxt : 'Variación contra ' + Tant) + '">Var.' + (parcial ? '*' : '') + '</th>' : '') +
       '<th style="text-align:right">Días</th><th style="text-align:right">Prom./día</th><th>Día peak</th></tr></thead><tbody>' +
@@ -255,6 +256,41 @@ function renderBrResumen_(lista, cuerpo) {
       plugins: { legend: { position: 'bottom', labels: { color: txt, boxWidth: 12 } }, tooltip: { callbacks: { label: it => ' ' + it.dataset.label + ': ' + brNum_(it.parsed.y) } } },
       scales: { x: { ticks: { color: txt }, grid: { display: false } }, y: { beginAtZero: true, ticks: { color: txt }, grid: { color: grid } } } },
   });
+  // 📅 Visitas por mes (01-12-2026): barras por temporada con el TOTAL del mes escrito sobre cada barra.
+  // Mes de la temporada = meses desde diciembre del año de inicio (Nov = -1, Dic = 0, Ene = 1…), para alinear temporadas distintas.
+  const mesTemp = (iso, t) => { const d = parseISOLocal_(iso); return d.getFullYear() * 12 + d.getMonth() - (Number(t.slice(0, 4)) * 12 + 11); };
+  const offs = vis.map(v => mesTemp(v.fecha, v.temporada)).filter(n => n >= -2 && n <= 10);
+  if (offs.length) {
+    const mMin = Math.min(...offs), mMax = Math.max(...offs);
+    const NOM = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    const etiquetas = Array.from({ length: mMax - mMin + 1 }, (_, i) => NOM[(11 + mMin + i) % 12]);
+    const tempsMes = Tant ? [Tant, T] : [T];   // la temporada elegida y la anterior (como el gráfico por bosque)
+    const etiquetaTotales = {   // escribe el total sobre cada barra (sin plugin externo)
+      id: 'brTotalesMes',
+      afterDatasetsDraw(ch) {
+        const ctx = ch.ctx; ctx.save();
+        ctx.font = '700 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ch.data.datasets.forEach((ds, k) => {
+          const meta = ch.getDatasetMeta(k); if (meta.hidden) return;
+          meta.data.forEach((bar, i) => { const v = ds.data[i]; if (!v) return; ctx.fillStyle = ds.label === 'Temporada ' + T ? (oscuro ? '#93C5FD' : '#1D4ED8') : txt; ctx.fillText(brNum_(v), bar.x, bar.y - 3); });
+        });
+        ctx.restore();
+      }
+    };
+    state.br.charts.meses = new Chart(document.getElementById('br-ch-meses'), {
+      type: 'bar',
+      data: { labels: etiquetas,
+        datasets: tempsMes.map(t => {
+          const s = Array(etiquetas.length).fill(0);
+          vis.filter(v => v.temporada === t).forEach(v => { const n = mesTemp(v.fecha, t) - mMin; if (n >= 0 && n < s.length) s[n] += v.personas; });
+          return { label: 'Temporada ' + t, data: s, backgroundColor: t === T ? '#2563EB' : (oscuro ? 'rgba(148,163,184,.45)' : 'rgba(100,116,139,.35)'), borderRadius: 4 };
+        }) },
+      options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 22 } },
+        plugins: { legend: { position: 'bottom', labels: { color: txt, boxWidth: 12 } }, tooltip: { callbacks: { label: it => ' ' + it.dataset.label + ': ' + brNum_(it.parsed.y) + ' visitas' } } },
+        scales: { x: { ticks: { color: txt }, grid: { display: false } }, y: { beginAtZero: true, grace: '8%', ticks: { color: txt }, grid: { color: grid } } } },
+      plugins: [etiquetaTotales],
+    });
+  }
 }
 
 /* ── 🗺️ Mapa: ubicación de los bosques (tamaño = visitas de la temporada, color = administración) ── */

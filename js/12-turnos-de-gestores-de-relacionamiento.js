@@ -501,7 +501,9 @@ function iniciarListenersTurnos_() {
   // Calendario / Seguimiento
   document.getElementById('turnos-modo-cal').addEventListener('click', () => cambiarModoTurnos_('cal'));
   document.getElementById('turnos-modo-seg').addEventListener('click', () => cambiarModoTurnos_('seg'));
+  document.getElementById('turnos-modo-sem').addEventListener('click', () => cambiarModoTurnos_('sem'));
   iniciarListenersSeguimiento_();
+  iniciarListenersSemanaTipo_();
   let tBusq = null;
   document.getElementById('turnos-busqueda').addEventListener('input', (e) => {
     clearTimeout(tBusq);
@@ -1105,7 +1107,10 @@ function cambiarModoTurnos_(modo) {
   document.getElementById('turnos-modo-seg').classList.toggle('active', modo === 'seg');
   document.getElementById('turnos-vista-cal').style.display = modo === 'cal' ? '' : 'none';
   document.getElementById('turnos-vista-seg').style.display = modo === 'seg' ? '' : 'none';
+  document.getElementById('turnos-modo-sem').classList.toggle('active', modo === 'sem');
+  document.getElementById('turnos-vista-sem').style.display = modo === 'sem' ? '' : 'none';
   if (modo === 'seg') cargarSeguimientoTurnos_();
+  else if (modo === 'sem') cargarSemanaTipo_();
   else if (state.turnosArea) cargarRecursosTurnos_();
 }
 
@@ -1247,6 +1252,241 @@ function renderSeguimientoTurnos_() {
         '<td><button class="turnos-btn" data-seg-ir="' + escapeHtml_(String(r.id)) + '" data-seg-area="' + escapeHtml_(r.area || '') + '" title="Abrir su calendario del mes">📅 Abrir</button></td></tr>'; }).join('') +
     '</tbody></table></div></div>';
   cont.innerHTML = html;
+}
+
+/* ── 🗓️ Semana por tipo (01-12-2026): por cada tipo de recurso y cada día de la semana (lunes a domingo):
+ *   Total     : recursos del tipo (áreas visibles del usuario, filtros subgerencia / área)
+ *   Activos   : ya operan ese día (fecha de inicio ≤ día) o tienen turno ese día
+ *   Con turno : turno activo ese día en recurso_turnos
+ *   Libre     : activo, sin turno ese día, pero con turnos cargados en la semana (descanso planificado)
+ *   Sin turno : activo y SIN ningún turno cargado en toda la semana (calendario sin completar)
+ *   Activos = Con turno + Libre + Sin turno. Clic en un tipo = detalle por recurso. */
+state.sem = { lunes: null, recursos: null, turnos: {}, conTurno: new Set(), tipoSel: '' };
+const SEM_DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const SEM_COLS = [['act', 'Act.', 'Activos (ya operan)'], ['tur', '✓', 'Con turno'], ['lib', 'L', 'Libre (con turnos en la semana)'], ['sin', 'S', 'Sin turno en toda la semana']];
+const SEM_ETQ = { tur: 'Con turno', lib: 'Libre', sin: 'Sin turno', na: 'No opera' };
+
+function semLunes_(d) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const w = x.getDay(); x.setDate(x.getDate() + (w === 0 ? -6 : 1 - w));
+  return x;
+}
+function semIsos_() {
+  return [0, 1, 2, 3, 4, 5, 6].map(i => { const d = new Date(state.sem.lunes); d.setDate(d.getDate() + i); return fechaISO_(d); });
+}
+function semDiaTxt_(iso) { const d = parseISOLocal_(iso); return SEM_DIAS[d.getDay()] + ' ' + String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+/** Estado de un recurso un día: 'tur' | 'lib' | 'sin' | 'na' (aún no opera). */
+function semEstado_(r, iso) {
+  const turno = !!state.sem.turnos[r.id + '|' + iso];
+  if (turno) return 'tur';
+  const ini = inicioRecursoISO_(r);
+  if (!ini || ini > iso) return 'na';
+  return state.sem.conTurno.has(String(r.id)) ? 'lib' : 'sin';
+}
+function semCuenta_(rs, iso) {
+  const c = { total: rs.length, act: 0, tur: 0, lib: 0, sin: 0 };
+  rs.forEach(r => { const e = semEstado_(r, iso); if (e !== 'na') { c.act++; c[e]++; } });
+  return c;
+}
+function semRecursosFiltrados_() {
+  const fS = document.getElementById('sem-subg').value, fA = document.getElementById('sem-area').value;
+  return (state.sem.recursos || []).filter(r => (!fS || r.subgerencia === fS) && (!fA || r.area === fA));
+}
+
+function iniciarListenersSemanaTipo_() {
+  const re = () => renderSemanaTipo_();
+  document.getElementById('sem-subg').addEventListener('change', () => { poblarFiltrosSemana_(); re(); });
+  document.getElementById('sem-area').addEventListener('change', re);
+  const mover = (n) => { const d = new Date(state.sem.lunes); d.setDate(d.getDate() + 7 * n); state.sem.lunes = d; cargarSemanaTipo_(); };
+  document.getElementById('sem-prev').addEventListener('click', () => mover(-1));
+  document.getElementById('sem-next').addEventListener('click', () => mover(1));
+  document.getElementById('sem-hoy').addEventListener('click', () => { state.sem.lunes = null; cargarSemanaTipo_(); });
+  document.getElementById('sem-recargar').addEventListener('click', () => { state.sem.recursos = null; cargarSemanaTipo_(); });
+  document.getElementById('sem-excel').addEventListener('click', descargarSemanaTipo_);
+  document.getElementById('turnos-semana').addEventListener('click', (e) => {
+    // 📊 Cuadro de estado: botones que mueven los mismos filtros de arriba (subgerencia / área) y el tipo del cuadro
+    const cS = e.target.closest('[data-semc-subg]'), cA = e.target.closest('[data-semc-area]'), cT = e.target.closest('[data-semc-tipo]');
+    if (cS) { document.getElementById('sem-subg').value = cS.dataset.semcSubg; document.getElementById('sem-area').value = ''; poblarFiltrosSemana_(); re(); return; }
+    if (cA) { document.getElementById('sem-area').value = cA.dataset.semcArea; re(); return; }
+    if (cT) { state.sem.tipoCuadro = cT.dataset.semcTipo; re(); return; }
+    const fila = e.target.closest('[data-sem-tipo]');
+    if (!fila) return;
+    state.sem.tipoSel = state.sem.tipoSel === fila.dataset.semTipo ? '' : fila.dataset.semTipo;
+    re();
+    if (state.sem.tipoSel) { const d = document.getElementById('sem-detalle'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  });
+}
+
+async function cargarSemanaTipo_() {
+  const cont = document.getElementById('turnos-semana');
+  if (!state.sem.lunes) state.sem.lunes = semLunes_(new Date());
+  const isos = semIsos_();
+  const a = parseISOLocal_(isos[0]), b = parseISOLocal_(isos[6]);
+  document.getElementById('sem-label').textContent = a.getDate() + ' ' + TURNOS_MESES_CORTOS[a.getMonth()] + ' – ' + b.getDate() + ' ' + TURNOS_MESES_CORTOS[b.getMonth()] + ' ' + b.getFullYear();
+  cont.innerHTML = '<div class="turnos-vacio">Cargando recursos y turnos de la semana…</div>';
+  try {
+    if (!state.sem.recursos) {
+      const esAdmin = state.perfil && state.perfil.perfil === 'Administrador';
+      const areas = esAdmin ? (state.areasCatalogo || []) : (state.misAreasIds || []);
+      const { data, error } = await recursosDeAreas_(areas, 'id');
+      if (error) throw error;
+      state.sem.recursos = (data || []).filter(r => esRecursoSupervisado_(r.id));   // Supervisor (SQL 195): su empresa
+    }
+    const filas = await turnosDeRecursosRango_(state.sem.recursos.map(r => r.id), isos[0], isos[6]);
+    state.sem.turnos = {}; state.sem.conTurno = new Set();
+    filas.forEach(t => {
+      if (!t.activo) return;
+      state.sem.turnos[t.recurso_id + '|' + String(t.fecha).slice(0, 10)] = true;
+      state.sem.conTurno.add(String(t.recurso_id));
+    });
+  } catch (e) {
+    cont.innerHTML = '<div class="turnos-vacio">No se pudo cargar la semana: ' + escapeHtml_(e.message || String(e)) + '</div>';
+    return;
+  }
+  poblarFiltrosSemana_();
+  renderSemanaTipo_();
+}
+
+function poblarFiltrosSemana_() {
+  const rs = state.sem.recursos || [];
+  const sS = document.getElementById('sem-subg'), sA = document.getElementById('sem-area');
+  const subgs = [...new Set(rs.map(r => r.subgerencia).filter(Boolean))].sort();
+  const vS = sS.value;
+  sS.innerHTML = '<option value="">Todas las subgerencias</option>' + subgs.map(s => '<option value="' + escapeHtml_(s) + '">Subgerencia ' + escapeHtml_(s) + '</option>').join('');
+  sS.value = subgs.includes(vS) ? vS : '';
+  const areas = [...new Set(rs.filter(r => !sS.value || r.subgerencia === sS.value).map(r => r.area).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'es'));
+  const vA = sA.value;
+  sA.innerHTML = '<option value="">Todas las áreas</option>' + areas.map(x => '<option value="' + escapeHtml_(x) + '">' + escapeHtml_(x) + '</option>').join('');
+  sA.value = areas.includes(vA) ? vA : '';
+}
+
+function renderSemanaTipo_() {
+  const cont = document.getElementById('turnos-semana');
+  const recs = semRecursosFiltrados_();
+  const isos = semIsos_();
+  const hoyISO = fechaISO_(new Date());
+  if (!recs.length) { cont.innerHTML = '<div class="turnos-vacio">No hay recursos con estos filtros.</div>'; return; }
+  const tipos = [...new Set(recs.map(r => r.tipo_recurso || 'Sin tipo'))].sort(compararTipoRecurso_);
+  const deTipo = t => recs.filter(r => (r.tipo_recurso || 'Sin tipo') === t);
+  if (state.sem.tipoSel && !tipos.includes(state.sem.tipoSel)) state.sem.tipoSel = '';
+
+  // KPI del día de referencia: hoy si cae en la semana; si no, el lunes
+  const ref = isos.includes(hoyISO) ? hoyISO : isos[0];
+  const c = semCuenta_(recs, ref);
+  const k = (v, l, cls) => '<div class="turnos-kpi ' + (cls || '') + '"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>';
+  const cuando = ref === hoyISO ? 'hoy' : semDiaTxt_(ref).toLowerCase();
+  let html = '<div class="seg-kpis">' +
+    k(c.total + ' <small style="font-size:12px;">/ ' + c.act + ' activos</small>', 'Recursos · activos ' + cuando, 'azul') +
+    k(c.tur, 'Con turno ' + cuando, 'verde') +
+    k(c.lib, 'Libres ' + cuando, c.lib ? 'ambar' : '') +
+    k(c.sin, 'Sin turno en la semana', c.sin ? 'ambar' : 'verde') +
+    k(recs.filter(r => !inicioRecursoISO_(r)).length, 'Sin fecha de inicio') + '</div>';
+
+  const celda = (v, cls, i) => '<td class="' + (v ? cls : 'cero') + (i === 0 ? ' d0' : '') + '">' + (v || '·') + '</td>';
+  const diaCls = iso => { const d = parseISOLocal_(iso).getDay(); return (iso === hoyISO ? ' hoy' : '') + (d === 0 || d === 6 ? ' finde' : ''); };
+  html += semCuadroEstado_(recs, tipos, isos, hoyISO);
+  html += '<div class="seg-card"><h3>🗓️ Turnos de la semana por tipo de recurso</h3><div class="seg-scroll" style="max-height:none;"><table class="seg-tabla sem-tabla"><thead><tr>' +
+    '<th class="tipo" rowspan="2">Tipo de recurso</th><th rowspan="2" title="Recursos del tipo">Total</th>' +
+    isos.map(iso => '<th class="dia' + diaCls(iso) + '" colspan="4">' + semDiaTxt_(iso) + '</th>').join('') + '</tr><tr>' +
+    isos.map(() => SEM_COLS.map(([, l, t], i) => '<th' + (i === 0 ? ' class="d0"' : '') + ' title="' + t + '">' + l + '</th>').join('')).join('') +
+    '</tr></thead><tbody>';
+  const filaHtml = (rs, etiqueta, attr) => '<tr' + attr + '><td class="tipo"><b>' + etiqueta + '</b></td><td class="num">' + rs.length + '</td>' +
+    isos.map(iso => { const x = semCuenta_(rs, iso); return SEM_COLS.map(([key], i) => celda(x[key], key, i)).join(''); }).join('') + '</tr>';
+  tipos.forEach(t => {
+    html += filaHtml(deTipo(t), escapeHtml_(aTitulo_(t)) + (state.sem.tipoSel === t ? ' ▾' : ''),
+      ' class="clic' + (state.sem.tipoSel === t ? ' sel' : '') + '" data-sem-tipo="' + escapeHtml_(t) + '" title="Ver el detalle por recurso"');
+  });
+  html += '</tbody><tfoot>' + filaHtml(recs, 'TOTAL', '') +'</tfoot></table></div>' +
+    '<p class="sem-nota"><b>Act.</b> = ya operan ese día (fecha de inicio cumplida) · <b>✓</b> con turno · <b>L</b> libre (tiene turnos en la semana, ese día descansa) · ' +
+    '<b>S</b> sin turno (no tiene ningún turno cargado en la semana: falta completar el calendario). Act. = ✓ + L + S. ' +
+    'Los recursos sin fecha de inicio solo cuentan como activos los días con turno. Clic en un tipo para ver sus recursos.</p></div>';
+
+  // Detalle del tipo elegido
+  if (state.sem.tipoSel) {
+    const rs = deTipo(state.sem.tipoSel).slice().sort((x, y) => String(x.area || '').localeCompare(String(y.area || ''), 'es') ||
+      String(claveRecurso_(x) || '~').localeCompare(String(claveRecurso_(y) || '~'), 'es', { numeric: true }));
+    const ico = { tur: '✓', lib: 'L', sin: 'S', na: '—' };
+    html += '<div class="seg-card" id="sem-detalle"><h3>📻 ' + escapeHtml_(aTitulo_(state.sem.tipoSel)) + ' <small style="font-weight:600;color:var(--text-tertiary);">' + rs.length + ' recursos</small></h3>' +
+      '<div class="seg-scroll"><table class="seg-tabla sem-tabla"><thead><tr><th class="tipo">Clave radial</th><th>Área</th><th>Inicio</th>' +
+      isos.map(iso => '<th class="dia' + diaCls(iso) + '">' + semDiaTxt_(iso) + '</th>').join('') + '<th>Días turno</th></tr></thead><tbody>' +
+      rs.map(r => {
+        const est = isos.map(iso => semEstado_(r, iso));
+        return '<tr><td class="tipo"><b>📻 ' + escapeHtml_(claveRecurso_(r) || 'Sin clave') + '</b> <small style="color:var(--text-tertiary);">' + escapeHtml_(r.codigo_ref || '') + '</small></td>' +
+          '<td style="text-align:left;">' + escapeHtml_(r.area || '—') + '</td><td>' + (inicioRecursoISO_(r) ? formatoFechaCorta_(inicioRecursoISO_(r)) : '⚠ Sin fecha') + '</td>' +
+          est.map((e, i) => '<td class="' + diaCls(isos[i]).trim() + '"><span class="sem-est ' + e + '" title="' + SEM_ETQ[e] + '">' + ico[e] + '</span></td>').join('') +
+          '<td class="num">' + est.filter(e => e === 'tur').length + '</td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+  }
+  cont.innerHTML = html;
+}
+
+/** 📊 ESTADO DE RECURSOS de la semana (02-12-2026, como el cuadro «Prevención Activa · Estado de recursos Gerencia Relacionamiento»):
+ *  botones de Subgerencia / Área (los mismos filtros de arriba) y de Tipo de recurso (`state.sem.tipoCuadro`), y por cada día:
+ *    Recursos activos = con turno · Con descanso = libres (tienen turnos en la semana) · Total operativos = activos + descanso ·
+ *    No calendarizados = ya operan pero sin ningún turno en la semana · Totales = operativos + no calendarizados · % operativos. */
+const SEM_CUADRO_FILAS = [
+  ['tur', 'Recursos activos', 'con turno ese día', '#86EFAC'],
+  ['lib', 'Recursos con descanso', 'libres: tienen turnos en la semana', '#67E8F9'],
+  ['ope', 'Total recursos operativos', 'activos + con descanso', '#D9F99D'],
+  ['sin', 'Recursos no calendarizados', 'ya operan, sin turnos en la semana', '#FECACA'],
+  ['act', 'Recursos totales', 'operativos + no calendarizados', '#E2E8F0'],
+  ['pct', '% recursos operativos', 'operativos ÷ totales', '#FDE68A']];
+function semCuadroEstado_(recs, tipos, isos, hoyISO) {
+  const S = state.sem;
+  if (S.tipoCuadro && !tipos.includes(S.tipoCuadro)) S.tipoCuadro = '';
+  const rs = S.tipoCuadro ? recs.filter(r => (r.tipo_recurso || 'Sin tipo') === S.tipoCuadro) : recs;
+  const todos = state.sem.recursos || [];
+  const fS = (document.getElementById('sem-subg') || {}).value || '', fA = (document.getElementById('sem-area') || {}).value || '';
+  const subgs = [...new Set(todos.map(r => r.subgerencia).filter(Boolean))].sort();
+  const areas = [...new Set(todos.filter(r => !fS || r.subgerencia === fS).map(r => r.area).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'es'));
+  const chip = (attr, v, txt, on) => '<button class="semc-chip' + (on ? ' on' : '') + '" ' + attr + '="' + escapeHtml_(v) + '">' + escapeHtml_(txt) + '</button>';
+  const grupo = (titulo, html) => '<div class="semc-grupo"><div class="semc-grupo-t">' + titulo + '</div><div class="semc-chips">' + html + '</div></div>';
+  let h = '<div class="seg-card semc"><h3>📊 Estado de recursos de la semana</h3><div class="semc-filtros">' +
+    grupo('Subgerencia', chip('data-semc-subg', '', 'Todas', !fS) + subgs.map(s => chip('data-semc-subg', s, 'SG. ' + s, fS === s)).join('')) +
+    grupo('Área de relacionamiento', chip('data-semc-area', '', 'Todas', !fA) + areas.map(a => chip('data-semc-area', a, aTitulo_(a), fA === a)).join('')) +
+    grupo('Tipo de recurso', chip('data-semc-tipo', '', 'Todos', !S.tipoCuadro) + tipos.map(t => chip('data-semc-tipo', t, aTitulo_(t), S.tipoCuadro === t)).join('')) +
+    '</div>';
+  const cuentas = isos.map(iso => { const c = semCuenta_(rs, iso); c.ope = c.tur + c.lib; c.pct = c.act ? Math.round(100 * c.ope / c.act) : null; return c; });
+  h += '<div class="seg-scroll" style="max-height:none;"><table class="semc-tabla"><thead><tr><th></th>' +
+    isos.map((iso, i) => { const d = parseISOLocal_(iso);
+      return '<th class="' + (iso === hoyISO ? 'hoy' : '') + '"><span>DÍA ' + (i + 1) + ' · ' + SEM_DIAS[d.getDay()].toUpperCase() + '</span><small>' +
+        d.getDate() + ' de ' + TURNOS_MESES_CORTOS[d.getMonth()] + ' ' + d.getFullYear() + '</small></th>'; }).join('') + '</tr></thead><tbody>' +
+    SEM_CUADRO_FILAS.map(([k, t, ayuda, col]) => '<tr style="--c:' + col + '"><th title="' + escapeHtml_(ayuda) + '">' + t + '<small>' + ayuda + '</small></th>' +
+      cuentas.map(c => '<td>' + (k === 'pct' ? (c.pct == null ? '—' : c.pct + ' %') : c[k]) + '</td>').join('') + '</tr>').join('') +
+    '</tbody></table></div><p class="sem-nota">' + rs.length + ' recurso(s) con los filtros' + (S.tipoCuadro ? ' · ' + escapeHtml_(aTitulo_(S.tipoCuadro)) : '') +
+    '. Los que aún no inician operación ese día no se cuentan.</p></div>';
+  return h;
+}
+
+function descargarSemanaTipo_() {
+  if (typeof XLSX === 'undefined') { mostrarToast_('No se pudo cargar la librería de Excel.'); return; }
+  const recs = semRecursosFiltrados_();
+  if (!recs.length) { mostrarToast_('No hay recursos para descargar.'); return; }
+  const isos = semIsos_();
+  const tipos = [...new Set(recs.map(r => r.tipo_recurso || 'Sin tipo'))].sort(compararTipoRecurso_);
+  const cab = ['Tipo de recurso', 'Total'];
+  isos.forEach(iso => SEM_COLS.forEach(([, , t]) => cab.push(semDiaTxt_(iso) + ' · ' + t)));
+  const fila = (rs, nombre) => { const f = [nombre, rs.length]; isos.forEach(iso => { const x = semCuenta_(rs, iso); SEM_COLS.forEach(([key]) => f.push(x[key])); }); return f; };
+  const resumen = [cab].concat(tipos.map(t => fila(recs.filter(r => (r.tipo_recurso || 'Sin tipo') === t), aTitulo_(t))), [fila(recs, 'TOTAL')]);
+  // Formato largo: una fila por tipo y día (cómodo para tablas dinámicas)
+  const largo = [['Tipo de recurso', 'Fecha', 'Día', 'Total', 'Activos', 'Con turno', 'Libre', 'Sin turno']];
+  tipos.forEach(t => { const rs = recs.filter(r => (r.tipo_recurso || 'Sin tipo') === t);
+    isos.forEach(iso => { const x = semCuenta_(rs, iso); largo.push([aTitulo_(t), formatoFechaCorta_(iso), SEM_DIAS[parseISOLocal_(iso).getDay()], x.total, x.act, x.tur, x.lib, x.sin]); }); });
+  const detalle = [['Subgerencia', 'Área', 'Tipo de recurso', 'Clave radial', 'ID', 'Inicio de operación'].concat(isos.map(semDiaTxt_), ['Días con turno'])];
+  recs.slice().sort((x, y) => compararTipoRecurso_(x.tipo_recurso, y.tipo_recurso) || String(x.area || '').localeCompare(String(y.area || ''), 'es') ||
+    String(claveRecurso_(x) || '~').localeCompare(String(claveRecurso_(y) || '~'), 'es', { numeric: true })).forEach(r => {
+    const est = isos.map(iso => semEstado_(r, iso));
+    detalle.push([r.subgerencia || '', r.area || '', aTitulo_(r.tipo_recurso || 'Sin tipo'), claveRecurso_(r) || '', r.codigo_ref || '',
+      inicioRecursoISO_(r) ? formatoFechaCorta_(inicioRecursoISO_(r)) : 'Sin fecha'].concat(est.map(e => SEM_ETQ[e]), [est.filter(e => e === 'tur').length]));
+  });
+  const wb = XLSX.utils.book_new();
+  const h1 = XLSX.utils.aoa_to_sheet(resumen); h1['!cols'] = [{ wch: 28 }, { wch: 7 }].concat(isos.flatMap(() => SEM_COLS.map(() => ({ wch: 11 }))));
+  XLSX.utils.book_append_sheet(wb, h1, 'Resumen por tipo');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(largo), 'Tipo y día');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(detalle), 'Detalle por recurso');
+  const fA = document.getElementById('sem-area').value, fS = document.getElementById('sem-subg').value;
+  const sufijo = fA ? '_' + normalizarBusqueda_(fA).toUpperCase().replace(/[^\w.-]+/g, '_') : fS ? '_' + fS : '';
+  XLSX.writeFile(wb, 'turnos_semana_' + isos[0] + sufijo + '.xlsx');
 }
 
 /** Avance del recurso en el periodo visible: días trabajados (en turno) vs. días libres.

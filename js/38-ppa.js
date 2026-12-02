@@ -372,23 +372,23 @@ function ppaHtmlSector_(lista) {
     const nAv = x.med.reduce((s, m) => s + ((state.ppa.avPorId.get(m.a.id_ppa) || []).length), 0), pend = x.vencidas + x.porVencer;
     const planes = [...new Set(x.med.map(m => m.a.grupo || 'Sin grupo'))];
     return '<div class="sg-ppa-area" style="--c:' + SG_PPA_COL(x.pct) + '">' +
-      '<div class="sg-ppa-top"><div class="nom"><b>📍 ' + escapeHtml_(x.nombre) + '</b><small>' + x.total + ' medida(s) · ' + planes.length + ' plan(es)</small></div></div>' +
+      '<div class="sg-ppa-top"><div class="nom"><b>📍 ' + escapeHtml_(x.nombre) + '</b><small>' + x.total + ' acción(es) · ' + planes.length + ' plan(es)</small></div></div>' +
       sgPpaDosAvances_(x) +   // 19-11-2026: avance general + avance a la fecha del sector
-      '<div class="sg-ppa-tiles">' + tile('📋', x.total, 'Medidas', '#2563EB') +
+      '<div class="sg-ppa-tiles">' + tile('📋', x.total, 'Acciones', '#2563EB') +
         tile('⏳', x.porVencer, 'Por vencer', '#D97706', x.porVencer ? 'pend|' + x.k + '|porvencer' : '') +
         tile('⏰', x.vencidas, 'Vencidas', '#DC2626', x.vencidas ? 'pend|' + x.k + '|vencidas' : '') + tile('✅', x.alDia, 'Al día', '#16A34A') + '</div>' +
-      (x.sinExig ? '<div class="sg-ppa-nota">⚪ ' + x.sinExig + ' medida(s) aún sin metas vencidas</div>' : '') +
+      (x.sinExig ? '<div class="sg-ppa-nota">⚪ ' + x.sinExig + ' acción(es) aún sin metas vencidas</div>' : '') +
       '<div class="sg-ppa-botones">' +
         '<button class="turnos-btn" data-sg-ppa="pend|' + x.k + '|"' + (pend ? '' : ' disabled') + '>⚠️ Pendientes y atrasadas (' + pend + ')</button>' +
         '<button class="turnos-btn" data-sg-ppa="acc|' + x.k + '|">📸 Acciones registradas (' + nAv + ')</button>' +
-        (!varias ? '<button class="turnos-btn" data-ppa-fsector="' + escapeHtml_(x.idSector) + '" title="Ver sus medidas en el Detalle">📄 Detalle</button>' : '') +
+        (!varias ? '<button class="turnos-btn" data-ppa-fsector="' + escapeHtml_(x.idSector) + '" title="Ver sus acciones en el Detalle">📄 Detalle</button>' : '') +
       '</div></div>';
   }).join('');
   return '<p class="tb-sub" style="margin:0 0 8px;"><b>📊 Avance general</b> = acciones hechas ÷ meta de todo el período. ' +
       '<b>📅 Avance a la fecha</b> = acciones que lleva ÷ acciones que debe llevar (metas de las quincenas ya terminadas). ' +
       '<b>⏰ Vencida</b>: no alcanzó lo exigido. <b>⏳ Por vencer</b>: al día, con meta pendiente antes de fin de ' + escapeHtml_(mesTxt) + '. Usa los filtros de arriba (sector, plan…).</p>' +
     '<div class="sg-resumen sg-ppa-resumen">' +
-      '<div style="--c:#2563EB"><b>' + T.total + '</b><span>📋 medidas (' + lst.length + ' sector(es))</span></div>' +
+      '<div style="--c:#2563EB"><b>' + T.total + '</b><span>📋 acciones (' + lst.length + ' sector(es))</span></div>' +
       '<div style="--c:#D97706"><b>' + T.porVencer + '</b><span>⏳ por vencer en ' + escapeHtml_(mesTxt) + '</span></div>' +
       '<div style="--c:#DC2626"><b>' + T.vencidas + '</b><span>⏰ vencidas · faltan ' + n(T.falta) + ' acciones</span></div>' +
       '<div style="--c:' + SG_PPA_COL(T.pctGen) + '"><b>' + pctTxt(T.pctGen) + '</b><span>📊 avance general (' + n(T.llevaGen) + ' de ' + n(T.metaTot) + ' del período)</span></div>' +
@@ -419,12 +419,12 @@ function ppaHtmlReporte_(lista) {
     const k = escapeHtml_(x.k), pend = x.vencidas + x.porVencer;
     const nAv = x.med.reduce((s, m) => s + ((state.ppa.avPorId.get(m.a.id_ppa) || []).length), 0);
     return '<div class="sg-ppa-area" style="--c:' + SG_PPA_COL(x.pct) + '">' +
-      '<div class="sg-ppa-top"><div class="nom"><b>' + escapeHtml_(aTitulo_(x.nombre)) + '</b><small>' + x.total + ' medida(s)</small></div></div>' +
+      '<div class="sg-ppa-top"><div class="nom"><b>' + escapeHtml_(aTitulo_(x.nombre)) + '</b><small>' + x.total + ' acción(es)</small></div></div>' +
       sgPpaDosAvances_(x) +
-      '<div class="sg-ppa-tiles">' + tile('📋', x.total, 'Medidas', '#2563EB') +
+      '<div class="sg-ppa-tiles">' + tile('📋', x.total, 'Acciones', '#2563EB') +
         tile('⏳', x.porVencer, 'Por vencer', '#D97706', x.porVencer ? 'pend|' + k + '|porvencer' : '') +
         tile('⏰', x.vencidas, 'Vencidas', '#DC2626', x.vencidas ? 'pend|' + k + '|vencidas' : '') + tile('✅', x.alDia, 'Al día', '#16A34A') + '</div>' +
-      (x.sinExig ? '<div class="sg-ppa-nota">⚪ ' + x.sinExig + ' medida(s) aún sin metas vencidas</div>' : '') +
+      (x.sinExig ? '<div class="sg-ppa-nota">⚪ ' + x.sinExig + ' acción(es) aún sin metas vencidas</div>' : '') +
       '<div class="sg-ppa-botones">' +
         '<button class="turnos-btn" data-sg-ppa="pend|' + k + '|"' + (pend ? '' : ' disabled') + '>⚠️ Pendientes y atrasadas (' + pend + ')</button>' +
         '<button class="turnos-btn" data-sg-ppa="acc|' + k + '|">📸 Acciones registradas (' + nAv + ')</button></div></div>';
@@ -432,7 +432,7 @@ function ppaHtmlReporte_(lista) {
   // Tablas: por sector y por plan (grupo), ordenadas de menor a mayor avance a la fecha
   const celda = p => '<td class="ppa-rep-pct" style="--c:' + SG_PPA_COL(p) + '"><b>' + pctTxt(p) + '</b><i><em style="width:' + Math.min(100, p || 0) + '%"></em></i></td>';
   const tabla = (titulo, grupos) => '<div class="tb-card" style="margin-top:12px;"><h3>' + titulo + '</h3><div class="ppa-rep-wrap"><table class="ppa-rep-tabla"><thead><tr>' +
-      '<th>' + (titulo.includes('sector') ? 'Sector' : 'Plan (grupo)') + '</th><th>Medidas</th><th>⏰ Vencidas</th><th>⏳ Por vencer</th><th>📊 Avance general</th><th>📅 Avance a la fecha</th></tr></thead><tbody>' +
+      '<th>' + (titulo.includes('sector') ? 'Sector' : 'Plan (grupo)') + '</th><th>Acciones</th><th>⏰ Vencidas</th><th>⏳ Por vencer</th><th>📊 Avance general</th><th>📅 Avance a la fecha</th></tr></thead><tbody>' +
       grupos.sort((p, q) => (p.pct == null ? 101 : p.pct) - (q.pct == null ? 101 : q.pct) || p.nombre.localeCompare(q.nombre, 'es')).map(g =>
         '<tr><td><b>' + escapeHtml_(g.nombre) + '</b><small>' + n(g.llevaGen) + ' de ' + n(g.metaTot) + ' del período · lleva ' + n(g.lleva) + ' de ' + n(g.debe) + ' a la fecha</small></td>' +
         '<td>' + g.total + '</td><td>' + (g.vencidas || '—') + '</td><td>' + (g.porVencer || '—') + '</td>' + celda(g.pctGen) + celda(g.pct) + '</tr>').join('') +
@@ -440,7 +440,7 @@ function ppaHtmlReporte_(lista) {
   const porSector = agrupar('S-', a => a.id_area + '-' + (a.id_sector ?? 0), a => (varias ? aTitulo_(a.area_nombre || '') + ' · ' : '') + (a.sector || 'Toda el área'));
   const porPlan = agrupar('P-', a => a.grupo || '', a => a.grupo || 'Sin grupo plan');
   return '<p class="tb-sub" style="margin:0 0 8px;">Reporte al <b>' + ppaFechaTxt_(hoy) + '</b>' + (varias ? ' · ' + areas.length + ' áreas' : '') + '. ' +
-      '<b>📊 Avance general</b> = acciones hechas ÷ meta de todo el período (cada medida aporta hasta su meta). ' +
+      '<b>📊 Avance general</b> = acciones hechas ÷ meta de todo el período (cada acción aporta hasta su meta). ' +
       '<b>📅 Avance a la fecha</b> = acciones que lleva ÷ acciones que debía llevar (quincenas ya terminadas). ' +
       '<b>⏳ Por vencer</b>: meta pendiente antes de fin de ' + escapeHtml_(mesTxt) + '. Usa los filtros de arriba (área, sector, plan…).</p>' +
     '<div class="sg-resumen sg-ppa-resumen">' +
@@ -448,7 +448,7 @@ function ppaHtmlReporte_(lista) {
       '<div style="--c:' + SG_PPA_COL(T.pct) + '"><b>' + pctTxt(T.pct) + '</b><span>📅 avance a la fecha (lleva ' + n(T.lleva) + ' de ' + n(T.debe) + ')</span></div>' +
       '<div style="--c:#DC2626"><b>' + T.vencidas + '</b><span>⏰ vencidas · faltan ' + n(T.falta) + ' acciones</span></div>' +
       '<div style="--c:#D97706"><b>' + T.porVencer + '</b><span>⏳ por vencer en ' + escapeHtml_(mesTxt) + '</span></div>' +
-      '<div style="--c:#2563EB"><b>' + T.total + '</b><span>📋 medidas</span></div>' +
+      '<div style="--c:#2563EB"><b>' + T.total + '</b><span>📋 acciones</span></div>' +
     '</div>' +
     '<div class="sg-ppa-grid">' + tarjetas + '</div>' +
     tabla('📍 Avance por sector', porSector) + tabla('🗂️ Avance por plan', porPlan);
@@ -635,8 +635,8 @@ function ppaHtmlKpis_(k) {
   const barra = (c, p) => '<div class="ppa-barra-av"><i style="width:' + Math.min(100, p || 0) + '%;background:' + c + '"></i></div>';
   const grande = (t, p, s) => { const c = ppaColorPct_(p); return '<div class="tb-kpi ppa-kpi-grande" style="--c:' + c + '"><span>' + t + '</span><b>' + (p == null ? '—' : p + ' %') + '</b>' + barra(c, p) + '<small>' + s + '</small></div>'; };
   return '<div class="tb-kpis ppa-kpis ppa-kpis-avance">' +
-      grande('📊 Avance general del PPA', k.pGen, ppaNum_(k.avGen) + ' de ' + ppaNum_(k.total) + ' acciones de todo el período (' + ppaPeriodoTxt_() + ')') +
-      grande('📅 Avance a la fecha', k.p, ppaNum_(k.av) + ' de ' + ppaNum_(k.exig) + ' exigibles al ' + ppaFechaTxt_(ppaHoy_()) + ' (quincenas terminadas)') +
+      grande('📊 Avance general del PPA', k.pGen, '🎯 Meta general: <b>' + ppaNum_(k.total) + '</b> acciones (' + ppaPeriodoTxt_() + ') · realizadas ' + ppaNum_(k.avGen)) +
+      grande('📅 Avance a la fecha', k.p, '🎯 Meta que debe llevar hoy: <b>' + ppaNum_(k.exig) + '</b> (quincenas terminadas al ' + ppaFechaTxt_(ppaHoy_()) + ') · lleva ' + ppaNum_(k.av)) +
     '</div>' +
     '<div class="tb-kpis ppa-kpis">' +
     kpi('#2563EB', k.n, 'Acciones', 'con los filtros') + kpi('#7C3AED', ppaNum_(k.total), 'Meta del período', ppaPeriodoTxt_()) +
@@ -985,7 +985,7 @@ function ppaGraficosGestion_(lista) {
  * Barra 100 % por grupo plan / área / acción general / medida: cumplido = avance ÷ exigible a la fecha (metas de las quincenas
  * YA TERMINADAS). El avance de cada medida cuenta hasta lo exigible (lo adelantado en una medida no tapa lo atrasado de otra).
  * Solo entran las medidas con algo exigible; se descarga como imagen PNG (fondo blanco, con título, fecha y filtros). */
-const PPA_CUMPL_POR = { grupo: 'Grupo plan', area: 'Área', ag: 'Acción general', medida: 'Medida' };
+const PPA_CUMPL_POR = { grupo: 'Grupo plan', area: 'Área', ag: 'Acción general', medida: 'Acción (AC)' };
 const PPA_CUMPL_MAX_MEDIDAS = 40;
 function ppaCumplimientoDatos_(lista) {
   const S = state.ppa, por = S.cumplPor || 'grupo', m = new Map();
@@ -1011,17 +1011,17 @@ function ppaHtmlCumplimiento_(lista) {
   const alto = Math.max(220, d.filas.length * 26 + 70);
   return '<div class="tb-card" style="margin-top:12px;">' +
     '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">' +
-      '<div><h3 style="margin:0;">📈 Cumplimiento de las medidas a la fecha</h3>' +
+      '<div><h3 style="margin:0;">📈 Cumplimiento de las acciones a la fecha</h3>' +
         '<p class="tb-sub" style="margin:2px 0 0;">Avance ÷ exigible al ' + ppaFechaTxt_(ppaHoy_()) + ' (metas de las quincenas ya terminadas). Total: <b style="color:' + ppaColorPct_(d.p) + '">' +
         (d.p == null ? '—' : d.p + ' %') + '</b> · ' + ppaNum_(d.av) + ' de ' + ppaNum_(d.ex) + ' acciones' +
-        (d.sinExig ? ' · ' + d.sinExig + ' medida(s) aún sin metas vencidas (no entran)' : '') +
-        (d.filas.length < d.total ? ' · se muestran las ' + d.filas.length + ' medidas más atrasadas de ' + d.total : '') + '</p></div>' +
+        (d.sinExig ? ' · ' + d.sinExig + ' acción(es) aún sin metas vencidas (no entran)' : '') +
+        (d.filas.length < d.total ? ' · se muestran las ' + d.filas.length + ' acciones más atrasadas de ' + d.total : '') + '</p></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><span class="ppa-toggle">' +
         Object.keys(PPA_CUMPL_POR).map(k => '<button data-ppa-cumpl="' + k + '" class="' + (k === por ? 'on' : '') + '">' + PPA_CUMPL_POR[k] + '</button>').join('') + '</span>' +
         '<button class="turnos-btn" id="ppa-cumpl-png" title="Descargar el gráfico como imagen PNG">⬇️ Imagen</button></div>' +
     '</div>' +
     (d.filas.length ? '<div style="height:' + alto + 'px;margin-top:8px;"><canvas id="ppa-chart-cumpl"></canvas></div>'
-      : '<div class="tb-vacio">Ninguna medida tiene metas vencidas a la fecha con estos filtros.</div>') +
+      : '<div class="tb-vacio">Ninguna acción tiene metas vencidas a la fecha con estos filtros.</div>') +
   '</div>';
 }
 function ppaGraficoCumplimiento_(lista) {
@@ -1046,7 +1046,7 @@ function ppaGraficoCumplimiento_(lista) {
         tooltip: { callbacks: {
           title: it => d.filas[it[0].dataIndex].nombre,
           label: it => { const x = d.filas[it.dataIndex]; return it.datasetIndex ? 'Falta: ' + ppaNum_(x.ex - x.av) + ' acciones' : 'Cumplido: ' + x.p + ' % (' + ppaNum_(x.av) + ' de ' + ppaNum_(x.ex) + ')'; },
-          afterBody: it => { const x = d.filas[it[0].dataIndex]; return d.por === 'medida' ? '' : x.n + ' medida(s) · ' + x.venc + ' vencida(s)'; },
+          afterBody: it => { const x = d.filas[it[0].dataIndex]; return d.por === 'medida' ? '' : x.n + ' acción(es) · ' + x.venc + ' vencida(s)'; },
         } },
       },
     },

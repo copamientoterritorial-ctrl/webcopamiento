@@ -52,6 +52,7 @@ async function abrirMeteoHoraria_() {
 
   try {
     const data = await fetchMeteo_(coords.lat, coords.lng);
+    if (data._respaldo && typeof mostrarToast_ === 'function') mostrarToast_('⚠️ ' + meteoTxtRespaldo_(data));
     const h = data.hourly; const d = data.daily;
 
     // ── Gráfico 1: Evolución HORARIA hoy ──────────────────────────────────
@@ -190,14 +191,85 @@ function toggleMeteoAmpliar_() {
     if (meteo7DiasChart_)   meteo7DiasChart_.resize();
   }, 150);
 }
+/* 01-12-2026 · RESPALDO DEL PRONÓSTICO (Open-Meteo respondió 503 «The service is overloaded»):
+ *   1) hasta 3 intentos (esperas de 1,5 s y 4 s) si falla la red o responde 429 / 5xx;
+ *   2) cada respuesta buena se guarda en localStorage (`meteo_respaldo_v1`, máx. METEO_RESPALDO_MAX puntos, los más recientes);
+ *   3) si todos los intentos fallan, se usa la copia guardada del mismo punto (≤ METEO_RESPALDO_HORAS), recortada desde HOY
+ *      (los días / horas ya pasados se quitan y «ahora» = la hora vigente del pronóstico guardado). La copia trae `_respaldo = { t, motivo }`
+ *      para que la pantalla avise su antigüedad. Sin copia, el error sigue como antes. */
+const METEO_RESPALDO_KEY = 'meteo_respaldo_v1', METEO_RESPALDO_MAX = 12, METEO_RESPALDO_HORAS = 96;
+const meteoClavePunto_ = (lat, lng) => Number(lat).toFixed(2) + ',' + Number(lng).toFixed(2);
+function meteoLeerRespaldos_() { try { return JSON.parse(localStorage.getItem(METEO_RESPALDO_KEY) || '{}') || {}; } catch (e) { return {}; } }
+function meteoGuardarRespaldo_(lat, lng, d) {
+  const todos = meteoLeerRespaldos_();
+  todos[meteoClavePunto_(lat, lng)] = { t: Date.now(), d };
+  let claves = Object.keys(todos).sort((a, b) => todos[b].t - todos[a].t);
+  claves.slice(METEO_RESPALDO_MAX).forEach(k => delete todos[k]);
+  claves = claves.slice(0, METEO_RESPALDO_MAX);
+  // Si no cabe (cuota del navegador), se van quitando los más antiguos
+  while (claves.length) {
+    try { localStorage.setItem(METEO_RESPALDO_KEY, JSON.stringify(todos)); return; }
+    catch (e) { delete todos[claves.pop()]; }
+  }
+}
+/** Copia guardada recortada desde hoy (fecha de Chile). */
+function meteoRecortarDesdeHoy_(d) {
+  const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+  const horaAct = hoy + 'T' + new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Santiago', hour: '2-digit' }).slice(0, 2) + ':00';
+  const cortar = (blq, desde) => {
+    if (!blq || !Array.isArray(blq.time)) return blq;
+    const i = Math.max(0, blq.time.findIndex(t => t >= desde));
+    const out = {}; Object.keys(blq).forEach(k => { out[k] = Array.isArray(blq[k]) ? blq[k].slice(i) : blq[k]; });
+    return out;
+  };
+  const r = Object.assign({}, d, { daily: cortar(d.daily, hoy), hourly: cortar(d.hourly, hoy + 'T00:00') });
+  const h = r.hourly || {}, j = (h.time || []).indexOf(horaAct);
+  if (j >= 0) r.current = { time: horaAct, temperature_2m: h.temperature_2m[j], relative_humidity_2m: h.relative_humidity_2m[j], wind_speed_10m: h.wind_speed_10m[j],
+    wind_gusts_10m: h.wind_gusts_10m[j], wind_direction_10m: h.wind_direction_10m[j], precipitation: h.precipitation ? h.precipitation[j] : null };
+  return r;
+}
+/** Texto del aviso cuando el pronóstico viene del respaldo. */
+function meteoTxtRespaldo_(d) {
+  if (!d || !d._respaldo) return '';
+  const min = Math.round((Date.now() - d._respaldo.t) / 60000);
+  const hace = min < 90 ? min + ' min' : min < 48 * 60 ? Math.round(min / 60) + ' h' : Math.round(min / 1440) + ' días';
+  return 'Open-Meteo no responde (' + d._respaldo.motivo + '): se muestra el último pronóstico guardado, de hace ' + hace +
+    ' (' + new Date(d._respaldo.t).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '). Se actualizará solo al volver el servicio.';
+}
 async function fetchMeteo_(lat, lng) {
+  const esperas = [1500, 4000];
+  let motivo = '';
+  for (let intento = 0; intento <= esperas.length; intento++) {
+    try {
+      const d = await fetchMeteoDirecto_(lat, lng);
+      meteoGuardarRespaldo_(lat, lng, d);
+      return d;
+    } catch (e) {
+      motivo = e.message || String(e);
+      const reintentable = !e.status || e.status === 429 || e.status >= 500;
+      if (!reintentable || intento === esperas.length) break;
+      await new Promise(r => setTimeout(r, esperas[intento]));
+    }
+  }
+  const g = meteoLeerRespaldos_()[meteoClavePunto_(lat, lng)];
+  if (g && g.d && Date.now() - g.t <= METEO_RESPALDO_HORAS * 3600000) {
+    console.warn('Open-Meteo sin respuesta (' + motivo + '); se usa el respaldo guardado.');
+    return Object.assign(meteoRecortarDesdeHoy_(g.d), { _respaldo: { t: g.t, motivo } });
+  }
+  throw new Error(motivo + (/50[0-9]/.test(motivo) ? ' · el servicio Open-Meteo no está disponible; intenta en unos minutos' : ''));
+}
+async function fetchMeteoDirecto_(lat, lng) {
   const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lng +
     '&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,precipitation' +
     // 21-10-2026: + weather_code, cape, lifted_index y precipitation_probability para la probabilidad de tormentas eléctricas
     '&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code,cape,lifted_index,precipitation_probability,precipitation' +
     '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max,relative_humidity_2m_max,relative_humidity_2m_min,wind_direction_10m_dominant,weather_code,precipitation_probability_max' +
     '&timezone=America%2FSantiago&forecast_days=14';
-  const r = await fetch(url); if (!r.ok) throw new Error('Open-Meteo HTTP ' + r.status);
+  const r = await fetch(url);
+  if (!r.ok) {
+    let razon = ''; try { razon = (await r.json()).reason || ''; } catch (e) {}
+    const err = new Error('Open-Meteo HTTP ' + r.status + (razon ? ': ' + razon : '')); err.status = r.status; throw err;
+  }
   return r.json();
 }
 
@@ -368,11 +440,413 @@ function mvCargarVision_() {
     const sel = document.getElementById('mv-dgac-region');
     if (sel && !sel.dataset.manual) sel.value = c.region || mvRegionDgac_('', c.lat);
     const reg = sel ? sel.value : '09';
-    const f = document.getElementById('mv-dgac-frame'), url = MV_DGAC_BASE + encodeURIComponent(reg);
-    if (f && f.dataset.url !== url) { f.dataset.url = url; f.src = url; }
     const abrir = document.getElementById('mv-dgac-abrir');
     if (abrir) abrir.href = 'https://www.meteochile.gob.cl/PortalDMC-web/detalle_regiones.xhtml?reg=' + encodeURIComponent(reg);
+    dmcCargar_(reg);   // 30-11-2026: datos oficiales (pronóstico por ciudad, estación, riesgo, WRF) o la página incrustada
   }
+}
+
+/* 🇨🇱 DGAC · DATOS OFICIALES DE LA DMC (30-11-2026) ─────────────────────────────────────────────────────────────────────
+ * Edge Function «meteo-dmc» (supabase/functions/meteo-dmc): la DMC no deja leer sus datos desde el navegador y sus web-services
+ * piden una cuenta (correo + token) que se guarda como secreto en Supabase, no en la página.
+ *   📋 Pronóstico oficial  = pronóstico por ciudad de Meteochile (público, sin cuenta), ciudades de la región, la más cercana primero.
+ *   📡 Estación más cercana = estación automática (EMA) de la DMC: observación actual y últimas 12 h (gráfico).            [cuenta]
+ *   🔥 Riesgo incendio      = condiciones HOY / MAÑANA por estación (T máx., HR mín., viento máx.) con la regla 30-30-30.   [cuenta]
+ *   🧮 Modelo WRF 5 días    = modelo regional WRF-DMC de la estación elegida, una curva por variable.                     [cuenta]
+ *   🌐 Página DGAC          = el pronóstico regional incrustado (lo de antes).
+ *   📝 Informe ejecutivo    = una página con lo anterior resumido (nivel de alerta, mensajes clave, qué hacer, próximos días,
+ *                             estación, riesgo cercano y consenso GFS / ECMWF); se imprime o se copia como texto (WhatsApp). */
+state.dmc = state.dmc || { sub: (function () { try { return localStorage.getItem('dmc_sub') || 'pron'; } catch (e) { return 'pron'; } })(),
+  cache: {}, charts: [], est: '', cercanas: {} };
+// Coordenadas aproximadas de las ciudades del pronóstico de Meteochile (O'Higgins → Aysén), para ordenar por cercanía a la comuna
+const DMC_CIUDADES = {
+  rancagua: [-34.17, -70.74], sanfernando: [-34.59, -70.99], pichilemu: [-34.39, -72.0], santacruz: [-34.64, -71.37],
+  curico: [-34.98, -71.24], molina: [-35.11, -71.28], constitucion: [-35.33, -72.41], talca: [-35.43, -71.66], linares: [-35.85, -71.59],
+  cauquenes: [-35.97, -72.32], parral: [-36.14, -71.82], cobquecura: [-36.13, -72.79], sancarlos: [-36.42, -71.96], chillan: [-36.61, -72.1],
+  concepcion: [-36.83, -73.05], talcahuano: [-36.72, -73.12], lota: [-37.09, -73.16], lebu: [-37.61, -73.65], losangeles: [-37.47, -72.35],
+  angol: [-37.8, -72.71], temuco: [-38.74, -72.6], puertosaavedra: [-38.78, -73.4], villarrica: [-39.28, -72.23], pucon: [-39.27, -71.98],
+  villarricapucon: [-39.28, -72.1], panguipulli: [-39.64, -72.33], valdivia: [-39.81, -73.25], riobueno: [-40.33, -72.96], launion: [-40.29, -73.08],
+  lagoranco: [-40.32, -72.5], osorno: [-40.57, -73.13], puertomontt: [-41.47, -72.94], cochamo: [-41.49, -72.3], ancud: [-41.87, -73.82],
+  castro: [-42.48, -73.76], chaiten: [-42.92, -72.71], quellon: [-43.12, -73.62], futaleufu: [-43.19, -71.87], coyhaique: [-45.57, -72.07],
+  puertoaysen: [-45.4, -72.7], chilechico: [-46.54, -71.72], cochrane: [-47.25, -72.57],
+};
+const dmcClave_ = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+const dmcN_ = (v, d) => v == null || !isFinite(Number(v)) ? '—' : Number(v).toLocaleString('es-CL', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
+/** Momento de la DMC (UTC, «AAAA-MM-DD hh:mm:ss») → Date. */
+const dmcFecha_ = t => { const s = String(t || '').trim().replace(' ', 'T'); return new Date(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z'); };
+const dmcHora_ = t => { const d = dmcFecha_(t); return isNaN(d) ? String(t || '') : d.toLocaleString('es-CL', { weekday: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+const DMC_DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
+const dmcDir_ = g => g == null || !isFinite(Number(g)) ? '' : DMC_DIRS[Math.round(((Number(g) % 360) + 360) % 360 / 22.5) % 16];
+
+async function dmcInvocar_(body, ttlMin) {
+  const k = JSON.stringify(body), c = state.dmc.cache[k];
+  if (c && Date.now() - c.t < (ttlMin || 5) * 60000) return c.d;
+  const { data, error } = await supabaseClient.functions.invoke('meteo-dmc', { body });
+  if (error) {
+    const ctx = error.context, st = ctx && ctx.status;
+    if (st === 404) throw new Error('Falta crear la Edge Function «meteo-dmc» en Supabase.');
+    // La función responde 502 con { ok:false, error } cuando la DMC falla: se muestra ese mensaje
+    if (ctx && typeof ctx.json === 'function') { try { const j = await ctx.json(); if (j && j.error) return j; } catch (e) {} }
+    const m = String(error.message || error);
+    throw new Error(/Failed to send|NetworkError|fetch/i.test(m) ? 'Falta crear la Edge Function «meteo-dmc» en Supabase (o no hay conexión).' : m);
+  }
+  if (data && data.ok) state.dmc.cache[k] = { t: Date.now(), d: data };
+  return data || {};
+}
+function dmcLimpiarGraficos_() { (state.dmc.charts || []).forEach(ch => { try { ch.destroy(); } catch (e) {} }); state.dmc.charts = []; }
+function dmcAvisoCuenta_() {
+  const admin = state.perfil && state.perfil.perfil === 'Administrador';
+  return '<div class="dmc-aviso">🔑 Esta vista usa los <b>servicios de datos de la Dirección Meteorológica de Chile</b>, que piden una cuenta (gratuita).' +
+    (admin ? '<ol><li>Registrar una cuenta en <a href="https://climatologia.meteochile.gob.cl/application/usuario/registroUsuario" target="_blank" rel="noopener">climatologia.meteochile.gob.cl</a> y confirmarla (la DMC envía los datos de conexión).</li>' +
+      '<li>En Supabase › Edge Functions › <b>Secrets</b>, guardar <code>DMC_USUARIO</code> (el correo de la cuenta) y <code>DMC_TOKEN</code> (el token).</li></ol>' +
+      'El pronóstico oficial por ciudad (📋) funciona sin cuenta.'
+      : ' El Administrador debe configurarla. Mientras tanto, usa 📋 Pronóstico oficial.') + '</div>';
+}
+function dmcError_(cuerpo, r) {
+  if (r && r.sinCuenta) cuerpo.innerHTML = dmcAvisoCuenta_();
+  else cuerpo.innerHTML = '<div class="dmc-aviso err">⚠️ ' + escapeHtml_((r && r.error) || 'No se pudo leer la DMC.') + '</div>';
+}
+const DMC_FUENTE = '<div class="dmc-fuente">Fuente: Dirección Meteorológica de Chile (DMC · DGAC).</div>';
+
+function dmcCargar_(reg) {
+  const sub = state.dmc.sub, cuerpo = document.getElementById('mv-dgac-cuerpo'), f = document.getElementById('mv-dgac-frame');
+  document.querySelectorAll('#mv-dgac-subs [data-dmc]').forEach(b => b.classList.toggle('on', b.dataset.dmc === sub));
+  if (!cuerpo) return;
+  const web = sub === 'web';
+  cuerpo.hidden = web; if (f) f.hidden = !web;
+  if (web) {
+    const url = MV_DGAC_BASE + encodeURIComponent(reg);
+    if (f && f.dataset.url !== url) { f.dataset.url = url; f.src = url; }
+    return;
+  }
+  dmcLimpiarGraficos_();
+  const turno = state.dmc.turno = (state.dmc.turno || 0) + 1;
+  const vigente = () => turno === state.dmc.turno && state.meteoVision === 'dgac';
+  const fn = sub === 'inf' ? dmcInforme_ : sub === 'est' ? dmcEstacion_ : sub === 'riesgo' ? dmcRiesgo_ : sub === 'wrf' ? dmcWrf_ : dmcPronostico_;
+  cuerpo.innerHTML = '<div class="layer-empty-msg">Consultando la Dirección Meteorológica de Chile…</div>';
+  fn(cuerpo, reg, vigente).catch(e => { if (vigente()) dmcError_(cuerpo, { error: e.message || String(e) }); });
+}
+
+/** Ciudades del pronóstico de la región con su distancia a la comuna (la más cercana primero). */
+function dmcCiudadesRegion_(r, reg) {
+  const c = state.meteoVisionCtx;
+  return ((r.regiones || {})[reg] || []).map(x => {
+    const k = DMC_CIUDADES[dmcClave_(x.ciudad)] || DMC_CIUDADES[dmcClave_(x.indice)];
+    return Object.assign({}, x, { km: k ? mvWfKm_(Number(c.lat), Number(c.lng), k[0], k[1]) : null });
+  }).sort((a, b) => (a.km == null ? 1e9 : a.km) - (b.km == null ? 1e9 : b.km));
+}
+
+/** 📋 Pronóstico oficial por ciudad (región elegida; la ciudad más cercana a la comuna primero). */
+async function dmcPronostico_(cuerpo, reg, vigente) {
+  const r = await dmcInvocar_({ accion: 'pronostico' }, 30);
+  if (!vigente()) return;
+  if (!r.ok) return dmcError_(cuerpo, r);
+  const c = state.meteoVisionCtx, base = r.iconos || '';
+  const ciudades = dmcCiudadesRegion_(r, reg);
+  if (!ciudades.length) { cuerpo.innerHTML = '<div class="dmc-aviso">La DMC no publica ciudades para esta región.</div>' + DMC_FUENTE; return; }
+  const ico = f => f ? '<img src="' + escapeHtml_(base + f) + '" alt="" loading="lazy">' : '';
+  const tarjeta = (x, i) => '<div class="dmc-ciudad' + (i === 0 ? ' cerca' : '') + '">' +
+    '<div class="dmc-ciudad-cab"><b>' + escapeHtml_(x.ciudad) + '</b>' + (x.km != null ? '<span>' + (i === 0 ? '📍 más cercana · ' : '') + Math.round(x.km) + ' km</span>' : '') + '</div>' +
+    (x.restoDia && x.restoDia.texto ? '<div class="dmc-resto">' + ico(x.restoDia.icono) + '<span><b>' + escapeHtml_(x.restoDia.fecha || 'Resto del día') + ':</b> ' + escapeHtml_(x.restoDia.texto) + '</span></div>' : '') +
+    '<div class="dmc-dias">' + x.dias.map(d => '<div class="dmc-dia" title="' + escapeHtml_((d.textos || []).join(' · ')) + '">' +
+      '<div class="dmc-dia-f">' + escapeHtml_(d.fecha) + '</div><div class="dmc-dia-i">' + (d.iconos || []).slice(0, 2).map(ico).join('') + '</div>' +
+      '<div class="dmc-dia-t"><span class="mn">' + (d.min != null ? d.min + '°' : '—') + '</span> / <span class="mx">' + (d.max != null ? d.max + '°' : '—') + '</span></div>' +
+      '<div class="dmc-dia-x">' + escapeHtml_((d.textos || [])[0] || '') + '</div></div>').join('') + '</div>' +
+    '<div class="dmc-red">' + escapeHtml_(x.redaccion || '') + '</div></div>';
+  cuerpo.innerHTML = '<div class="dmc-nota">Pronóstico oficial de la DMC para las ciudades de la región · 📍 ' + escapeHtml_(c.comuna) +
+    (r.generado ? ' · publicado ' + escapeHtml_(r.generado) : '') + '</div><div class="dmc-ciudades">' + ciudades.map(tarjeta).join('') + '</div>' + DMC_FUENTE;
+}
+
+/** Estaciones automáticas más cercanas a la comuna (una vez por comuna). */
+async function dmcCercanas_() {
+  const c = state.meteoVisionCtx, k = Number(c.lat).toFixed(3) + ',' + Number(c.lng).toFixed(3);
+  if (state.dmc.cercanas[k]) return state.dmc.cercanas[k];
+  const r = await dmcInvocar_({ accion: 'cercanas', lat: Number(c.lat), lng: Number(c.lng), n: 8 }, 60);
+  if (r.ok) { state.dmc.cercanas[k] = r; if (!state.dmc.est || !r.estaciones.some(e => e.codigo === state.dmc.est)) state.dmc.est = (r.estaciones[0] || {}).codigo || ''; }
+  return r;
+}
+function dmcSelectorEstacion_(lista) {
+  return '<label class="dmc-sel">Estación: <select id="dmc-est">' + lista.map(e => '<option value="' + escapeHtml_(e.codigo) + '"' + (e.codigo === state.dmc.est ? ' selected' : '') + '>' +
+    escapeHtml_(aTitulo_(e.nombre)) + ' · ' + dmcN_(e.km, e.km < 10 ? 1 : 0) + ' km</option>').join('') + '</select></label>';
+}
+function dmcEnlazarEstacion_(cuerpo) {
+  const s = cuerpo.querySelector('#dmc-est');
+  if (s) s.addEventListener('change', () => { state.dmc.est = s.value; mvCargarVision_(); });
+}
+function dmcGrafico_(canvas, labels, series, ejes) {
+  if (typeof Chart === 'undefined' || !canvas) return;
+  const ch = new Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: { labels, datasets: series.map(s => ({ label: s.label, data: s.data, borderColor: s.color, backgroundColor: s.color + '22', yAxisID: s.eje || 'y',
+      borderWidth: 2, pointRadius: 0, tension: 0.3, spanGaps: true, borderDash: s.dash || [] })) },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+      scales: Object.assign({ x: { ticks: { maxTicksLimit: 10, font: { size: 10 } } } }, ejes || { y: { ticks: { font: { size: 10 } } } }) },
+  });
+  state.dmc.charts.push(ch);
+}
+
+/** 📡 Estación más cercana: observación actual + últimas 12 h. */
+async function dmcEstacion_(cuerpo, reg, vigente) {
+  const rc = await dmcCercanas_();
+  if (!vigente()) return;
+  if (!rc.ok) return dmcError_(cuerpo, rc);
+  if (!(rc.estaciones || []).length) { cuerpo.innerHTML = '<div class="dmc-aviso">No hay estaciones de la DMC cerca de la comuna.</div>'; return; }
+  const r = await dmcInvocar_({ accion: 'reciente', codigo: state.dmc.est }, 5);
+  if (!vigente()) return;
+  const sel = dmcSelectorEstacion_(rc.estaciones);
+  if (!r.ok) { dmcError_(cuerpo, r); cuerpo.insertAdjacentHTML('afterbegin', sel); dmcEnlazarEstacion_(cuerpo); return; }
+  const s = r.serie || [], u = s[s.length - 1] || {};
+  const k = (ico, t, v, sub, color) => '<div class="dmc-kpi"><span>' + ico + ' ' + t + '</span><b' + (color ? ' style="color:' + color + '"' : '') + '>' + v + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
+  const regla = [u.temp >= 30, u.hr != null && u.hr <= 30, u.viento >= 30].filter(Boolean).length;
+  const atraso = u.t ? Math.round((Date.now() - dmcFecha_(u.t)) / 60000) : null;
+  cuerpo.innerHTML = '<div class="dmc-fila">' + sel + '<span class="dmc-nota">' + (u.t ? 'Última medición ' + dmcHora_(u.t) + (atraso != null ? ' (hace ' + (atraso < 90 ? atraso + ' min' : Math.round(atraso / 60) + ' h') + ')' : '') : 'Sin mediciones recientes') + '</span></div>' +
+    '<div class="dmc-kpis">' +
+    k('🌡️', 'Temperatura', dmcN_(u.temp, 1) + ' °C', 'Rocío ' + dmcN_(u.rocio, 1) + ' °C', u.temp >= 30 ? '#DC2626' : '') +
+    k('💧', 'Humedad', dmcN_(u.hr) + ' %', '', u.hr != null && u.hr <= 30 ? '#DC2626' : '') +
+    k('🌬️', 'Viento', dmcN_(u.viento) + ' km/h', dmcDir_(u.dir) + (u.rafaga != null ? ' · ráfaga ' + dmcN_(u.rafaga) : ''), u.viento >= 30 ? '#DC2626' : '') +
+    k('🌧️', 'Lluvia 24 h', dmcN_(u.lluvia24, 1) + ' mm') +
+    k('🔥', 'Regla 30-30-30', regla + ' de 3', regla >= 3 ? 'Condición crítica' : regla === 2 ? 'Atención' : 'Fuera de umbral', regla >= 3 ? '#DC2626' : regla === 2 ? '#EA580C' : '#16A34A') +
+    '</div><div class="dmc-graf"><canvas id="dmc-c-est"></canvas></div>' + DMC_FUENTE;
+  dmcEnlazarEstacion_(cuerpo);
+  const lab = s.map(x => { const d = dmcFecha_(x.t); return isNaN(d) ? x.t : d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }); });
+  dmcGrafico_(document.getElementById('dmc-c-est'), lab, [
+    { label: 'Temperatura (°C)', data: s.map(x => x.temp), color: '#EF4444' },
+    { label: 'Humedad (%)', data: s.map(x => x.hr), color: '#3B82F6', eje: 'y2' },
+    { label: 'Viento (km/h)', data: s.map(x => x.viento), color: '#10B981' },
+    { label: 'Ráfaga (km/h)', data: s.map(x => x.rafaga), color: '#10B981', dash: [4, 3] },
+  ], { y: { title: { display: true, text: '°C · km/h' }, ticks: { font: { size: 10 } } }, y2: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, title: { display: true, text: '%' } } });
+}
+
+/** 🔥 Riesgo de incendio HOY / MAÑANA en las estaciones cercanas (≤ 150 km de la comuna), con la regla 30-30-30. */
+async function dmcRiesgo_(cuerpo, reg, vigente) {
+  const r = await dmcInvocar_({ accion: 'riesgo' }, 15);
+  if (!vigente()) return;
+  if (!r.ok) return dmcError_(cuerpo, r);
+  const c = state.meteoVisionCtx;
+  const lista = (r.estaciones || []).map(e => Object.assign({}, e, { km: mvWfKm_(Number(c.lat), Number(c.lng), e.lat, e.lng) }))
+    .filter(e => e.km <= 150).sort((a, b) => a.km - b.km);
+  if (!lista.length) { cuerpo.innerHTML = '<div class="dmc-aviso">La DMC no informa estaciones de riesgo a menos de 150 km de la comuna.</div>' + DMC_FUENTE; return; }
+  const badge = g => { const n = g ? g.cumple : 0; const col = ['#16A34A', '#CA8A04', '#EA580C', '#DC2626'][n];
+    return '<span class="dmc-30" style="background:' + col + '">' + (n >= 3 ? '30-30-30' : n + '/3') + '</span>'; };
+  const celda = (d, campo, u, malo) => '<td class="' + (malo ? 'malo' : '') + '">' + dmcN_(d[campo], campo === 'tmax' ? 1 : 0) + u + '</td>';
+  const dia = d => celda(d, 'tmax', '°', d.regla.temp) + celda(d, 'hrmin', '%', d.regla.hum) + celda(d, 'vmax', '', d.regla.viento) + '<td>' + badge(d.regla) + '</td>';
+  const peor = Math.max(...lista.map(e => Math.max(e.hoy.regla.cumple, e.manana.regla.cumple)));
+  cuerpo.innerHTML = '<div class="dmc-nota">Condiciones de riesgo de incendio de la DMC en las estaciones a menos de 150 km de 📍 ' + escapeHtml_(c.comuna) +
+    ' · regla 30-30-30 = T° ≥ 30 °C, humedad ≤ 30 % y viento ≥ 30 km/h' + (peor >= 3 ? ' · <b style="color:#DC2626">⚠️ hay estaciones con 30-30-30</b>' : '') + '</div>' +
+    '<div class="dmc-tabla-wrap"><table class="dmc-tabla"><thead><tr><th rowspan="2">Estación</th><th rowspan="2">Dist.</th><th colspan="3">Ahora</th>' +
+    '<th colspan="4">Hoy</th><th colspan="4">Mañana</th></tr><tr><th>T°</th><th>HR</th><th>Viento</th>' +
+    '<th>T° máx</th><th>HR mín</th><th>Viento máx</th><th></th><th>T° máx</th><th>HR mín</th><th>Viento máx</th><th></th></tr></thead><tbody>' +
+    lista.map(e => '<tr><td><b>' + escapeHtml_(aTitulo_(e.nombre)) + '</b><small>' + escapeHtml_(aTitulo_(e.comuna || '')) + '</small></td><td>' + Math.round(e.km) + ' km</td>' +
+      '<td>' + dmcN_(e.ahora.temp, 1) + '°</td><td>' + dmcN_(e.ahora.hr) + '%</td><td>' + dmcN_(e.ahora.viento) + ' ' + dmcDir_(e.ahora.dir) + '</td>' +
+      dia(e.hoy) + dia(e.manana) + '</tr>').join('') + '</tbody></table></div><div class="dmc-nota">Viento en km/h. En rojo, el valor que cumple su umbral.</div>' + DMC_FUENTE;
+}
+
+/** 🧮 Modelo WRF-DMC a 5 días de la estación elegida: un gráfico por variable. */
+async function dmcWrf_(cuerpo, reg, vigente) {
+  const rc = await dmcCercanas_();
+  if (!vigente()) return;
+  if (!rc.ok) return dmcError_(cuerpo, rc);
+  const sel = dmcSelectorEstacion_(rc.estaciones || []);
+  const r = await dmcInvocar_({ accion: 'modelo', codigo: state.dmc.est }, 60);
+  if (!vigente()) return;
+  if (!r.ok || !(r.variables || []).length) {
+    if (r.sinCuenta) return dmcError_(cuerpo, r);
+    cuerpo.innerHTML = '<div class="dmc-fila">' + sel + '</div><div class="dmc-aviso">' + escapeHtml_(r.error || 'La DMC no tiene modelo WRF para esta estación.') +
+      ' Prueba con otra estación.</div>' + DMC_FUENTE;
+    dmcEnlazarEstacion_(cuerpo); return;
+  }
+  const vars = r.variables.slice(0, 8);
+  cuerpo.innerHTML = '<div class="dmc-fila">' + sel + '<span class="dmc-nota">Modelo regional WRF de la DMC · próximos 5 días · ' + vars.length + ' variable(s)</span></div>' +
+    '<div class="dmc-wrf">' + vars.map((v, i) => '<div class="dmc-wrf-g"><h5>' + escapeHtml_(v.nombre || v.sigla) + (v.sigla && v.nombre !== v.sigla ? ' <small>(' + escapeHtml_(v.sigla) + ')</small>' : '') +
+      '</h5><div class="dmc-graf chico"><canvas id="dmc-c-wrf-' + i + '"></canvas></div></div>').join('') + '</div>' + DMC_FUENTE;
+  dmcEnlazarEstacion_(cuerpo);
+  const COL = ['#2563EB', '#F59E0B', '#7C3AED', '#10B981'];
+  vars.forEach((v, i) => {
+    const tiempos = [...new Set(v.modelos.flatMap(m => m.serie.map(x => x.t)))].sort();
+    const lab = tiempos.map(t => { const d = dmcFecha_(t); return isNaN(d) ? t : d.toLocaleString('es-CL', { weekday: 'short', hour: '2-digit' }); });
+    dmcGrafico_(document.getElementById('dmc-c-wrf-' + i), lab, v.modelos.map((m, j) => {
+      const mapa = {}; m.serie.forEach(x => { mapa[x.t] = x.v; });
+      return { label: m.modelo, data: tiempos.map(t => mapa[t] ?? null), color: COL[j % COL.length] };
+    }));
+  });
+}
+
+/* 📝 INFORME EJECUTIVO DGAC (30-11-2026) ─────────────────────────────────────────────────────────────────────────────────
+ * Junta en una página lo de las otras pestañas: nivel de alerta (regla 30-30-30: estaciones de riesgo más cercanas → si no,
+ * la estación actual → si no, el pronóstico oficial), mensajes clave, qué hacer, pronóstico oficial de la ciudad más cercana,
+ * resumen diario del WRF con GFS / ECMWF y si coinciden. Cada fuente es opcional (sin cuenta queda el pronóstico oficial). */
+const DMC_NIVELES = [
+  { n: 'Bajo', c: '#16A34A', t: 'Sin umbrales de la regla 30-30-30.' },
+  { n: 'Moderado', c: '#CA8A04', t: 'Se cumple 1 de los 3 umbrales de la regla 30-30-30.' },
+  { n: 'Alto', c: '#EA580C', t: 'Se cumplen 2 de los 3 umbrales de la regla 30-30-30.' },
+  { n: 'Crítico', c: '#DC2626', t: 'Se cumple la regla 30-30-30 completa (T° ≥ 30 °C, humedad ≤ 30 %, viento ≥ 30 km/h).' },
+];
+/** Fecha de Chile (AAAA-MM-DD) de un momento UTC de la DMC. */
+const dmcDiaLocal_ = t => { const d = dmcFecha_(t); return isNaN(d) ? '' : d.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }); };
+const dmcDiaTxt_ = k => new Date(k + 'T12:00:00').toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'short' });
+
+/** WRF por día de Chile: T máx, HR mín y viento máx (km/h) de cada modelo. Las variables se reconocen por sigla / nombre. */
+function dmcWrfDiario_(r) {
+  const vars = (r && r.ok && r.variables) || [];
+  const txt = v => v.sigla + ' ' + v.nombre;
+  const busca = (si, no) => vars.find(v => si.test(txt(v)) && !(no && no.test(txt(v))));
+  const vT = busca(/temp|^t2\b|^ts\b/i, /roc[ií]o|dew|m[ií]n/i), vH = busca(/hum|^hr\b|^rh/i), vV = busca(/vient|wind|^ff\b|^vv\b|^ws/i, /dir|r[aá]f|gust/i);
+  const factor = v => /nudo|kt\b|knot/i.test(v.nombre) ? 1.852 : /m\/s|m s-1/i.test(v.nombre) ? 3.6 : 1;
+  const hoy = dmcDiaLocal_(new Date().toISOString()), dias = {};
+  const agrega = (v, campo, fn) => {
+    if (!v) return;
+    const f = campo === 'vmax' ? factor(v) : 1;
+    v.modelos.forEach(m => m.serie.forEach(x => {
+      const k = dmcDiaLocal_(x.t); if (!k || k < hoy) return;
+      const mm = ((dias[k] = dias[k] || {})[m.modelo] = dias[k][m.modelo] || {});
+      mm[campo] = mm[campo] == null ? x.v * f : fn(mm[campo], x.v * f);
+    }));
+  };
+  agrega(vT, 'tmax', Math.max); agrega(vH, 'hrmin', Math.min); agrega(vV, 'vmax', Math.max);
+  const modelos = [...new Set([vT, vH, vV].filter(Boolean).flatMap(v => v.modelos.map(m => m.modelo)))].sort();
+  return { hay: !!(vT || vH || vV), modelos, dias: Object.keys(dias).sort().slice(0, 5).map(k => ({ k, m: dias[k] })) };
+}
+
+async function dmcInforme_(cuerpo, reg, vigente) {
+  const c = state.meteoVisionCtx, err = e => ({ error: (e && e.message) || String(e) });
+  const [rp, rr, rc] = await Promise.all([
+    dmcInvocar_({ accion: 'pronostico' }, 30).catch(err),
+    dmcInvocar_({ accion: 'riesgo' }, 15).catch(err),
+    dmcCercanas_().catch(err),
+  ]);
+  if (!vigente()) return;
+  let re = {}, rw = {};
+  if (rc.ok && state.dmc.est) {
+    [re, rw] = await Promise.all([
+      dmcInvocar_({ accion: 'reciente', codigo: state.dmc.est }, 5).catch(err),
+      dmcInvocar_({ accion: 'modelo', codigo: state.dmc.est }, 60).catch(err),
+    ]);
+    if (!vigente()) return;
+  }
+  const sinCuenta = !!(rr.sinCuenta || rc.sinCuenta);
+  if (!rp.ok && !rr.ok && !rc.ok) return dmcError_(cuerpo, sinCuenta ? { sinCuenta: true } : rp);
+
+  const r0 = v => v == null || !isFinite(v) ? '—' : Math.round(v);
+  const msj = [], txt = [], hacer = [];
+  // ── Pronóstico oficial: ciudad más cercana
+  const ciudad = rp.ok ? dmcCiudadesRegion_(rp, reg)[0] : null;
+  const dias = ciudad ? (ciudad.dias || []) : [];
+  const hoyP = dias[0];
+  // ── Riesgo: las 3 estaciones más cercanas (≤ 150 km)
+  const cerca = rr.ok ? (rr.estaciones || []).map(e => Object.assign({}, e, { km: mvWfKm_(Number(c.lat), Number(c.lng), e.lat, e.lng) }))
+    .filter(e => e.km <= 150).sort((a, b) => a.km - b.km).slice(0, 3) : [];
+  const peorDe = campo => cerca.reduce((p, e) => !p || e[campo].regla.cumple > p[campo].regla.cumple ? e : p, null);
+  const eHoy = peorDe('hoy'), eMan = peorDe('manana');
+  // ── Estación actual
+  const ser = (re.ok && re.serie) || [], u = ser[ser.length - 1] || null;
+  const reglaU = u ? [u.temp >= 30, u.hr != null && u.hr <= 30, u.viento >= 30].filter(Boolean).length : null;
+  // ── Nivel de hoy y de mañana
+  let nHoy, nMan = null, fuente;
+  if (eHoy) { nHoy = eHoy.hoy.regla.cumple; nMan = eMan.manana.regla.cumple; fuente = 'estaciones de riesgo de la DMC más cercanas'; }
+  else if (u) { nHoy = reglaU; fuente = 'la estación ' + aTitulo_((re.estacion || {}).nombre || '') + ' (medición actual)'; }
+  else if (hoyP) { nHoy = hoyP.max >= 30 ? 1 : 0; fuente = 'el pronóstico oficial (solo temperatura)'; }
+  else { nHoy = 0; fuente = 'sin datos suficientes'; }
+  const N = DMC_NIVELES[nHoy], NM = nMan != null ? DMC_NIVELES[nMan] : null;
+
+  // Mensajes clave
+  if (hoyP) {
+    let t = String((hoyP.textos || [])[0] || (ciudad.restoDia && ciudad.restoDia.texto) || '').trim();
+    if (t && !/[.!?]$/.test(t)) t += '.';
+    msj.push('🏙️ <b>Hoy en ' + escapeHtml_(ciudad.ciudad) + '</b>' + (ciudad.km != null ? ' (' + Math.round(ciudad.km) + ' km)' : '') + ': ' + escapeHtml_(t) +
+      ' Mínima <b>' + (hoyP.min ?? '—') + '°</b> y máxima <b>' + (hoyP.max ?? '—') + '°</b>.');
+    txt.push('Hoy en ' + ciudad.ciudad + ': ' + t + ' Mín ' + (hoyP.min ?? '—') + '° / Máx ' + (hoyP.max ?? '—') + '°.');
+  }
+  if (u) {
+    const atraso = Math.round((Date.now() - dmcFecha_(u.t)) / 60000);
+    const est = aTitulo_((re.estacion || {}).nombre || 'estación');
+    msj.push('📡 <b>Ahora en ' + escapeHtml_(est) + '</b> (hace ' + (atraso < 90 ? atraso + ' min' : Math.round(atraso / 60) + ' h') + '): ' + dmcN_(u.temp, 1) + ' °C, humedad ' +
+      dmcN_(u.hr) + ' %, viento ' + dmcN_(u.viento) + ' km/h ' + dmcDir_(u.dir) + (u.rafaga != null ? ' (ráfaga ' + dmcN_(u.rafaga) + ')' : '') + '.');
+    txt.push('Ahora en ' + est + ': ' + dmcN_(u.temp, 1) + ' °C, HR ' + dmcN_(u.hr) + ' %, viento ' + dmcN_(u.viento) + ' km/h ' + dmcDir_(u.dir) + '.');
+  }
+  if (eHoy) {
+    const linea = (e, d) => 'T° máx ' + dmcN_(e[d].tmax, 1) + ' °C, HR mín ' + dmcN_(e[d].hrmin) + ' %, viento máx ' + dmcN_(e[d].vmax) + ' km/h en ' + aTitulo_(e.nombre) + ' (' + Math.round(e.km) + ' km)';
+    msj.push('🔥 <b>Hoy</b>: ' + escapeHtml_(linea(eHoy, 'hoy')) + ' → <b style="color:' + N.c + '">' + N.n + '</b>.');
+    msj.push('🔥 <b>Mañana</b>: ' + escapeHtml_(linea(eMan, 'manana')) + ' → <b style="color:' + NM.c + '">' + NM.n + '</b>.');
+    txt.push('Riesgo hoy: ' + linea(eHoy, 'hoy') + ' → ' + N.n + '.', 'Riesgo mañana: ' + linea(eMan, 'manana') + ' → ' + NM.n + '.');
+  }
+  const calurosos = dias.filter(d => d.max >= 30).map(d => d.fecha);
+  if (calurosos.length) { msj.push('🌡️ Días con <b>30 °C o más</b> en el pronóstico oficial: <b>' + escapeHtml_(calurosos.join(', ')) + '</b>.'); txt.push('Días con 30 °C o más: ' + calurosos.join(', ') + '.'); }
+  const lluvia = dias.slice(0, 3).filter(d => /lluv|chubasc|precip|llovizna/i.test((d.textos || []).join(' '))).map(d => d.fecha);
+  // WRF
+  const W = dmcWrfDiario_(rw);
+  let wrfHtml = '';
+  if (W.hay && W.dias.length) {
+    const val = (d, m, campo) => d.m[m] && d.m[m][campo] != null ? d.m[m][campo] : null;
+    let maxT = null, maxV = null, discrepa = [];
+    W.dias.forEach(d => {
+      const ts = W.modelos.map(m => val(d, m, 'tmax')).filter(v => v != null), vs = W.modelos.map(m => val(d, m, 'vmax')).filter(v => v != null);
+      if (ts.length && (!maxT || Math.max(...ts) > maxT.v)) maxT = { v: Math.max(...ts), k: d.k };
+      if (vs.length && (!maxV || Math.max(...vs) > maxV.v)) maxV = { v: Math.max(...vs), k: d.k };
+      if ((ts.length > 1 && Math.max(...ts) - Math.min(...ts) > 3) || (vs.length > 1 && Math.max(...vs) - Math.min(...vs) > 10)) discrepa.push(d.k);
+    });
+    const consenso = W.modelos.length < 2 ? '' : discrepa.length
+      ? '⚠️ Los modelos <b>GFS y ECMWF no coinciden</b> el ' + discrepa.map(dmcDiaTxt_).join(', ') + ' (diferencia > 3 °C o > 10 km/h): pronóstico con incertidumbre.'
+      : '✅ Los modelos <b>GFS y ECMWF coinciden</b> en los próximos días: pronóstico confiable.';
+    if (maxT) { msj.push('🧮 Modelo WRF: máxima más alta <b>' + r0(maxT.v) + ' °C</b> el ' + dmcDiaTxt_(maxT.k) + (maxV ? '; viento más fuerte <b>' + r0(maxV.v) + ' km/h</b> el ' + dmcDiaTxt_(maxV.k) : '') + '.'); txt.push('WRF: máx ' + r0(maxT.v) + ' °C el ' + dmcDiaTxt_(maxT.k) + (maxV ? '; viento ' + r0(maxV.v) + ' km/h el ' + dmcDiaTxt_(maxV.k) : '') + '.'); }
+    if (consenso) { msj.push(consenso); txt.push(consenso.replace(/<[^>]+>/g, '')); }
+    const celda = (d, campo, u2, malo) => '<td>' + W.modelos.map(m => { const v = val(d, m, campo); return '<span class="' + (v != null && malo(v) ? 'malo' : '') + '">' + r0(v) + u2 + '</span>'; }).join(' / ') + '</td>';
+    wrfHtml = '<div class="dmc-inf-bloque"><h5>🧮 Modelo WRF 5 días <small>(' + W.modelos.join(' / ') + ' · estación ' + escapeHtml_(aTitulo_((rw.estacion || {}).nombre || '')) + ')</small></h5>' +
+      '<div class="dmc-tabla-wrap"><table class="dmc-tabla"><thead><tr><th>Día</th><th>T° máx</th><th>HR mín</th><th>Viento máx (km/h)</th></tr></thead><tbody>' +
+      W.dias.map(d => '<tr><td><b>' + dmcDiaTxt_(d.k) + '</b></td>' + celda(d, 'tmax', '°', v => v >= 30) + celda(d, 'hrmin', '%', v => v <= 30) + celda(d, 'vmax', '', v => v >= 30) + '</tr>').join('') +
+      '</tbody></table></div><div class="dmc-nota">Cada celda: ' + W.modelos.join(' / ') + '. Si los valores se parecen, el pronóstico es más confiable.</div></div>';
+  }
+  // Qué hacer
+  const vientoHoy = Math.max(eHoy ? eHoy.hoy.vmax || 0 : 0, u ? u.viento || 0 : 0);
+  if (nHoy >= 3) hacer.push('<b>Condición crítica:</b> reforzar patrullaje y vigilancia entre las <b>13:00 y 19:00</b>, brigadas en apresto y restringir faenas con chispa o quemas.');
+  else if (nHoy === 2) hacer.push('Reforzar la vigilancia en la tarde (13:00–19:00) y confirmar la disponibilidad de brigadas, torres y vigías.');
+  if (nMan != null && nMan >= 2 && nMan > nHoy) hacer.push('<b>Mañana sube el riesgo</b> (' + NM.n.toLowerCase() + '): dejar listos hoy los turnos y recursos para el período de la tarde.');
+  if (vientoHoy >= 30) hacer.push('Viento fuerte: un foco puede crecer muy rápido; priorizar detección temprana y primer ataque.');
+  if (W.hay && W.modelos.length > 1 && /no coinciden/.test(msj.join(' '))) hacer.push('Los modelos discrepan: revisar de nuevo el pronóstico en la mañana antes de definir el despliegue.');
+  if (lluvia.length && nHoy < 2) hacer.push('Lluvia en el pronóstico (' + escapeHtml_(lluvia.join(', ')) + '): buena oportunidad para mantención de cortafuegos y capacitación.');
+  if (!hacer.length) hacer.push('Condiciones favorables: mantener el plan normal de copamiento y vigilancia.');
+  hacer.forEach(h => txt.push('• ' + h.replace(/<[^>]+>/g, '')));
+
+  // Pronóstico oficial: próximos días
+  const base = rp.iconos || '', ico = f => f ? '<img src="' + escapeHtml_(base + f) + '" alt="" loading="lazy">' : '';
+  const pronHtml = dias.length ? '<div class="dmc-inf-bloque"><h5>📋 Pronóstico oficial · ' + escapeHtml_(ciudad.ciudad) + '</h5><div class="dmc-dias">' +
+    dias.map(d => '<div class="dmc-dia"><div class="dmc-dia-f">' + escapeHtml_(d.fecha) + '</div><div class="dmc-dia-i">' + (d.iconos || []).slice(0, 2).map(ico).join('') + '</div>' +
+      '<div class="dmc-dia-t"><span class="mn">' + (d.min != null ? d.min + '°' : '—') + '</span> / <span class="mx' + (d.max >= 30 ? ' malo' : '') + '">' + (d.max != null ? d.max + '°' : '—') + '</span></div>' +
+      '<div class="dmc-dia-x">' + escapeHtml_((d.textos || [])[0] || '') + '</div></div>').join('') + '</div>' +
+    (ciudad.redaccion ? '<div class="dmc-red">' + escapeHtml_(ciudad.redaccion) + '</div>' : '') + '</div>' : '';
+
+  const ahora = new Date().toLocaleString('es-CL', { dateStyle: 'full', timeStyle: 'short' });
+  const titulo = 'Informe meteorológico ejecutivo · ' + c.comuna;
+  cuerpo.innerHTML = '<div class="dmc-inf" id="dmc-inf">' +
+    '<div class="dmc-inf-cab"><div><h4>📝 ' + escapeHtml_(titulo) + '</h4><small>' + escapeHtml_(ahora) + ' · Dirección Meteorológica de Chile</small></div>' +
+      '<div class="dmc-inf-acc"><button type="button" class="btn-sm" id="dmc-inf-copiar">📋 Copiar texto</button><button type="button" class="btn-sm" id="dmc-inf-imprimir">🖨️ Imprimir</button></div></div>' +
+    '<div class="dmc-inf-nivel" style="--nc:' + N.c + '"><div class="dmc-inf-sem"><small>Riesgo meteorológico de incendio hoy</small><b>' + N.n + '</b>' +
+      (NM ? '<em>Mañana: <b style="color:' + NM.c + '">' + NM.n + '</b></em>' : '') + '</div>' +
+      '<div class="dmc-inf-sem-t">' + escapeHtml_(N.t) + '<br><small>Según ' + escapeHtml_(fuente) + '.</small></div></div>' +
+    (sinCuenta ? '<div class="dmc-aviso">🔑 Sin la cuenta de la DMC, el informe usa solo el pronóstico oficial (falta medición actual, riesgo por estación y modelo WRF).</div>' : '') +
+    '<div class="dmc-inf-cols"><div class="dmc-inf-bloque"><h5>📌 Mensajes clave</h5><ul>' + (msj.length ? msj.map(m => '<li>' + m + '</li>').join('') : '<li>Sin datos de la DMC.</li>') + '</ul></div>' +
+      '<div class="dmc-inf-bloque dmc-inf-hacer"><h5>✅ Qué hacer</h5><ul>' + hacer.map(h => '<li>' + h + '</li>').join('') + '</ul></div></div>' +
+    pronHtml + wrfHtml + DMC_FUENTE + '</div>';
+
+  const plano = ['*' + titulo + '*', ahora, '', 'Riesgo meteorológico de incendio hoy: ' + N.n + (NM ? ' · mañana: ' + NM.n : '') + ' (según ' + fuente + ').', '']
+    .concat(txt.filter(t => !t.startsWith('•')), ['', 'Qué hacer:'], txt.filter(t => t.startsWith('•')), ['', 'Fuente: Dirección Meteorológica de Chile (DMC · DGAC).']).join('\n');
+  document.getElementById('dmc-inf-copiar').addEventListener('click', async e => {
+    try { await navigator.clipboard.writeText(plano); e.target.textContent = '✅ Copiado'; }
+    catch (er) { window.prompt('Copia el texto:', plano); }
+    setTimeout(() => { e.target.textContent = '📋 Copiar texto'; }, 2500);
+  });
+  document.getElementById('dmc-inf-imprimir').addEventListener('click', () => dmcImprimirInforme_(titulo));
+}
+
+/** Abre el informe en una ventana aparte, con los estilos de la página, y la imprime (o guarda como PDF). */
+function dmcImprimirInforme_(titulo) {
+  const el = document.getElementById('dmc-inf'); if (!el) return;
+  const w = window.open('', '_blank'); if (!w) return alert('El navegador bloqueó la ventana de impresión.');
+  const estilos = [...document.querySelectorAll('link[rel="stylesheet"], style')].map(n => n.outerHTML).join('');
+  w.document.write('<!doctype html><html lang="es"><head><meta charset="utf-8"><title>' + escapeHtml_(titulo) + '</title><base href="' + location.href + '">' + estilos +
+    '<style>body{background:#fff;padding:18px;font-family:system-ui,sans-serif}.dmc-inf-acc{display:none!important}</style></head><body>' + el.outerHTML + '</body></html>');
+  w.document.close();
+  setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 700);
 }
 
 /** Cambia de visión (api | windy | dgac | windfinder). */
@@ -398,6 +872,13 @@ document.addEventListener('DOMContentLoaded', () => {
   ['mv-windy-capa', 'mv-windy-modelo'].forEach(id => { const s = document.getElementById(id); if (s) s.addEventListener('change', mvCargarVision_); });
   const reg = document.getElementById('mv-dgac-region');
   if (reg) reg.addEventListener('change', () => { reg.dataset.manual = '1'; mvCargarVision_(); });
+  const subs = document.getElementById('mv-dgac-subs');
+  if (subs) subs.addEventListener('click', e => {
+    const b = e.target.closest('[data-dmc]'); if (!b) return;
+    state.dmc.sub = b.dataset.dmc;
+    try { localStorage.setItem('dmc_sub', state.dmc.sub); } catch (er) {}
+    mvCargarVision_();
+  });
   ['mv-wf-lugar', 'mv-wf-dias'].forEach(id => {
     const s = document.getElementById(id);
     if (s) s.addEventListener('change', () => mvWfMostrar_((document.getElementById('mv-wf-lugar') || {}).value));
@@ -425,10 +906,13 @@ async function cargarMeteoDashboard_(cfg) {
     const datos = await Promise.all(series.map(s => fetchMeteo_(s.lat, s.lng)));
     series.forEach((s, i) => { s.color = METEO_COLORES[i]; s.d = datos[i]; });
     const dP = datos[0]; const cur = dP.current || {};
-    document.getElementById('dash-meteo-actualizado').textContent = new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+    const resp = datos.find(x => x._respaldo);   // 01-12-2026: alguna serie viene del respaldo guardado
+    document.getElementById('dash-meteo-actualizado').textContent = dP._respaldo
+      ? 'respaldo de las ' + new Date(dP._respaldo.t).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) + ' (' + new Date(dP._respaldo.t).toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit' }) + ')'
+      : new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 
     // ---- Resumen para autoridades (22-10-2026): hoy, próximos días y qué hacer, en lenguaje simple ----
-    cont.innerHTML = renderResumenMeteo_(dP, principal.comuna);
+    cont.innerHTML = (resp ? '<div class="meteo-respaldo">⚠️ ' + escapeHtml_(meteoTxtRespaldo_(resp)) + '</div>' : '') + renderResumenMeteo_(dP, principal.comuna);
     document.getElementById('meteo-puelche').innerHTML = renderPuelcheDetalle_(dP);
     prepararDetalleMeteo_();
 
@@ -907,6 +1391,26 @@ function actBtn_(tipo, dataAttrs) {
 function grupoRow_(titulo, n, cols) { return '<tr class="grupo-row"><td colspan="' + cols + '">' + escapeHtml_(titulo) + '<span class="g-count">' + n + '</span></td></tr>'; }
 
 // ---------- USUARIOS ----------
+/** Sectores de cada gestor (01-12-2026): sale de los contactos oficiales MINGEO por fundo (SQL 179e, `fundos_cmpc_contacto`):
+ *  correo del gestor del fundo → «sector» de esos fundos. Devuelve { correo: Set(sector) }. Una vez por sesión; sin la tabla, {}. */
+async function sectoresPorCorreo_() {
+  if (state.sectoresPorCorreo) return state.sectoresPorCorreo;
+  const mapa = {};
+  try {
+    for (let desde = 0; desde < 20000; desde += 1000) {
+      const { data, error } = await supabaseClient.from('fundos_cmpc_contacto').select('sector, email_gestor').range(desde, desde + 999);
+      if (error || !data) break;
+      data.forEach(x => {
+        const m = String(x.email_gestor || '').trim().toLowerCase(); const s = String(x.sector || '').trim();
+        if (m && s) (mapa[m] = mapa[m] || new Set()).add(s);
+      });
+      if (data.length < 1000) break;
+    }
+  } catch (e) { /* sin SQL 179e */ }
+  state.sectoresPorCorreo = mapa;
+  return mapa;
+}
+
 async function adminSeccionUsuarios_(c) {
   const { data, error } = await supabaseClient.functions.invoke('admin-usuarios', { body: { action: 'listar' } });
   if (error || !data || !data.ok) { c.innerHTML = adminHead_('Usuarios', 'Gestión de accesos') + '<div class="layer-empty-msg">No se pudo cargar: ' + await mensajeErrorEdgeFunction_(data, error) + '</div>'; return; }
@@ -952,13 +1456,24 @@ async function adminSeccionUsuarios_(c) {
   // Filtro por área de relacionamiento (18-10-2026): el usuario tiene el área asignada (Jefe, Subgerente, GRT)
   // o alguna de sus comunas es de esa área (GRD, Visor), según Administración › Comunas por área.
   const comunasDeArea = await comunasPorAreaUsuario_();
+  // 01-12-2026: quien tiene áreas ASIGNADAS (Jefe, Subgerente, GRT, Supervisor) cuenta SOLO en ellas. Antes se sumaban también las
+  // áreas de sus comunas, y como sus comunas se completan solas con todas las de su área (SQL 113) y desde MINGEO (SQL 179) hay comunas
+  // compartidas (Mulchén y Los Ángeles también son de Santa Bárbara), el filtro mezclaba áreas (Mulchén mostraba 47).
+  // Por comunas solo se ubica a quien no tiene áreas (GRD, Visor, SSO, Asociación).
   const areasUsuario_ = u => {
     const set = new Set((u.area_ids || []).map(SG_KEY));
+    if (set.size || u.perfil === 'Administrador') return set;
     const mias = new Set(u.comuna_ids || []);
     Object.keys(comunasDeArea).forEach(k => { if (comunasDeArea[k].some(id => mias.has(id))) set.add(k); });
     return set;
   };
   state.usuarios.forEach(u => { u._areas = areasUsuario_(u); });
+  const nombreAreaK_ = k => { const a = (state.areasCatalogo || []).find(x => SG_KEY(x) === k) || (state.nombreAreaPorClave || {})[k]; return a ? aTitulo_(a) : k; };
+  const areaTxt_ = u => u.perfil === 'Administrador' ? 'Todas' : ([...u._areas].map(nombreAreaK_).sort((a, b) => a.localeCompare(b, 'es')).join(', ') || '—');
+  // Sector (01-12-2026): el de los fundos donde el usuario figura como gestor en los contactos MINGEO
+  const secCorreo = await sectoresPorCorreo_();
+  state.usuarios.forEach(u => { u._sectores = [...(secCorreo[String(u.email || '').trim().toLowerCase()] || [])].sort((a, b) => a.localeCompare(b, 'es')); });
+  state.admComAbiertas = state.admComAbiertas || new Set();
   const render = () => {
     const q = normalizarBusqueda_((document.getElementById('adm-u-search') || {}).value || '');
     const fP = state.admFiltroPerfil, fA = state.admFiltroArea;
@@ -971,6 +1486,7 @@ async function adminSeccionUsuarios_(c) {
       '<select id="adm-u-area" class="admin-search" style="min-width:0;max-width:230px;' + (fA ? 'border-color:#0F766E;font-weight:700;' : '') + '" title="Usuarios con esa área de relacionamiento (asignada o por sus comunas)">' +
         '<option value="">Todas las áreas</option>' + (state.areasCatalogo || []).slice().sort((a, b) => a.localeCompare(b, 'es')).map(a => {
           const n = state.usuarios.filter(u => u._areas.has(SG_KEY(a))).length;
+          if (!n && a !== fA) return '';   // áreas sin usuarios (ej. Maule Chillán, cerrada en el SQL 179) no se ofrecen
           return '<option value="' + escapeHtml_(a) + '"' + (a === fA ? ' selected' : '') + '>' + escapeHtml_(aTitulo_(a)) + ' (' + n + ')</option>';
         }).join('') + '</select>' +
       '<span class="admin-count">' + lista.length + ' de ' + state.usuarios.length + '</span>' + densToggle_() +
@@ -989,33 +1505,52 @@ async function adminSeccionUsuarios_(c) {
       admKpi_('🌾', '#ECFCCB', 'Asociación Agricultores', cont[PERFIL_ASOC] || 0, { click: PERFIL_ASOC, activo: fP === PERFIL_ASOC }) +
       admKpi_('✅', '#DCFCE7', 'Activos / Inactivos', act + ' / ' + (state.usuarios.length - act)) +
       '</div>' +
-      '<div class="admin-table-wrap"><table class="admin-table dens-' + state.admDensidad + '"><thead><tr><th>Usuario</th><th>Perfil</th><th>Comunas / Zonas</th><th>Estado</th><th></th></tr></thead><tbody id="adm-u-tbody"></tbody></table></div>';
+      '<div class="admin-table-wrap"><table class="admin-table dens-' + state.admDensidad + '"><thead><tr><th>Usuario</th><th>Perfil</th><th>Área de relacionamiento</th><th>Sector</th><th>Comunas</th><th>Estado</th><th></th></tr></thead><tbody id="adm-u-tbody"></tbody></table></div>';
     // Agrupado por perfil
     let html = '';
     ORDEN.forEach(p => {
       const g = lista.filter(u => u.perfil === p); if (!g.length) return;
-      html += grupoRow_(p, g.length, 5);
+      html += grupoRow_(p, g.length, 7);
       g.sort((a,b)=>a.nombre_completo.localeCompare(b.nombre_completo)).forEach(u => {
-        const asig = u.perfil === 'Administrador' ? 'Todas las comunas'
-          : u.perfil === 'Subgerente de Relacionamiento' ? 'Subgerencia ' + aTitulo_(u.subgerencia || '') + ' · ' + ((u.area_ids || []).join(', ') || '—')
-          : (u.perfil === 'Jefe de Área Relacionamiento' || u.perfil === PERFIL_GRT) ? ((u.area_ids || []).join(', ') || '—')
-          : u.perfil === PERFIL_SUP ? '👷 ' + (state.supEmpresaPorPerfil[u.id] || '—') + ' · ' + ((u.area_ids || []).join(', ') || 'sin áreas')
-          : (u.comuna_ids.map(nombreComuna_).join(', ') || '—');
+        // Comunas (01-12-2026): plegadas tras un botón «🏘️ N comunas ▾» (la lista completa atochaba la tabla)
+        const coms = (u.comuna_ids || []).map(nombreComuna_).sort((a, b) => a.localeCompare(b, 'es'));
+        const extra = u.perfil === 'Subgerente de Relacionamiento' ? 'Subgerencia ' + aTitulo_(u.subgerencia || '')
+          : u.perfil === PERFIL_SUP ? '👷 ' + (state.supEmpresaPorPerfil[u.id] || '—') : '';
+        const abierta = state.admComAbiertas.has(u.id);
+        const asigHtml = u.perfil === 'Administrador' ? '<span style="color:var(--text-tertiary);">Todas</span>'
+          : (extra ? '<div style="margin-bottom:3px;">' + escapeHtml_(extra) + '</div>' : '') +
+            (coms.length
+              ? '<button class="popup-btn" data-com="' + u.id + '" style="padding:3px 9px;font-size:11px;" title="Ver / ocultar las comunas">🏘️ ' + coms.length + ' comuna' + (coms.length === 1 ? '' : 's') + ' ' + (abierta ? '▴' : '▾') + '</button>' +
+                (abierta ? '<div style="margin-top:5px;line-height:1.45;">' + escapeHtml_(coms.join(', ')) + '</div>' : '')
+              : '<span style="color:var(--text-tertiary);">—</span>');
+        const secs = u._sectores || [];
+        const secHtml = secs.length
+          ? secs.map(s => '<span class="bdg bdg-neutral" style="margin:1px 3px 1px 0;display:inline-block;">' + escapeHtml_(s) + '</span>').join('')
+          : '<span style="color:var(--text-tertiary);">—</span>';
         html += '<tr><td><div class="cell-persona">' + avatar_(u.nombre_completo) + '<div><div class="cp-nombre">' + escapeHtml_(u.nombre_completo) + '</div><div class="cp-sub">' + escapeHtml_(u.email) + (u.cargo ? ' · ' + escapeHtml_(u.cargo) : '') + '</div></div></div></td>' +
-          '<td>' + badgePerfil_(u.perfil) + '</td><td style="font-size:11px;color:var(--text-secondary);max-width:280px;">' + escapeHtml_(asig) + '</td>' +
+          '<td>' + badgePerfil_(u.perfil) + '</td>' +
+          '<td style="font-size:11.5px;font-weight:600;color:#0F766E;max-width:200px;" title="' + ((u.area_ids || []).length ? 'Área asignada al usuario' : 'Área según sus comunas') + '">' +
+            escapeHtml_(areaTxt_(u)) + ((u.area_ids || []).length || u.perfil === 'Administrador' || !u._areas.size ? '' : ' <span style="font-weight:400;color:var(--text-tertiary);">(por comunas)</span>') + '</td>' +
+          '<td style="font-size:11px;max-width:220px;" title="Sector de los fundos donde figura como gestor (contactos oficiales MINGEO)">' + secHtml + '</td>' +
+          '<td style="font-size:11px;color:var(--text-secondary);max-width:280px;">' + asigHtml + '</td>' +
           '<td>' + (u.estado === 'activo' ? '<span class="bdg bdg-ok">Activo</span>' : '<span class="bdg bdg-off">Inactivo</span>') + (u.debe_cambiar_clave ? ' <span class="bdg bdg-neutral" title="Debe cambiar su clave">🔑</span>' : '') + '</td>' +
           '<td class="acciones-cell"><span class="act-btns">' + actBtn_('editar', 'data-e="' + u.id + '"') +
             (u.perfil !== 'Administrador' ? actBtn_('permisos', 'data-perm="' + u.id + '"') : '') + actBtn_('clave', 'data-k="' + u.id + '" data-m="' + escapeHtml_(u.email) + '"') + actBtn_(u.estado === 'activo' ? 'desactivar' : 'activar', 'data-s="' + u.id + '" data-st="' + u.estado + '"') +
             (u.estado !== 'activo' && !(state.user && state.user.id === u.id) ? actBtn_('eliminar', 'data-del="' + u.id + '"') : '') + '</span></td></tr>';
       });
     });
-    document.getElementById('adm-u-tbody').innerHTML = html || '<tr><td colspan="5" style="padding:14px;color:var(--text-tertiary);">Sin resultados.</td></tr>';
+    document.getElementById('adm-u-tbody').innerHTML = html || '<tr><td colspan="7" style="padding:14px;color:var(--text-tertiary);">Sin resultados.</td></tr>';
     const inp = document.getElementById('adm-u-search'); inp.addEventListener('input', render); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
     document.getElementById('adm-u-area').addEventListener('change', e => { state.admFiltroArea = e.target.value; render(); });
     document.getElementById('adm-u-nuevo').addEventListener('click', () => abrirModalUsuario_(null));
     document.getElementById('adm-u-excel').addEventListener('click', () => descargarUsuariosExcel_(lista, ORDEN, comunasDeArea));
     c.querySelectorAll('[data-kpi]').forEach(k => k.addEventListener('click', () => { state.admFiltroPerfil = k.dataset.kpi; render(); }));
     bindDensidad_(c, render);
+    c.querySelectorAll('[data-com]').forEach(b => b.onclick = () => {
+      const id = b.dataset.com; const sc = window.scrollY;
+      if (state.admComAbiertas.has(id)) state.admComAbiertas.delete(id); else state.admComAbiertas.add(id);
+      render(); window.scrollTo(0, sc);
+    });
     c.querySelectorAll('[data-e]').forEach(b => b.onclick = () => abrirModalUsuario_(state.usuarios.find(x => x.id === b.dataset.e)));
     c.querySelectorAll('[data-k]').forEach(b => b.onclick = () => resetearClaveUsuario_(b.dataset.k, b.dataset.m));
     c.querySelectorAll('[data-perm]').forEach(b => b.onclick = () => abrirPermisosUsuario_(state.usuarios.find(x => x.id === b.dataset.perm)));
@@ -1037,6 +1572,7 @@ async function descargarUsuariosExcel_(lista, orden, comunasDeArea) {
       'Subgerencia': u.subgerencia ? aTitulo_(u.subgerencia) : '',
       'Áreas asignadas': (u.area_ids || []).join(', '),
       'Áreas (asignadas o por sus comunas)': [...(u._areas || [])].map(nombreArea).sort().join(', '),
+      'Sector (gestor en contactos MINGEO)': (u._sectores || []).join(', '),
       'Comunas': u.perfil === 'Administrador' ? 'Todas' : (u.comuna_ids || []).map(nombreComuna_).join(', '),
       'N° comunas': u.perfil === 'Administrador' ? '' : (u.comuna_ids || []).length,
       'Estado': u.estado === 'activo' ? 'Activo' : 'Inactivo',
@@ -1048,7 +1584,7 @@ async function descargarUsuariosExcel_(lista, orden, comunasDeArea) {
     const XLSX = await tbCargarSheetJs_();
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(filas);
-    ws['!cols'] = [28, 32, 14, 22, 28, 12, 30, 34, 40, 10, 9, 10, 18, 18].map(wch => ({ wch }));
+    ws['!cols'] = [28, 32, 14, 22, 28, 12, 30, 34, 30, 40, 10, 9, 10, 18, 18].map(wch => ({ wch }));
     ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: Object.keys(filas[0]).length - 1 } }) };
     XLSX.utils.book_append_sheet(wb, ws, 'Usuarios');
     const resumen = orden.map(p => { const g = lista.filter(u => u.perfil === p); return { 'Perfil': p, 'Usuarios': g.length,

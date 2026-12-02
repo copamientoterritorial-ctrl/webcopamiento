@@ -1,7 +1,8 @@
 {
-  "version": "1.7.1",
-  "fecha": "2026-11-27",
+  "version": "1.7.2",
+  "fecha": "2026-12-01",
   "notas": [
+    "📷 Fotos de las actividades: tómalas con la cámara o elígelas desde la galería del teléfono (varias a la vez, hasta 6).",
     "📱 El menú inferior queda pegado abajo en todos los teléfonos (sin franja gris en iPhone).",
     "🧭 Patrullaje guiado: en «Inicio» toca «Patrullaje guiado» y el mapa te sigue por tu ruta asignada, marca en verde lo recorrido, te avisa si te sales de la ruta y te lleva al inicio con Google Maps. Funciona sin señal. En «En vivo» ves tu ruta y tu ubicación.",
     "🎨 Menú inferior renovado (botón verde de Inicio al centro) y pantalla ajustada a iPhone, Android y tablet / iPad.",

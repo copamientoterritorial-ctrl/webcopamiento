@@ -660,7 +660,8 @@ async function obtenerCapasArea_() {
       state.areaLayersRes = { ok: true, origen: 'bd', areaRelacionamiento: { ok: true, data }, fundosCmpc: { ok: false } };
       return state.areaLayersRes;
     }
-  } catch (e) { /* sin el SQL 179e: se usa la función */ }
+    console.warn('sectores_areas_geojson no respondió; se usa get-area-layers (sectores antiguos):', error || 'sin sectores');
+  } catch (e) { console.warn('sectores_areas_geojson falló; se usa get-area-layers:', e); }
   try {
     const { data: res, error } = await supabaseClient.functions.invoke('get-area-layers', { body: {} });
     if (!error && res && res.ok) { state.areaLayersRes = res; return res; }

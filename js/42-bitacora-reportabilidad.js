@@ -49,6 +49,7 @@ async function abrirBitacoraWeb_(vista) {
         '<label class="bt-f">Hasta <input type="date" id="bt-hasta" class="admin-search"></label>' +
         '<select id="bt-area" class="admin-search" title="Área"></select>' +
         '<select id="bt-tipo" class="admin-search" title="Tipo de recurso"></select>' +
+        '<select id="bt-empresa" class="admin-search" title="Empresa"></select>' +
         '<select id="bt-estado" class="admin-search" title="Estado de la apertura"><option value="">Todos los estados</option>' + Object.keys(BT_ESTADOS).map(k => '<option value="' + k + '">' + BT_ESTADOS[k].t + '</option>').join('') + '</select>' +
         '<select id="bt-clasif" class="admin-search" title="Clasificación"></select>' +
         '<select id="bt-grupo" class="admin-search" title="Grupo de actividad"></select>' +
@@ -61,7 +62,7 @@ async function abrirBitacoraWeb_(vista) {
     $b('bt-desde').value = s.desde; $b('bt-hasta').value = s.hasta;
     $b('bt-desde').onchange = e => { s.desde = e.target.value || btDiaISO_(-6); if (s.hasta < s.desde) { s.hasta = s.desde; $b('bt-hasta').value = s.hasta; } cargarBitacoraWeb_(); };
     $b('bt-hasta').onchange = e => { s.hasta = e.target.value || btDiaISO_(0); if (s.hasta < s.desde) { s.desde = s.hasta; $b('bt-desde').value = s.desde; } cargarBitacoraWeb_(); };
-    [['bt-area', 'area'], ['bt-tipo', 'tipo'], ['bt-estado', 'estado'], ['bt-clasif', 'clasif'], ['bt-grupo', 'grupo'], ['bt-recurso', 'recurso']].forEach(([id, k]) => {
+    [['bt-area', 'area'], ['bt-tipo', 'tipo'], ['bt-empresa', 'empresa'], ['bt-estado', 'estado'], ['bt-clasif', 'clasif'], ['bt-grupo', 'grupo'], ['bt-recurso', 'recurso']].forEach(([id, k]) => {
       $b(id).onchange = e => { s[k] = e.target.value; if (k === 'clasif') s.grupo = ''; renderBitacoraWeb_(); };
     });
     let esp = null;
@@ -70,6 +71,7 @@ async function abrirBitacoraWeb_(vista) {
     $b('bt-excel').onclick = () => descargarBitacoraExcel_();
     $b('bt-vistas').onclick = e => { const b = e.target.closest('[data-bt-vista]'); if (b) mostrarVista_(b.dataset.btVista); };
     $b('bt-cuerpo').addEventListener('click', e => {
+      const fi = e.target.closest('[data-bt-ficha]'); if (fi) { btFichaApertura_(fi.dataset.btFicha); return; }
       const f = e.target.closest('[data-bt-fila]'); if (!f || e.target.closest('a')) return;
       s.abierta = s.abierta === f.dataset.btFila ? '' : f.dataset.btFila; renderBitacoraWeb_();
     });
@@ -123,10 +125,13 @@ function btOpciones_(sel, valores, todos, actual) {
   el.innerHTML = '<option value="">' + todos + '</option>' + valores.map(v => '<option value="' + escapeHtml_(v[0]) + '"' + (v[0] === actual ? ' selected' : '') + '>' + escapeHtml_(v[1]) + '</option>').join('');
 }
 const btEnArea_ = (s, area) => !s.area || areaClave_(area) === areaClave_(s.area);
+// Filtro por empresa (01-12-2026), comparado sin tildes ni mayúsculas
+const btEnEmpresa_ = (s, emp) => !s.empresa || normalizarBusqueda_(emp || '') === normalizarBusqueda_(s.empresa);
+const btEmpresaRec_ = r => (r && r.empresa) || '';   // bit_mis_recursos trae la empresa del recurso
 // op.todo: ignora los filtros que la vista no muestra (Indicadores: sin recurso, estado, clasificación ni grupo)
 function btFiltradas_(op) {
   const s = state.bt, q = normalizarBusqueda_(s.q || ''), todo = !!(op && op.todo);
-  return s.filas.filter(j => btEnArea_(s, j.area) && (!s.tipo || j.tipo_codigo === s.tipo) && (todo || !s.recurso || j.recurso_id === s.recurso) &&
+  return s.filas.filter(j => btEnArea_(s, j.area) && btEnEmpresa_(s, j.empresa) && (!s.tipo || j.tipo_codigo === s.tipo) && (todo || !s.recurso || j.recurso_id === s.recurso) &&
     (todo || !s.estado || btEstado_(j) === s.estado) &&
     (!q || normalizarBusqueda_([j.clave_radial, j.codigo_ref, j.empresa, j.area, j.jefe_nombre, j.fundo_nombre, j.cod_fundo, j.patente, j.observacion,
       (j.dotacion || []).map(p => p.nombre + ' ' + (p.rut || '')).join(' ')].join(' ')).includes(q)));
@@ -136,7 +141,7 @@ function btActsFiltradas_(op) {
   const s = state.bt, q = normalizarBusqueda_(s.q || ''), jor = new Map(s.filas.map(j => [j.id, j])), todo = !!(op && op.todo);
   return s.acts.map(a => Object.assign({}, a, { _j: jor.get(a.jornada_id) || {} })).filter(a => {
     const j = a._j;
-    return btEnArea_(s, j.area) && (!s.tipo || j.tipo_codigo === s.tipo) && (todo || !s.recurso || a.recurso_id === s.recurso) &&
+    return btEnArea_(s, j.area) && btEnEmpresa_(s, j.empresa) && (!s.tipo || j.tipo_codigo === s.tipo) && (todo || !s.recurso || a.recurso_id === s.recurso) &&
       (todo || !s.clasif || btClasif_(a).codigo === s.clasif) && (todo || !s.grupo || a.grupo_codigo === s.grupo) &&
       (!q || normalizarBusqueda_([j.clave_radial, j.codigo_ref, j.empresa, j.area, a.actividad, a.grupo, a.clasificacion, a.fundo_nombre, a.cod_fundo, a.observacion].join(' ')).includes(q));
   });
@@ -155,6 +160,9 @@ function renderBitacoraWeb_() {
   btOpciones_('bt-area', areas.map(a => [a, a]), 'Todas las áreas', s.area);
   const tipos = [...new Set(s.filas.map(j => j.tipo_codigo).concat(s.recursos.map(r => r.tipo_codigo)).filter(Boolean))];
   btOpciones_('bt-tipo', tipos.map(t => [t, BT_TIPOS[t] || t]), 'Todos los tipos', s.tipo);
+  const empresas = [...new Set(s.filas.map(j => j.empresa).concat(s.recursos.map(btEmpresaRec_)).map(e => String(e || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  if (s.empresa && !empresas.some(e => btEnEmpresa_(s, e))) s.empresa = '';
+  btOpciones_('bt-empresa', empresas.map(e => [e, e]), 'Todas las empresas', s.empresa);
   // Clasificación (SQL 193) y grupo; sin el 193 el primer filtro es el grupo y el segundo se oculta
   const clasifs = s.kls.length ? s.kls.map(k => [k.codigo, (k.emoji || '') + ' ' + k.nombre]) : s.grupos.map(g => [g.codigo, (g.emoji || '') + ' ' + g.nombre]);
   if (s.clasif && !clasifs.some(x => x[0] === s.clasif)) s.clasif = '';
@@ -187,44 +195,93 @@ function renderBtAperturas_(cu) {
     btKpi_(serv.reduce((a, j) => a + btReemplazantes_(j).length, 0), 'Reemplazantes', '#B45309');
   const est = document.getElementById('bt-estado-txt');
   if (est) est.textContent = l.length + ' de ' + s.filas.length + ' aperturas · ' + btFecha_(s.desde) + ' → ' + btFecha_(s.hasta);
-  if (!l.length) { cu.innerHTML = '<div class="tb-vacio">' + (s.filas.length ? 'Ninguna apertura coincide con los filtros.' : 'No hay aperturas registradas en estas fechas.') + '</div>'; return; }
-  const th = ['Fecha', 'Área', 'Recurso', 'Tipo', 'Empresa', 'Estado', 'Turno', 'Actividad general', 'Avance', 'Actividades', 'Fuerza', 'Jefe', 'Reempl.', 'Patente', 'Km', 'Fundo', 'Coordenadas', 'Abrió', 'Cierre'];
-  const filas = l.map(j => {
-    const e = BT_ESTADOS[btEstado_(j)], jefe = btJefe_(j), ree = btReemplazantes_(j), av = j.avance_pct;
-    const avHtml = j.en_servicio && av != null ? '<div class="bt-av"><i style="width:' + av + '%;background:' + (av >= 100 ? '#16A34A' : av >= 50 ? '#D97706' : '#DC2626') + '"></i></div><small>' + av + ' %</small>' : '';
-    let h = '<tr data-bt-fila="' + escapeHtml_(j.id) + '" class="bt-fila' + (s.abierta === j.id ? ' on' : '') + '">' +
-      '<td class="gr-fijo gr-ro"><b>' + btFecha_(j.fecha_operativa) + '</b></td><td class="gr-ro">' + escapeHtml_(j.area || '') + '</td>' +
-      '<td class="gr-ro"><b>' + escapeHtml_(j.clave_radial || '') + '</b><br><small>' + escapeHtml_(j.codigo_ref || '') + '</small></td>' +
-      '<td class="gr-ro">' + escapeHtml_(BT_TIPOS[j.tipo_codigo] || j.tipo_recurso || '') + '</td><td class="gr-ro">' + escapeHtml_(j.empresa || '') + '</td>' +
-      '<td class="gr-ro"><span class="bt-chip" style="--c:' + e.c + '">' + escapeHtml_(j.en_servicio ? e.t : (j.estado_emoji || '') + ' ' + (j.estado || '')) + '</span></td>' +
-      '<td class="gr-ro">' + escapeHtml_(j.turno || '') + (j.tipo_jornada ? '<br><small>' + escapeHtml_(j.tipo_jornada) + '</small>' : '') + '</td>' +
-      '<td class="gr-ro">' + escapeHtml_(j.foco || '') + '</td><td class="gr-ro" style="min-width:110px;">' + avHtml + '</td>' +
-      '<td class="gr-ro">' + (j.en_servicio ? (j.actividades_n || 0) + ' · ' + btDur_(j.actividades_min) : '') + '</td>' +
-      '<td class="gr-ro" style="text-align:center;">' + (j.en_servicio ? '👥 ' + (j.dotacion_n || 0) : '') + '</td>' +
-      '<td class="gr-ro">' + escapeHtml_(jefe ? jefe.nombre : (j.jefe_nombre || '')) + (j.jefe_telefono ? '<br><small>' + escapeHtml_(j.jefe_telefono) + '</small>' : '') + '</td>' +
-      '<td class="gr-ro" style="text-align:center;">' + (ree.length ? '<span class="bt-chip" style="--c:#B45309">' + ree.length + '</span>' : '') + '</td>' +
-      '<td class="gr-ro">' + escapeHtml_(j.patente || '') + (j.cambio_movil ? '<br><small>cambio de móvil</small>' : '') + '</td>' +
-      '<td class="gr-ro">' + (j.km_inicio != null ? j.km_inicio + (j.km_fin != null ? ' → ' + j.km_fin : '') : '') + '</td>' +
-      '<td class="gr-ro">' + escapeHtml_(j.fundo_nombre || '') + (j.cod_fundo ? ' <small>(' + escapeHtml_(j.cod_fundo) + ')</small>' : '') + '</td>' +
-      '<td class="gr-ro"><small>' + (j.lat != null ? escapeHtml_(coordGms_(j.lat, j.lng)) : '') + '</small></td>' +
-      '<td class="gr-ro">' + escapeHtml_(j.creado_por_nombre || '') + '<br><small>' + btHora_(j.creado_dispositivo_en || j.creado_en) + '</small></td>' +
-      '<td class="gr-ro">' + (j.cierre_en ? '🔒 ' + btHora_(j.cierre_en) + '<br><small>manual</small>' : j.cerrada ? '<small>automático</small>' : (j.en_servicio ? '<small>abierta</small>' : '')) + '</td></tr>';
-    if (s.abierta === j.id) {
-      const acts = s.acts.filter(a => a.jornada_id === j.id).sort((x, y) => String(x.inicio).localeCompare(String(y.inicio)));
-      h += '<tr class="bt-det"><td colspan="' + th.length + '"><div class="bt-det-in"><b>👥 Dotación (' + (j.dotacion || []).length + ')</b>' +
-        ((j.dotacion || []).length ? '<table class="bt-dot"><tr><th>Nombre</th><th>RUT</th><th>Teléfono</th><th>Cargo</th><th></th></tr>' +
-          j.dotacion.map(p => '<tr><td>' + (p.es_jefe ? '⭐ ' : '') + escapeHtml_(p.nombre) + '</td><td>' + escapeHtml_(p.rut || '') + '</td><td>' + escapeHtml_(p.telefono || '') + '</td><td>' + escapeHtml_(p.cargo || '') + '</td><td>' +
-            (p.es_reemplazo ? '<span class="bt-chip" style="--c:#B45309">Reemplazante</span>' : '') + '</td></tr>').join('') + '</table>' : '<div>Sin personas (no estaba en servicio).</div>') +
-        (acts.length ? '<div style="margin-top:8px;"><b>🧩 Actividades (' + acts.length + ')</b><table class="bt-dot"><tr><th>Horario</th><th>Actividad</th><th>Fundo</th><th>Fotos</th></tr>' +
-          acts.map(a => { const k = btClasif_(a); return '<tr><td>' + btHora_(a.inicio) + '–' + btHora_(a.fin) + '</td><td><span class="bt-chip" style="--c:' + k.color + '">' + escapeHtml_(k.nombre) + '</span> ' +
-            escapeHtml_((a.grupo || '') + ' › ' + (a.actividad || '')) + '</td><td>' + escapeHtml_(a.fundo_nombre || '') + '</td><td>' + ((a.fotos || []).length || '') + '</td></tr>'; }).join('') + '</table></div>' : '') +
-        (j.observacion ? '<div style="margin-top:6px;"><b>Observación:</b> ' + escapeHtml_(j.observacion) + '</div>' : '') +
-        (j.cierre_observacion ? '<div><b>Observación de cierre:</b> ' + escapeHtml_(j.cierre_observacion) + '</div>' : '') + '</div></td></tr>';
-    }
-    return h;
-  }).join('');
-  cu.innerHTML = '<div class="gr-tabla-wrap"><table class="gr-tabla bt-tabla"><thead><tr>' + th.map((t, i) => '<th' + (i === 0 ? ' class="gr-fijo"' : '') + '>' + t + '</th>').join('') + '</tr></thead><tbody>' + filas + '</tbody></table></div>' +
-    '<div class="muted" style="font-size:11.5px;margin:6px 2px;">Toca una fila para ver la dotación y las actividades. Avance = actividades registradas ÷ duración del turno.</div>';
+  // 01-12-2026 · Tablero en COLUMNAS por estado (pedido del usuario): cada tarjeta muestra solo tipo, clave, empresa, estado y turno;
+  // el resto va en la ficha (`btFichaApertura_`). Columnas: ⚠️ de turno sin apertura · 🟢 abierta · ✅ cerrada · una por cada estado
+  // sin servicio (día libre, licencia…). El filtro «Estado» deja una sola columna; «Empresa» filtra todas.
+  const faltan = (!s.estado ? btFaltantes_() : []).filter(x => !s.recurso || x.r.id === s.recurso)
+    .filter(x => { const q = normalizarBusqueda_(s.q || ''); return !q || normalizarBusqueda_([x.r.clave_radial, x.r.codigo_ref, btEmpresaRec_(x.r), x.r.area].join(' ')).includes(q); });
+  if (!l.length && !faltan.length) { cu.innerHTML = '<div class="tb-vacio">' + (s.filas.length ? 'Ninguna apertura coincide con los filtros.' : 'No hay aperturas registradas en estas fechas.') + '</div>'; return; }
+  const varios = s.desde !== s.hasta;
+  const orden = (a, b) => String(b.fecha_operativa).localeCompare(String(a.fecha_operativa)) || String(a.area || '').localeCompare(String(b.area || ''), 'es') ||
+    String(a.clave_radial || '').localeCompare(String(b.clave_radial || ''), 'es', { numeric: true });
+  const cols = [];
+  if (faltan.length) cols.push({ t: '⚠️ De turno sin apertura', c: '#DC2626', items: faltan.slice().sort((a, b) => b.f.localeCompare(a.f) ||
+    String(a.r.clave_radial || '').localeCompare(String(b.r.clave_radial || ''), 'es', { numeric: true })), falta: true });
+  [['abierta', l.filter(j => btEstado_(j) === 'abierta')], ['cerrada', l.filter(j => btEstado_(j) === 'cerrada')]].forEach(([k, g]) => {
+    if (g.length || !s.estado || s.estado === k) cols.push({ t: BT_ESTADOS[k].t, c: BT_ESTADOS[k].c, items: g.sort(orden) });
+  });
+  const otros = new Map();
+  l.filter(j => btEstado_(j) === 'otro').forEach(j => { const k = ((j.estado_emoji || '') + ' ' + (j.estado || 'Sin servicio')).trim(); if (!otros.has(k)) otros.set(k, []); otros.get(k).push(j); });
+  [...otros.keys()].sort((a, b) => a.localeCompare(b, 'es')).forEach(k => cols.push({ t: k, c: BT_ESTADOS.otro.c, items: otros.get(k).sort(orden) }));
+  const tarjeta = j => {
+    const e = BT_ESTADOS[btEstado_(j)];
+    return '<button class="bt-card" data-bt-ficha="' + escapeHtml_(j.id) + '" style="--c:' + e.c + '" title="Ver la ficha completa">' +
+      '<div class="bt-card-top"><span class="bt-card-tipo">' + escapeHtml_(BT_TIPOS[j.tipo_codigo] || j.tipo_recurso || '') + '</span>' +
+        (varios ? '<small>' + btFecha_(j.fecha_operativa).slice(0, 5) + '</small>' : '') + '</div>' +
+      '<b class="bt-card-clave">' + escapeHtml_(j.clave_radial || j.codigo_ref || '') + '</b>' +
+      '<div class="bt-card-emp">🏢 ' + escapeHtml_(j.empresa || '—') + '</div>' +
+      '<div class="bt-card-pie"><span class="bt-chip" style="--c:' + e.c + '">' + escapeHtml_(j.en_servicio ? e.t : ((j.estado_emoji || '') + ' ' + (j.estado || '')).trim()) + '</span>' +
+        (j.turno ? '<span class="bt-card-turno">' + escapeHtml_(j.turno) + '</span>' : '') + '</div></button>';
+  };
+  const tarjetaFalta = x => '<div class="bt-card falta" style="--c:#DC2626">' +
+    '<div class="bt-card-top"><span class="bt-card-tipo">' + escapeHtml_(BT_TIPOS[x.r.tipo_codigo] || x.r.tipo_recurso || '') + '</span>' +
+      (varios ? '<small>' + btFecha_(x.f).slice(0, 5) + '</small>' : '') + '</div>' +
+    '<b class="bt-card-clave">' + escapeHtml_(x.r.clave_radial || x.r.codigo_ref || '') + '</b>' +
+    '<div class="bt-card-emp">🏢 ' + escapeHtml_(btEmpresaRec_(x.r) || '—') + '</div>' +
+    '<div class="bt-card-pie"><span class="bt-chip" style="--c:#DC2626">⚠️ Sin apertura</span></div></div>';
+  cu.innerHTML = '<div class="bt-kanban">' + cols.map(col =>
+    '<section class="bt-col" style="--c:' + col.c + '"><header><span>' + escapeHtml_(col.t) + '</span><b>' + col.items.length + '</b></header>' +
+    '<div class="bt-col-cuerpo">' + (col.items.length ? col.items.map(col.falta ? tarjetaFalta : tarjeta).join('') : '<div class="bt-col-vacia">—</div>') + '</div></section>').join('') + '</div>' +
+    '<div class="muted" style="font-size:11.5px;margin:6px 2px;">Toca una tarjeta para ver la ficha completa (dotación, actividades, patente, fundo…). ' +
+    '«De turno sin apertura» = días de turno del calendario (hasta hoy) sin apertura registrada.</div>';
+}
+
+/** Ficha de una apertura (01-12-2026): todo lo que no va en la tarjeta, en una ventana. */
+function btFichaApertura_(id) {
+  const s = state.bt, j = s.filas.find(x => String(x.id) === String(id)); if (!j) return;
+  const e = BT_ESTADOS[btEstado_(j)], jefe = btJefe_(j), ree = btReemplazantes_(j), av = j.avance_pct;
+  const acts = s.acts.filter(a => a.jornada_id === j.id).sort((x, y) => String(x.inicio).localeCompare(String(y.inicio)));
+  const dato = (t, v) => v == null || v === '' ? '' : '<div class="bt-ficha-dato"><span>' + t + '</span><b>' + v + '</b></div>';
+  const avHtml = j.en_servicio && av != null ? '<div class="bt-av" style="width:120px;display:inline-block;vertical-align:middle;"><i style="width:' + av + '%;background:' +
+    (av >= 100 ? '#16A34A' : av >= 50 ? '#D97706' : '#DC2626') + '"></i></div> ' + av + ' %' : '';
+  const h = '<div class="bt-ficha-cab" style="--c:' + e.c + '"><div><small>' + escapeHtml_(BT_TIPOS[j.tipo_codigo] || j.tipo_recurso || '') + '</small>' +
+      '<h3>' + escapeHtml_(j.clave_radial || '') + ' <small>' + escapeHtml_(j.codigo_ref || '') + '</small></h3>' +
+      '<span class="bt-chip" style="--c:' + e.c + '">' + escapeHtml_(j.en_servicio ? e.t : ((j.estado_emoji || '') + ' ' + (j.estado || '')).trim()) + '</span></div>' +
+      '<button class="bt-ficha-x" data-bt-cerrar title="Cerrar">✕</button></div>' +
+    '<div class="bt-ficha-grid">' +
+      dato('Fecha', btFecha_(j.fecha_operativa)) + dato('Área', escapeHtml_(j.area || '')) + dato('Empresa', escapeHtml_(j.empresa || '')) +
+      dato('Turno', escapeHtml_(j.turno || '') + (j.tipo_jornada ? ' · ' + escapeHtml_(j.tipo_jornada) : '')) +
+      dato('Actividad general', escapeHtml_(j.foco || '')) + dato('Avance del turno', avHtml) +
+      dato('Actividades', j.en_servicio ? (j.actividades_n || 0) + ' · ' + btDur_(j.actividades_min) : '') +
+      dato('Fuerza', j.en_servicio ? '👥 ' + (j.dotacion_n || 0) : '') +
+      dato('Jefe', escapeHtml_(jefe ? jefe.nombre : (j.jefe_nombre || '')) + (j.jefe_telefono ? ' · ' + escapeHtml_(j.jefe_telefono) : '')) +
+      dato('Reemplazantes', ree.length || '') +
+      dato('Patente', escapeHtml_(j.patente || '') + (j.cambio_movil ? ' (cambio de móvil)' : '')) +
+      dato('Km', j.km_inicio != null ? j.km_inicio + (j.km_fin != null ? ' → ' + j.km_fin : '') : '') +
+      dato('Fundo', escapeHtml_(j.fundo_nombre || '') + (j.cod_fundo ? ' (' + escapeHtml_(j.cod_fundo) + ')' : '')) +
+      dato('Coordenadas', j.lat != null ? escapeHtml_(coordGms_(j.lat, j.lng)) : '') +
+      dato('Abrió', escapeHtml_(j.creado_por_nombre || '') + ' · ' + btHora_(j.creado_dispositivo_en || j.creado_en)) +
+      dato('Cierre', j.cierre_en ? '🔒 ' + btHora_(j.cierre_en) + ' (manual)' : j.cerrada ? 'automático' : (j.en_servicio ? 'abierta' : '')) +
+    '</div>' +
+    '<h4>👥 Dotación (' + (j.dotacion || []).length + ')</h4>' +
+    ((j.dotacion || []).length ? '<table class="bt-dot"><tr><th>Nombre</th><th>RUT</th><th>Teléfono</th><th>Cargo</th><th></th></tr>' +
+      j.dotacion.map(p => '<tr><td>' + (p.es_jefe ? '⭐ ' : '') + escapeHtml_(p.nombre) + '</td><td>' + escapeHtml_(p.rut || '') + '</td><td>' + escapeHtml_(p.telefono || '') + '</td><td>' +
+        escapeHtml_(p.cargo || '') + '</td><td>' + (p.es_reemplazo ? '<span class="bt-chip" style="--c:#B45309">Reemplazante</span>' : '') + '</td></tr>').join('') + '</table>'
+      : '<div class="muted">Sin personas (no estaba en servicio).</div>') +
+    (acts.length ? '<h4>🧩 Actividades (' + acts.length + ')</h4><table class="bt-dot"><tr><th>Horario</th><th>Actividad</th><th>Fundo</th><th>Fotos</th></tr>' +
+      acts.map(a => { const k = btClasif_(a); return '<tr><td>' + btHora_(a.inicio) + '–' + btHora_(a.fin) + '</td><td><span class="bt-chip" style="--c:' + k.color + '">' + escapeHtml_(k.nombre) + '</span> ' +
+        escapeHtml_((a.grupo || '') + ' › ' + (a.actividad || '')) + '</td><td>' + escapeHtml_(a.fundo_nombre || '') + '</td><td>' + ((a.fotos || []).length || '') + '</td></tr>'; }).join('') + '</table>' : '') +
+    (j.observacion ? '<p><b>Observación:</b> ' + escapeHtml_(j.observacion) + '</p>' : '') +
+    (j.cierre_observacion ? '<p><b>Observación de cierre:</b> ' + escapeHtml_(j.cierre_observacion) + '</p>' : '');
+  document.getElementById('bt-ficha-modal')?.remove();
+  const m = document.createElement('div');
+  m.id = 'bt-ficha-modal'; m.className = 'bt-ficha-fondo';
+  m.innerHTML = '<div class="bt-ficha" role="dialog" aria-modal="true">' + h + '</div>';
+  const cerrar = () => { m.remove(); document.removeEventListener('keydown', tecla); };
+  const tecla = ev => { if (ev.key === 'Escape') cerrar(); };
+  m.addEventListener('click', ev => { if (ev.target === m || ev.target.closest('[data-bt-cerrar]')) cerrar(); });
+  document.addEventListener('keydown', tecla);
+  document.body.appendChild(m);
 }
 
 // ── 🧩 Actividades ──────────────────────────────────────────────────────────────────────────────────────
@@ -410,7 +467,7 @@ async function btRutasTodas_(map, lim, ajustar) {
 // Días de turno sin apertura: según el calendario del copamiento que entrega bit_mis_recursos (ventana hoy −7 … hoy + 14)
 function btFaltantes_() {
   const s = state.bt, hoy = btDiaISO_(0), conAp = new Set(s.filas.map(j => j.recurso_id + '|' + j.fecha_operativa)), out = [];
-  s.recursos.filter(r => btEnArea_(s, r.area) && (!s.tipo || r.tipo_codigo === s.tipo)).forEach(r => (r.dias_de_turno || []).forEach(d => {
+  s.recursos.filter(r => btEnArea_(s, r.area) && btEnEmpresa_(s, btEmpresaRec_(r)) && (!s.tipo || r.tipo_codigo === s.tipo)).forEach(r => (r.dias_de_turno || []).forEach(d => {
     const f = String(d).slice(0, 10);
     if (f >= s.desde && f <= s.hasta && f <= hoy && !conAp.has(r.id + '|' + f)) out.push({ r, f });
   }));
