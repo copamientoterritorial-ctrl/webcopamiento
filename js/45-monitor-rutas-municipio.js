@@ -15,6 +15,7 @@ state.mon = state.mon || { tab: 'vivo', comuna: '', comunaVivo: '', horas: 12, d
   envivo: null, mapa: null, capaRutas: null, capaVivo: null, timer: null, cargando: false, ajustado: '', ajustadoVivo: null };
 /** Colores de los patrulleros (su ruta asignada y su 🚓 laten con el mismo color). */
 const MON_COLORES = ['#E11D48', '#2563EB', '#16A34A', '#9333EA', '#EA580C', '#0891B2', '#CA8A04', '#DB2777', '#4F46E5', '#059669', '#B91C1C', '#7C3AED'];
+state.mon.alertasOn = (() => { try { return localStorage.getItem('mon_alertas') !== '0'; } catch (e) { return true; } })();   // 🔔 por defecto encendidas
 const MON_LATIDO_MS = 1600; // = duración de la animación .mon-latido (css/04)
 const MON_HOVER_MS = 350;   // pausa antes de abrir la asignación al pasar el mouse
 const MON_VIVO_MS = 20000;
@@ -62,7 +63,7 @@ async function abrirMonitorApp_(vista) {
       '<div id="mon-cuerpo" class="mon-cuerpo"></div>';
     document.getElementById('mon-tabs').onclick = e => { const b = e.target.closest('[data-mon-tab]'); if (b) mostrarVista_(MON_VISTA_DE[b.dataset.monTab]); };
     document.getElementById('mon-comuna').onchange = e => {
-      if (S.tab === 'vivo') { S.comunaVivo = e.target.value; S.ajustadoVivo = null; S.huellas = {}; S.filtroPat = null; S.ignorados = new Set(); }
+      if (S.tab === 'vivo') { S.comunaVivo = e.target.value; S.ajustadoVivo = null; S.huellas = {}; S.filtroPat = null; S.ignorados = new Set(); S.repConocidos = null; }
       else { S.comuna = e.target.value; S.ajustado = ''; }
       monCargar_();
     };
@@ -73,8 +74,9 @@ async function abrirMonitorApp_(vista) {
   await monCargar_();
   monSuscribirRealtime_();
   if (!S.timer) S.timer = setInterval(() => {
+    if (!/^monitor/.test(state.vistaActual || '') && S.full) { monSalirFull_(); S.full = null; }   // se salió del monitor estando ampliado
     if (document.hidden || !/^monitor/.test(state.vistaActual || '')) return;
-    if (S.tab === 'vivo') monCargarEnVivo_(true);
+    if (S.tab === 'vivo') { monCargarEnVivo_(true); monMeteoCargar_(); }   // la meteorología solo se vuelve a pedir cada 30 min
     else if (S.tab === 'monitor') monCargarVivo_();
   }, MON_VIVO_MS);
 }
@@ -130,6 +132,13 @@ async function monCargarVivo_() {
 }
 
 function monRender_() {
+  const S = state.mon, reFull = S.full && S.full.vista;
+  monSalirFull_(); S.full = null;
+  monRenderCuerpo_();
+  // Estaba en pantalla completa: el panel nuevo vuelve a quedar ampliado (asignar una ruta, cambiar de comuna… no la cierran)
+  if (reFull && S.mapa && S.mapa._monVista === reFull && document.body.contains(S.mapa.getContainer())) monPantallaCompleta_(S.mapa, true);
+}
+function monRenderCuerpo_() {
   const S = state.mon, cu = document.getElementById('mon-cuerpo'); if (!cu) return;
   monPintarFiltros_();
   const nPend = ((S.gestion && S.gestion.solicitudes) || []).length, pill = document.getElementById('mon-pend');
@@ -141,15 +150,21 @@ function monRender_() {
   monRenderMonitor_(cu);
 }
 
-// ── Mapas del monitor: 🛰️ Imagen / ⬜ Blanco, límite de la comuna con lo de afuera opaco, sectores (04-12-2026) ──────────
+// ── Mapas del monitor: 🛰️ Imagen / 🗺️ Calles / ⬜ Blanco, todos con referencias (calles, rutas y localidades, como Google) y el límite
+//    de la comuna con lo de afuera opaco (04-12-2026; sin la capa de sectores, a pedido del usuario) ───────────────────────────────────
 const MON_ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+const MON_BASES = [['imagen', '🛰️ Imagen'], ['calles', '🗺️ Calles'], ['blanco', '⬜ Blanco']];
 function monBase_(tipo) {
+  const capa = (s, o) => L.tileLayer(MON_ESRI + s + '/MapServer/tile/{z}/{y}/{x}', Object.assign({ maxZoom: 19 }, o));
+  if (tipo === 'calles') return capa('World_Street_Map', { maxNativeZoom: 18 });
   if (tipo === 'blanco') return L.layerGroup([
-    L.tileLayer(MON_ESRI + 'Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 16 }),
-    L.tileLayer(MON_ESRI + 'Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 16 })]);
+    capa('Canvas/World_Light_Gray_Base', { maxNativeZoom: 16 }),
+    capa('Reference/World_Transportation', { maxNativeZoom: 18, opacity: .7 }),     // calles y rutas
+    capa('Canvas/World_Light_Gray_Reference', { maxNativeZoom: 16 })]);              // nombres de localidades
   return L.layerGroup([
-    L.tileLayer(MON_ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18 }),
-    L.tileLayer(MON_ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18, opacity: .8 })]);
+    capa('World_Imagery', { maxNativeZoom: 18 }),
+    capa('Reference/World_Transportation', { maxNativeZoom: 18, opacity: .85 }),
+    capa('Reference/World_Boundaries_and_Places', { maxNativeZoom: 18, opacity: .9 })]);
 }
 /** Crea el mapa con selector de mapa base (se recuerda por vista en state.mon.bases) y capas opcionales. */
 function monCrearMapa_(idDiv, vista, porDefecto, overlays) {
@@ -157,14 +172,14 @@ function monCrearMapa_(idDiv, vista, porDefecto, overlays) {
   const elegido = S.bases[vista] || porDefecto;
   // Sin vista inicial: el primer encuadre lo fija quien dibuja (monFijarVista_). Partir en un zoom y saltar a otro al crear el mapa
   // dejaba pegado el nivel de mosaicos inicial (etiquetas gigantes de «Mulchén» sobre el mapa blanco).
-  const map = L.map(idDiv, { attributionControl: false });
-  const bases ={ '🛰️ Imagen': monBase_('imagen'), '⬜ Blanco': monBase_('blanco') };
-  (elegido === 'blanco' ? bases['⬜ Blanco'] : bases['🛰️ Imagen']).addTo(map);
+  const map = L.map(idDiv, { attributionControl: false, zoomControl: false });   // + / − van en los controles propios (monControles_)
+  const bases = {}; MON_BASES.forEach(([k, n]) => { bases[n] = monBase_(k); });
+  bases[(MON_BASES.find(x => x[0] === elegido) || MON_BASES[0])[1]].addTo(map);
   map.createPane('monMascara'); map.getPane('monMascara').style.zIndex = 350; map.getPane('monMascara').style.pointerEvents = 'none';
-  map.createPane('monSectores'); map.getPane('monSectores').style.zIndex = 360; map.getPane('monSectores').style.pointerEvents = 'none';
-  L.control.layers(bases, overlays || {}, { position: 'topright', collapsed: false }).addTo(map);
-  map.on('baselayerchange', e => { S.bases[vista] = /Blanco/.test(e.name) ? 'blanco' : 'imagen'; monAjustarMascara_(map); });
+  L.control.layers(bases, overlays || {}, { position: 'topright', collapsed: true }).addTo(map);
+  map.on('baselayerchange', e => { S.bases[vista] = (MON_BASES.find(x => x[1] === e.name) || MON_BASES[0])[0]; monAjustarMascara_(map); });
   map._monVista = vista;
+  monControles_(map);
   map.on('moveend', () => {
     S.vistas = S.vistas || {};
     S.vistas[vista + '|' + ((vista === 'vivo' ? S.comunaVivo : S.comuna) || '*')] = { c: map.getCenter(), z: map.getZoom() };
@@ -208,30 +223,15 @@ async function monDibujarComunas_(map, ids, grupo) {
     L.geoJSON(g, { pane: 'monMascara', style: { color: '#EA580C', weight: 3, opacity: 1, fill: false }, interactive: false }).addTo(contorno);
   } });
   contorno.addTo(grupo);
-  return contorno.getBounds();
+  map._monHomeBounds = contorno.getBounds();   // 🏠 vuelve aquí
+  return map._monHomeBounds;
 }
-/** Opacidad de lo de afuera según el mapa base (más oscuro sobre la imagen, gris sobre el blanco). */
+/** Opacidad de lo de afuera según el mapa base (más oscuro sobre la imagen, gris sobre Calles / Blanco). */
 function monAjustarMascara_(map) {
   const m = map && map._monMascara; if (!m) return;
-  const blanco = (state.mon.bases || {})[map._monVista] === 'blanco' || (!(state.mon.bases || {})[map._monVista] && map._monVista === 'vivo');
+  const base = (state.mon.bases || {})[map._monVista] || (map._monVista === 'vivo' ? 'blanco' : 'imagen'), blanco = base !== 'imagen';
   m.setStyle({ fillColor: blanco ? '#64748B' : '#0F172A', fillOpacity: blanco ? .45 : .6 });
 }
-/** 🗺️ Sectores de las Áreas de Relacionamiento que tocan la zona (capa de la BD, en caché por sesión). */
-async function monDibujarSectores_(map, grupo, limites) {
-  let res; try { res = await obtenerCapasArea_(); } catch (e) { return; }
-  const feats = res && res.ok && res.areaRelacionamiento && res.areaRelacionamiento.data && res.areaRelacionamiento.data.features;
-  if (!feats || state.mon.mapa !== map) return;
-  const zona = limites && limites.isValid() ? limites.pad(0.05) : map.getBounds();
-  grupo.clearLayers();
-  feats.forEach(f => {
-    let capa; try { capa = L.geoJSON(f); } catch (e) { return; }
-    const b = capa.getBounds(); if (!b.isValid() || !b.intersects(zona)) return;
-    const p = f.properties || {}, nom = p.SECTOR || p.sector || p.NOMBRE || p.nombre || '';
-    L.geoJSON(f, { pane: 'monSectores', interactive: false, style: { color: '#7C3AED', weight: 2, dashArray: '6 4', fillColor: '#A78BFA', fillOpacity: .06 } })
-      .eachLayer(l => { if (nom) l.bindTooltip(escapeHtml_(String(nom)), { permanent: true, direction: 'center', className: 'mon-sec-et' }); l.addTo(grupo); });
-  });
-}
-
 // ── ⚡ Tiempo real (SQL 214): posiciones GPS y reportes de la App de Patrullaje ───────────────────────────
 function monSuscribirRealtime_() {
   const S = state.mon; if (S.canal || !supabaseClient.channel) return;
@@ -277,6 +277,278 @@ function monRtGps_(g) {
   monPintarEstadoRt_();
 }
 
+// ── Controles del mapa (04-12-2026): 🏠 inicio, + / −, 🔎 coordenada en grados-minutos-segundos (6 casillas), ⛶ pantalla completa
+//    y, en el mapa en vivo, 🔔 encender / apagar las alertas (reportes) que levantan los patrulleros ─────────────────────────────
+function monControles_(map) {
+  const S = state.mon, vivo = map._monVista === 'vivo';
+  const Nav = L.Control.extend({ options: { position: 'topleft' }, onAdd() {
+    const d = L.DomUtil.create('div', 'leaflet-bar mon-nav');
+    d.innerHTML = '<a href="#" role="button" data-n="home" title="Volver a la comuna">🏠</a>' +
+      '<a href="#" role="button" data-n="mas" title="Acercar">+</a><a href="#" role="button" data-n="menos" title="Alejar">−</a>' +
+      '<a href="#" role="button" data-n="coord" title="Ir a una coordenada (grados, minutos, segundos)">🔎</a>' +
+      '<a href="#" role="button" data-n="full" class="mon-nav-full" title="Pantalla completa (Esc para salir)">⛶</a>' +
+      (vivo ? '<a href="#" role="button" data-n="alertas" class="mon-nav-al" title="Encender / apagar las alertas de los patrulleros"></a>' +
+        '<a href="#" role="button" data-n="rutas" class="mon-nav-rutas" title="Mostrar / ocultar las rutas del periodo crítico">🛣️</a>' : '');
+    L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
+    d.addEventListener('click', ev => {
+      const a = ev.target.closest('[data-n]'); if (!a) return; ev.preventDefault();
+      const n = a.dataset.n;
+      if (n === 'home') monIrInicio_(map);
+      else if (n === 'mas') map.zoomIn();
+      else if (n === 'menos') map.zoomOut();
+      else if (n === 'coord') monToggleCoord_(map);
+      else if (n === 'full') monPantallaCompleta_(map);
+      else if (n === 'alertas') monAlertas_(!S.alertasOn);
+      else if (n === 'rutas') monRutasVivoOn_(!map.hasLayer(S.capaRutasVivo));
+    });
+    return d;
+  } });
+  new Nav().addTo(map);
+  if (vivo) monAlertas_(S.alertasOn, true);
+}
+/** 🏠 Vuelve al límite de la comuna (o, si no hay, a lo que se ve en el mapa). */
+function monIrInicio_(map) {
+  const S = state.mon; let b = map._monHomeBounds;
+  if (!b || !b.isValid()) {
+    b = L.latLngBounds([]);
+    [S.capaRutas, S.capaVivo, S.capaRep].forEach(c => { if (c && map.hasLayer(c)) { const x = c.getBounds(); if (x.isValid()) b.extend(x); } });
+  }
+  if (b.isValid()) map.fitBounds(b, { padding: [20, 20], maxZoom: 14 });
+}
+/** Grados decimales → { g, m, s } (s con 1 decimal, sin «60»). */
+function monAGms_(v) {
+  let a = Math.abs(Number(v)), g = Math.floor(a), mf = (a - g) * 60, m = Math.floor(mf), s = Math.round((mf - m) * 600) / 10;
+  if (s >= 60) { s = 0; m++; } if (m >= 60) { m = 0; g++; }
+  return { g, m, s };
+}
+function monGmsTxt_(lat, lng) {
+  const f = (v, h) => { const x = monAGms_(v); return x.g + '° ' + String(x.m).padStart(2, '0') + "' " + x.s.toFixed(1).padStart(4, '0') + '" ' + h; };
+  return f(lat, lat < 0 ? 'S' : 'N') + ' · ' + f(lng, lng < 0 ? 'O' : 'E');
+}
+function monToggleCoord_(map) {
+  const S = state.mon, wrap = map.getContainer().parentElement;
+  let p = wrap.querySelector('.mon-coord');
+  if (p) { p.remove(); return; }
+  p = document.createElement('div'); p.className = 'mon-coord';
+  const fila = (k, nom, ej, h) => '<div class="mon-coord-f"><span>' + nom + '</span>' +
+    '<input data-c="' + k + 'g" inputmode="numeric" maxlength="2" placeholder="' + ej + '" aria-label="' + nom + ' grados">°' +
+    '<input data-c="' + k + 'm" inputmode="numeric" maxlength="2" placeholder="00" aria-label="' + nom + ' minutos">\'' +
+    '<input data-c="' + k + 's" inputmode="decimal" maxlength="4" placeholder="00" aria-label="' + nom + ' segundos">"' +
+    '<b>' + h + '</b></div>';
+  p.innerHTML = '<div class="mon-coord-t">📍 Ir a una coordenada <button type="button" data-c="x" title="Cerrar">✕</button></div>' +
+    fila('la', 'Latitud', '37', 'S') + fila('lo', 'Longitud', '72', 'O') +
+    '<div class="mon-coord-a"><button type="button" class="turnos-btn" data-c="ir">📍 Ir</button>' +
+    '<button type="button" class="turnos-btn" data-c="centro" title="Llenar con el centro del mapa">⌖ Centro del mapa</button>' +
+    '<button type="button" class="turnos-btn" data-c="quitar" title="Quitar el marcador">🧹</button></div><div class="mon-coord-msg"></div>';
+  wrap.appendChild(p);
+  L.DomEvent.disableClickPropagation(p); L.DomEvent.disableScrollPropagation(p);
+  const ins = [...p.querySelectorAll('input')], msg = p.querySelector('.mon-coord-msg');
+  ins.forEach((inp, i) => {
+    inp.addEventListener('input', () => {
+      inp.value = inp.value.replace(',', '.').replace(/[^0-9.]/g, '');
+      if (!/s$/.test(inp.dataset.c) && inp.value.length >= 2 && ins[i + 1]) ins[i + 1].focus();
+    });
+    inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') ir(); if (ev.key === 'Backspace' && !inp.value && ins[i - 1]) ins[i - 1].focus(); });
+  });
+  const val = k => Number((p.querySelector('[data-c="' + k + '"]').value || '0').replace(',', '.'));
+  const ir = () => {
+    const vals = ['lag', 'lam', 'las', 'log', 'lom', 'los'].map(val);
+    if (vals.some(v => !isFinite(v)) || vals[1] >= 60 || vals[2] >= 60 || vals[4] >= 60 || vals[5] >= 60 || !vals[0] || !vals[3] || vals[0] > 90 || vals[3] > 180) {
+      msg.textContent = 'Revisa los valores: minutos y segundos van de 0 a 59.'; return;
+    }
+    const lat = -(vals[0] + vals[1] / 60 + vals[2] / 3600), lng = -(vals[3] + vals[4] / 60 + vals[5] / 3600);
+    msg.textContent = lat.toFixed(6) + ', ' + lng.toFixed(6);
+    if (S.marcaCoord) { try { S.marcaCoord.remove(); } catch (e) {} }
+    S.marcaCoord = L.marker([lat, lng], { zIndexOffset: 3000, icon: L.divIcon({ className: 'mon-coord-pin', iconSize: [30, 36], iconAnchor: [15, 34], html: '📍' }) })
+      .bindPopup('<b>📍 Coordenada</b><br>' + escapeHtml_(monGmsTxt_(lat, lng)) + '<br><small>' + lat.toFixed(6) + ', ' + lng.toFixed(6) + '</small>').addTo(map);
+    map.setView([lat, lng], Math.max(map.getZoom(), 15));
+    setTimeout(() => S.marcaCoord && S.marcaCoord.openPopup(), 350);
+  };
+  p.addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-c]'); if (!b) return;
+    if (b.dataset.c === 'x') p.remove();
+    else if (b.dataset.c === 'ir') ir();
+    else if (b.dataset.c === 'quitar') { if (S.marcaCoord) { try { S.marcaCoord.remove(); } catch (e) {} S.marcaCoord = null; } msg.textContent = ''; }
+    else if (b.dataset.c === 'centro') {
+      const c = map.getCenter(), a = monAGms_(c.lat), o = monAGms_(c.lng);
+      [['lag', a.g], ['lam', a.m], ['las', a.s], ['log', o.g], ['lom', o.m], ['los', o.s]].forEach(([k, v]) => { p.querySelector('[data-c="' + k + '"]').value = v; });
+      msg.textContent = monGmsTxt_(c.lat, c.lng);
+    }
+  });
+  ins[0].focus();
+}
+/** ⛶ Pantalla completa del mapa (con el banner de meteorología y su gráfico por hora en el mapa en vivo). Esc para salir. */
+//    Lleva el mapa JUNTO con su panel lateral (patrulleros, reportes, rutas) al <body>: dentro de la página quedaba bajo el encabezado del
+//    sitio (contexto de apilamiento de los contenedores) y se perdían los controles de arriba, las capas y la lista. Un comentario marca
+//    dónde devolverlo. Si el panel se vuelve a dibujar estando ampliado, monRender_ sale y vuelve a entrar (S.full).
+function monPantallaCompleta_(map, forzar) {
+  const S = state.mon, wrap = map.getContainer().parentElement, grid = wrap.closest('.mon-grid');
+  const on = forzar != null ? forzar : !wrap.classList.contains('mon-full');
+  monSalirFull_();
+  S.full = null;
+  if (on && grid) {
+    const marca = document.createComment('mon-full');
+    grid.parentNode.insertBefore(marca, grid);
+    document.body.appendChild(grid);
+    grid.classList.add('mon-full-grid'); wrap.classList.add('mon-full');
+    S.full = { vista: map._monVista, grid, marca };
+    S._escFull = ev => { if (ev.key === 'Escape' && !(ev.target.closest && ev.target.closest('.mon-coord'))) monPantallaCompleta_(map, false); };
+    document.addEventListener('keydown', S._escFull);
+  }
+  document.querySelectorAll('.mon-nav-full').forEach(b => { b.title = on ? 'Salir de pantalla completa (Esc)' : 'Pantalla completa'; });
+  setTimeout(() => { map.invalidateSize(); if (map._monVista === 'vivo') monMeteoRender_(); }, 80);
+}
+/** Devuelve el panel ampliado a su lugar en la página (o lo descarta si la página ya se volvió a dibujar). */
+function monSalirFull_() {
+  const S = state.mon, F = S.full;
+  if (S._escFull) { document.removeEventListener('keydown', S._escFull); S._escFull = null; }
+  if (!F) return;
+  F.grid.classList.remove('mon-full-grid');
+  const w = F.grid.querySelector('.mon-mapa-wrap'); if (w) w.classList.remove('mon-full');
+  if (F.marca.parentNode) { F.marca.parentNode.insertBefore(F.grid, F.marca); F.marca.remove(); } else F.grid.remove();
+}
+/** 🔔 Alertas de los patrulleros: encendidas = reportes en el mapa + aviso (y sonido) cuando llega uno nuevo; apagadas = nada. */
+function monAlertas_(on, soloPintar) {
+  const S = state.mon; S.alertasOn = !!on;
+  try { localStorage.setItem('mon_alertas', S.alertasOn ? '1' : '0'); } catch (e) {}
+  document.querySelectorAll('.mon-nav-al').forEach(a => {
+    a.textContent = S.alertasOn ? '🔔' : '🔕'; a.classList.toggle('off', !S.alertasOn);
+    a.title = S.alertasOn ? 'Alertas encendidas: toca para apagarlas' : 'Alertas apagadas: toca para encenderlas';
+  });
+  if (S.mapa && S.capaRep && S.mapa._monVista === 'vivo') { if (S.alertasOn) S.capaRep.addTo(S.mapa); else S.mapa.removeLayer(S.capaRep); }
+  if (!S.alertasOn) document.querySelectorAll('.mon-aviso').forEach(x => x.remove());
+  if (!soloPintar) mostrarToast_(S.alertasOn ? '🔔 Alertas encendidas: verás los reportes y un aviso cuando llegue uno nuevo.' : '🔕 Alertas apagadas: no se muestran los reportes ni se avisa de los nuevos.');
+}
+/** Aviso en el mapa (y un sonido corto) por reportes nuevos que llegan mientras se mira el monitor. */
+function monAvisarReportes_(nuevos) {
+  const S = state.mon, wrap = S.mapa && S.mapa.getContainer().parentElement; if (!wrap || !nuevos.length) return;
+  const r = nuevos[0], urg = nuevos.some(x => x.urgencia === 'urgente');
+  wrap.querySelectorAll('.mon-aviso').forEach(x => x.remove());
+  const a = document.createElement('div'); a.className = 'mon-aviso' + (urg ? ' urg' : '');
+  a.innerHTML = '<span class="mon-aviso-i">' + escapeHtml_(r.icono || '🚨') + '</span><span><b>' + (nuevos.length > 1 ? nuevos.length + ' reportes nuevos' : 'Nuevo reporte') + (urg ? ' · URGENTE' : '') + '</b>' +
+    '<small>' + escapeHtml_((r.tipo || 'Reporte') + ' · ' + (r.nombre || '') + (r.institucion ? ' · ' + r.institucion : '')) + '</small></span>' +
+    '<button type="button" class="turnos-btn" data-a="ver">Ver</button><button type="button" data-a="x" title="Cerrar">✕</button>';
+  wrap.appendChild(a); L.DomEvent.disableClickPropagation(a);
+  a.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'ver') { const m = (S.marcasVivo || {})['r:' + r.id]; if (m && S.mapa) { S.mapa.setView(m.getLatLng(), Math.max(S.mapa.getZoom(), 15)); m.openPopup(); } }
+    a.remove();
+  });
+  setTimeout(() => a.remove(), urg ? 30000 : 12000);
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    [0, .22].concat(urg ? [.44] : []).forEach(t => {
+      const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = urg ? 990 : 760; o.connect(g); g.connect(ac.destination);
+      g.gain.setValueAtTime(.0001, ac.currentTime + t); g.gain.exponentialRampToValueAtTime(.25, ac.currentTime + t + .02); g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + t + .18);
+      o.start(ac.currentTime + t); o.stop(ac.currentTime + t + .2);
+    });
+    setTimeout(() => ac.close(), 1200);
+  } catch (e) { /* sin sonido */ }
+}
+
+// ── 🌤️ Banner de meteorología del mapa en vivo (Open-Meteo vía fetchMeteo_ de js/03; se renueva cada 30 min) ────────────────
+const MON_METEO_MS = 30 * 60000;
+async function monMeteoCargar_(forzar) {
+  const S = state.mon, cs = monComunas_(), id = S.comunaVivo || (cs[0] && cs[0].id); if (!id) return;
+  const com = (state.comunas || []).find(x => String(x.id) === String(id)) || {};
+  if (!forzar && S.meteo && S.meteo.id === id && Date.now() - S.meteo.t < MON_METEO_MS) { monMeteoRender_(); return; }
+  if (S.meteoCargando === id) return;
+  S.meteoCargando = id;
+  try {
+    let c = null; const g = (S.limites || {})[id];
+    if (g) { const b = L.geoJSON(g).getBounds(); if (b.isValid()) { const x = b.getCenter(); c = { lat: x.lat, lng: x.lng }; } }
+    if (!c) c = await coordsComuna_(id);
+    const d = await fetchMeteo_(Number(c.lat.toFixed(3)), Number(c.lng.toFixed(3)));
+    S.meteo = { id, t: Date.now(), d, comuna: com.comuna || '' };
+  } catch (e) { S.meteo = { id, t: Date.now(), error: (e && e.message) || String(e), comuna: com.comuna || '' }; }
+  S.meteoCargando = null;
+  monMeteoRender_();
+}
+/** Índices de las horas de HOY en el pronóstico horario y el índice de la hora actual. */
+function monMeteoHoy_(d) {
+  const h = (d && d.hourly) || {}, hoy = String((d.current && d.current.time) || h.time && h.time[0] || '').slice(0, 10);
+  const idx = []; (h.time || []).forEach((t, i) => { if (String(t).slice(0, 10) === hoy) idx.push(i); });
+  const horaAct = Number(String((d.current && d.current.time) || '').slice(11, 13));
+  return { idx, ahora: idx.findIndex(i => Number(String(h.time[i]).slice(11, 13)) === horaAct) };
+}
+/** ¿Gráfico por hora abierto en pantalla completa? Por defecto sí; se recuerda si el usuario lo minimiza. */
+function monMetGrafFull_() {
+  const S = state.mon;
+  if (S.metGrafFull == null) { try { S.metGrafFull = localStorage.getItem('mon_met_graf_full') !== '0'; } catch (e) { S.metGrafFull = true; } }
+  return S.metGrafFull;
+}
+function monMeteoRender_() {
+  const S = state.mon, wrap = S.mapa && S.mapa._monVista === 'vivo' && S.mapa.getContainer().parentElement; if (!wrap) return;
+  let el = wrap.querySelector('.mon-met');
+  if (!el) {
+    el = document.createElement('div'); el.className = 'mon-met'; wrap.appendChild(el);
+    L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);
+    el.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-met]'); if (!b) return;
+      if (b.dataset.met === 'graf') {   // en pantalla completa el gráfico parte abierto; en ambos se puede minimizar (se recuerda)
+        const fullAhora = wrap.classList.contains('mon-full');
+        if (fullAhora) S.metGrafFull = !monMetGrafFull_(); else S.metAbierto = !S.metAbierto;
+        try { if (fullAhora) localStorage.setItem('mon_met_graf_full', S.metGrafFull ? '1' : '0'); } catch (e) {}
+        monMeteoRender_();
+      }
+      else if (b.dataset.met === 'recargar') monMeteoCargar_(true);
+    });
+  }
+  const M = S.meteo, full = wrap.classList.contains('mon-full'), verGraf = full ? monMetGrafFull_() : !!S.metAbierto;
+  if (!M) { el.innerHTML = '<div class="mon-met-r"><span>🌤️ Cargando meteorología…</span></div>'; return; }
+  if (M.error || !M.d || !M.d.current) {
+    el.innerHTML = '<div class="mon-met-r"><span>🌤️ Meteorología no disponible' + (M.comuna ? ' · ' + escapeHtml_(M.comuna) : '') + '</span>' +
+      '<button type="button" data-met="recargar" title="Reintentar">🔄</button></div>'; return;
+  }
+  const c = M.d.current, t = c.temperature_2m, hr = c.relative_humidity_2m, v = c.wind_speed_10m, raf = c.wind_gusts_10m;
+  const r = riesgoIncendio_(t, hr, v), n30 = [t > 30, hr < 30, v > 30].filter(Boolean).length;
+  const flecha = c.wind_direction_10m != null ? '<span class="mon-met-dir" style="transform:rotate(' + (Number(c.wind_direction_10m) + 180) + 'deg)" title="Viento desde el ' + dirCardinal_(c.wind_direction_10m) + '">↑</span>' : '';
+  const hora = String(c.time || '').slice(11, 16);
+  el.innerHTML = '<div class="mon-met-r">' +
+    '<span class="mon-met-c"><b>🌤️ ' + escapeHtml_(M.comuna || 'Meteorología') + '</b><small>' + (hora ? 'Ahora ' + hora : '') + (M.d._respaldo ? ' · respaldo' : '') + '</small></span>' +
+    '<span class="mon-met-v"><b>' + (t != null ? Math.round(t) + '°' : '—') + '</b><small>Temp.</small></span>' +
+    '<span class="mon-met-v"><b>' + (hr != null ? Math.round(hr) + '%' : '—') + '</b><small>Humedad</small></span>' +
+    '<span class="mon-met-v"><b>' + flecha + ' ' + (v != null ? Math.round(v) : '—') + '</b><small>km/h ' + dirCardinal_(c.wind_direction_10m) + (raf != null ? ' · ráf. ' + Math.round(raf) : '') + '</small></span>' +
+    '<span class="mon-met-ries" style="--c:' + r.color + '" title="' + escapeHtml_(r.analisis) + '"><b>🔥 ' + r.etiqueta + '</b><small>30-30-30: ' + n30 + '/3</small></span>' +
+    '<button type="button" data-met="graf" class="mon-met-tg" title="' + (verGraf ? 'Minimizar el gráfico' : 'Gráfico por hora de hoy') + '">' +
+      (verGraf ? '▾ Minimizar' : '📈 Gráfico') + '</button>' +
+    '</div>' + (verGraf ? '<div class="mon-met-g"><canvas id="mon-met-ch"></canvas></div>' : '');
+  if (verGraf) monMeteoGrafico_(el.querySelector('#mon-met-ch'), M.d);
+}
+/** Gráfico por hora de la jornada (temperatura, humedad, viento) con una flecha en la hora actual. */
+function monMeteoGrafico_(cv, d) {
+  if (!cv || typeof Chart === 'undefined') return;
+  const S = state.mon, h = d.hourly || {}, { idx, ahora } = monMeteoHoy_(d); if (!idx.length) return;
+  if (S.metChart) { try { S.metChart.destroy(); } catch (e) {} S.metChart = null; }
+  const col = k => idx.map(i => h[k] ? h[k][i] : null);
+  const flechaAhora = { id: 'monAhora', afterDatasetsDraw(ch) {
+    if (ahora < 0) return;
+    const x = ch.scales.x.getPixelForValue(ahora), { top, bottom } = ch.chartArea, ctx = ch.ctx;
+    ctx.save();
+    ctx.strokeStyle = '#DC2626'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(x, top + 14); ctx.lineTo(x, bottom); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#DC2626'; ctx.beginPath(); ctx.moveTo(x - 8, top); ctx.lineTo(x + 8, top); ctx.lineTo(x, top + 13); ctx.closePath(); ctx.fill();
+    ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = x > ch.chartArea.right - 50 ? 'right' : 'left';
+    ctx.fillText('Ahora', x + (ctx.textAlign === 'left' ? 10 : -10), top + 10);
+    ctx.restore();
+  } };
+  S.metChart = new Chart(cv.getContext('2d'), {
+    data: { labels: idx.map(i => String(h.time[i]).slice(11, 13) + 'h'), datasets: [
+      { type: 'bar', label: 'Viento (km/h)', data: col('wind_speed_10m'), backgroundColor: 'rgba(100,116,139,.35)', yAxisID: 'y', order: 3 },
+      { type: 'line', label: 'Ráfagas (km/h)', data: col('wind_gusts_10m'), borderColor: '#64748B', borderDash: [4, 3], pointRadius: 0, borderWidth: 1.5, yAxisID: 'y', order: 2 },
+      { type: 'line', label: 'Temperatura (°C)', data: col('temperature_2m'), borderColor: '#DC2626', backgroundColor: '#DC2626', pointRadius: 2, borderWidth: 2.5, tension: .3, yAxisID: 'y', order: 1 },
+      { type: 'line', label: 'Humedad (%)', data: col('relative_humidity_2m'), borderColor: '#2563EB', backgroundColor: '#2563EB', pointRadius: 2, borderWidth: 2, tension: .3, yAxisID: 'y1', order: 1 }] },
+    plugins: [flechaAhora],
+    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      layout: { padding: { top: 6 } },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+      scales: { x: { ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true } },
+        y: { position: 'left', title: { display: true, text: '°C · km/h', font: { size: 10 } }, ticks: { font: { size: 10 } } },
+        y1: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, title: { display: true, text: 'Humedad %', font: { size: 10 } }, ticks: { font: { size: 10 } } } } }
+  });
+}
+
+
 // ── 📡 Monitor en vivo ──────────────────────────────────────────────────────────────────────────────────
 async function monCargarEnVivo_(refresco) {
   const S = state.mon, est = document.getElementById('mon-estado');
@@ -317,8 +589,16 @@ async function monCargarEnVivo_(refresco) {
   if (S.pendienteRt && !(S.envivo.patrulleros || []).some(p => p.id === S.pendienteRt)) { (S.ignorados = S.ignorados || new Set()).add(S.pendienteRt); }
   S.pendienteRt = null;
   if (S.filtroPat && !(S.envivo.patrulleros || []).some(p => p.id === S.filtroPat)) S.filtroPat = null;
+  // 🔔 Reportes que no estaban en la lectura anterior = alertas nuevas (solo con las alertas encendidas)
+  const idsRep = (S.envivo.reportes || []).map(r => r.id);
+  if (S.repConocidos && S.alertasOn) {
+    const nuevos = (S.envivo.reportes || []).filter(r => !S.repConocidos.has(r.id));
+    if (nuevos.length) setTimeout(() => monAvisarReportes_(nuevos), 50);
+  }
+  S.repConocidos = new Set(idsRep);
   monPintarEstadoRt_();
-  if (refresco && S.mapa && document.getElementById('mon-mapa-vivo')) { monDibujarEnVivo_(); monRenderLadoVivo_(); }
+  if (!refresco) S.rutasVivoT = 0;   // lectura completa = rutas y asignaciones al día
+  if (refresco && S.mapa && document.getElementById('mon-mapa-vivo')) { monDibujarEnVivo_(); monRenderLadoVivo_(); monCargarRutasVivo_(); }
   else monRender_();
 }
 function monEstadoPat_(p) {
@@ -340,10 +620,13 @@ function monRenderEnVivo_(cu) {
   if (S.mapa) { try { S.mapa.remove(); } catch (e) {} S.mapa = null; }
   cu.innerHTML = '<div id="mon-kpis" class="mon-kpis"></div><div class="mon-grid"><div class="mon-mapa-wrap"><div id="mon-mapa-vivo" class="mon-mapa-abs"></div></div>' +
     '<aside class="mon-lado" id="mon-lado-vivo"></aside></div>';
-  S.capaComunaVivo = L.layerGroup(); S.capaHuella = L.featureGroup(); S.capaRep = L.featureGroup();
+  S.capaComunaVivo = L.layerGroup(); S.capaHuella = L.featureGroup(); S.capaRep = L.featureGroup(); S.capaRutasVivo = L.featureGroup();
   const map = S.mapa = monCrearMapa_('mon-mapa-vivo', 'vivo', 'blanco',
-    { '🏘️ Límite de la comuna': S.capaComunaVivo, '👣 Huella del recorrido': S.capaHuella, '📝 Reportes': S.capaRep });
-  S.capaComunaVivo.addTo(map); S.capaHuella.addTo(map); S.capaRep.addTo(map);
+    { '🏘️ Límite de la comuna': S.capaComunaVivo, '🛣️ Rutas del periodo': S.capaRutasVivo, '👣 Huella del recorrido': S.capaHuella, '📝 Reportes': S.capaRep });
+  map.createPane('monRutas'); map.getPane('monRutas').style.zIndex = 390;   // bajo la huella, los 🚓 y los reportes
+  S.capaComunaVivo.addTo(map); S.capaHuella.addTo(map); if (S.alertasOn) S.capaRep.addTo(map);   // 🔕 alertas apagadas = sin reportes
+  monRutasVivoOn_(monRutasVivoGuardado_(), true);
+  map.on('overlayadd overlayremove', ev => { if (ev.layer === S.capaRutasVivo) monRutasVivoOn_(ev.type === 'overlayadd', true, true); });
   S.capaVivo = L.featureGroup().addTo(map);
   S.marcasVivo = {};
   map.on('popupopen', ev => {
@@ -351,8 +634,11 @@ function monRenderEnVivo_(cu) {
     el.querySelectorAll('[data-mon-filtro]').forEach(b => b.onclick = () => { monFiltrarPat_(b.dataset.monFiltro); map.closePopup(); });
   });
   setTimeout(() => map.invalidateSize(), 60);
+  monDibujarRutasVivo_();   // las ya leídas; monCargarRutasVivo_ las renueva
   monDibujarEnVivo_();
   monRenderLadoVivo_();
+  monMeteoRender_(); monMeteoCargar_();
+  monCargarRutasVivo_();
   const ids = S.comunaVivo ? [S.comunaVivo]
     : monEsAdminReal_() ? (S.envivo.patrulleros || []).map(p => p.comuna_id) : monComunas_().map(c => c.id);
   monDibujarComunas_(map, ids, S.capaComunaVivo).then(b => {
@@ -366,7 +652,7 @@ function monRenderEnVivo_(cu) {
 function monFiltrarPat_(id) {
   const S = state.mon;
   S.filtroPat = id && S.filtroPat !== id ? id : null;
-  monDibujarEnVivo_(); monRenderLadoVivo_();
+  monDibujarRutasVivo_(); monDibujarEnVivo_(); monRenderLadoVivo_();
   const m = S.filtroPat && (S.marcasVivo || {})['p:' + S.filtroPat];
   if (m && S.mapa) S.mapa.panTo(m.getLatLng());
 }
@@ -397,6 +683,7 @@ function monDibujarEnVivo_() {
       .bindPopup('<b>🚓 ' + escapeHtml_(p.nombre || 'Patrullero') + '</b><br><small>' + escapeHtml_([p.institucion, p.comuna].filter(Boolean).join(' · ')) + '</small><br>' +
         '<span style="color:' + e.c + ';font-weight:700;">' + e.t + '</span><br><small>Última señal ' + monHace_(p.visto) +
         (p.turno ? ' · ' + escapeHtml_(p.turno.ruta_nombre || 'patrullaje libre') + (p.turno.km ? ' · ' + Number(p.turno.km).toFixed(1) + ' km' : '') : '') + '</small>' +
+        (monRutaVivoDe_(p.id) ? '<br><small style="color:' + col + ';font-weight:700;">🛣️ Ruta asignada: ' + monRutaVivoDe_(p.id).num + ' · ' + escapeHtml_(monRutaVivoDe_(p.id).nombre || '') + '</small>' : '') +
         '<br><small>📞 ' + escapeHtml_(p.telefono || '') + '</small>' +
         '<div class="mon-pop-reps"><b>📝 Sus reportes (' + propios.length + ')</b>' +
         (propios.length ? propios.slice(0, 5).map(r => '<div>' + escapeHtml_((r.icono || '⚠️') + ' ' + (r.tipo || 'Reporte')) + ' · <small>' + monHace_(r.creado_en) + '</small></div>').join('')
@@ -427,6 +714,68 @@ function monDibujarEnVivo_() {
   }
   if (!map._loaded) monFijarVista_(map, null, S.comunaVivo);
 }
+// ── 🛣️ Rutas del periodo crítico en el mapa en vivo (04-12-2026): las mismas del asignador (monitor_rutas_municipio, una lectura por
+//    comuna, se renueva cada 2 min); la asignada a un patrullero va con SU color y late como su 🚓; tocar el patrullero la resalta. ─────
+const MON_RUTAS_VIVO_MS = 120000;
+function monRutasVivoGuardado_() { try { return localStorage.getItem('mon_rutas_vivo') !== '0'; } catch (e) { return true; } }
+/** Muestra u oculta la capa de rutas (botón 🛣️ o el control de capas); se recuerda en el navegador. */
+function monRutasVivoOn_(on, sinAviso, desdeControl) {
+  const S = state.mon, map = S.mapa; if (!map || !S.capaRutasVivo) return;
+  if (!desdeControl) { if (on) S.capaRutasVivo.addTo(map); else map.removeLayer(S.capaRutasVivo); }
+  try { localStorage.setItem('mon_rutas_vivo', on ? '1' : '0'); } catch (e) {}
+  document.querySelectorAll('.mon-nav-rutas').forEach(a => a.classList.toggle('off', !on));
+  if (!sinAviso && typeof mostrarToast_ === 'function') mostrarToast_(on ? '🛣️ Rutas del periodo visibles' : '🛣️ Rutas ocultas');
+}
+async function monCargarRutasVivo_() {
+  const S = state.mon; if (!S.mapa || S.mapa._monVista !== 'vivo') return;
+  // Una comuna elegida, o «todas»: las comunas con patrulleros (Administrador) o las del usuario (máx. 10 lecturas)
+  const base = S.comunaVivo ? [S.comunaVivo]
+    : monEsAdminReal_() ? ((S.envivo && S.envivo.patrulleros) || []).map(p => p.comuna_id) : monComunas_().map(c => c.id);
+  const ids = [...new Set(base.filter(Boolean).map(String))].slice(0, 10), clave = ids.join(',');
+  if (S.rutasVivoClave === clave && Date.now() - (S.rutasVivoT || 0) < MON_RUTAS_VIVO_MS) return;
+  S.rutasVivoClave = clave; S.rutasVivoT = Date.now();
+  const res = await Promise.all(ids.map(id => supabaseClient.rpc('monitor_rutas_municipio', { p_comuna: id, p_escenario: null })
+    .then(r => (r.error ? null : r.data), () => null)));
+  if (S.rutasVivoClave !== clave) return;
+  S.rutasVivo = res.filter(Boolean);
+  monDibujarRutasVivo_(); monDibujarEnVivo_(); monRenderLadoVivo_();
+}
+/** Ruta asignada a un patrullero en el mapa en vivo (o null). */
+function monRutaVivoDe_(idUsuario) { return ((state.mon.rutaDeUsuarioVivo || {})[idUsuario]) || null; }
+function monDibujarRutasVivo_() {
+  const S = state.mon, map = S.mapa; if (!map || !S.capaRutasVivo || map._monVista !== 'vivo') return;
+  S.capaRutasVivo.clearLayers(); S.rutaDeUsuarioVivo = {};
+  const delay = monLatidoDelay_(), filtro = S.filtroPat;
+  (S.rutasVivo || []).forEach(datos => {
+    const nombreDe = id => { const u = (datos.usuarios || []).find(x => x.id === id); return u ? (u.nombre || u.telefono || 'Patrullero') : 'Patrullero'; };
+    monRutasDe_(datos).forEach(r => {
+      if (!r.geometry) return;
+      const asig = r.asignados || [];
+      asig.forEach(id => { S.rutaDeUsuarioVivo[id] = r; });
+      const mia = !!(filtro && asig.includes(filtro)), tenue = !!(filtro && !mia);
+      const color = asig.length ? monColorId_(asig[0]) : (r.color || '#64748B');
+      if (asig.length && !tenue) L.geoJSON(r.geometry, { pane: 'monRutas', interactive: false,
+          style: { color: '#FFFFFF', weight: mia ? 16 : 12, opacity: .9, className: 'mon-latido-halo' } }).addTo(S.capaRutasVivo)
+        .eachLayer(l => { if (l._path) l._path.style.animationDelay = delay; });
+      const capa = L.geoJSON(r.geometry, { pane: 'monRutas', style: { color, weight: mia ? 9 : asig.length ? 6 : 4,
+        opacity: tenue ? .22 : asig.length ? 1 : .6, dashArray: asig.length ? null : '6 6', className: asig.length && !tenue ? 'mon-latido' : '' } });
+      capa.bindTooltip('<b>' + r.num + '</b> · ' + escapeHtml_(r.nombre || 'Ruta') + '<br><small>' + escapeHtml_(r.institucion || 'Sin institución') +
+        (datos.periodo && datos.periodo.comuna ? ' · ' + escapeHtml_(datos.periodo.comuna) : '') + '</small>' +
+        (asig.length ? '<br>🚓 ' + asig.map(nombreDe).map(escapeHtml_).join(', ') + '<br><small>Toca para ver solo su patrullero</small>' : '<br><small>Sin patrullero asignado</small>'),
+        { sticky: true, className: 'mon-tt' });
+      if (asig.length) capa.on('click', () => monFiltrarPat_(asig[0]));
+      capa.addTo(S.capaRutasVivo);
+      capa.eachLayer(l => { if (l._path && asig.length && !tenue) l._path.style.animationDelay = delay; });
+      if (!asig.length || tenue) return;
+      // N° de la ruta (R#) con el color del patrullero, en el medio del tramo más largo
+      const tramos = []; capa.eachLayer(l => { const ll = l.getLatLngs ? l.getLatLngs() : []; (Array.isArray(ll[0]) ? ll : [ll]).forEach(t => tramos.push(t)); });
+      const largo = tramos.reduce((a, t) => (t.length > a.length ? t : a), []);
+      if (largo.length) L.marker(largo[Math.floor(largo.length / 2)], { zIndexOffset: 400,
+          icon: L.divIcon({ className: 'mon-num', iconSize: null, html: '<span style="--c:' + escapeHtml_(color) + '">' + r.num + '</span>' }) })
+        .on('click', () => monFiltrarPat_(asig[0])).addTo(S.capaRutasVivo);
+    });
+  });
+}
 function monRenderLadoVivo_() {
   const S = state.mon, E = S.envivo || {}, el = document.getElementById('mon-lado-vivo'), k = document.getElementById('mon-kpis'); if (!el) return;
   const pats = E.patrulleros || [], todos = E.reportes || [], filtro = S.filtroPat;
@@ -443,6 +792,7 @@ function monRenderLadoVivo_() {
         '<span class="mon-u-p mon-sonar-dot' + (e.k === 'ok' ? '' : ' lento') + '" style="background:' + monColorId_(p.id) + ';--c:' + monColorId_(p.id) + '"></span>' +
         '<span class="mon-u-t"><b>' + escapeHtml_(p.nombre || p.telefono || 'Patrullero') + '</b>' +
         '<small>' + escapeHtml_([p.institucion, S.comunaVivo ? '' : p.comuna].filter(Boolean).join(' · ')) + '</small><small>' + e.t + ' · ' + monHace_(p.visto) + '</small>' +
+        (monRutaVivoDe_(p.id) ? '<small class="mon-u-ruta" style="--c:' + monColorId_(p.id) + '">📌 Asignada: <b>' + monRutaVivoDe_(p.id).num + '</b> · ' + escapeHtml_(monRutaVivoDe_(p.id).nombre || '') + '</small>' : '') +
         '<small>' + (p.turno ? '🛣️ ' + escapeHtml_(p.turno.ruta_nombre || 'Patrullaje libre') + ' · ' : '') + '📝 ' + n + ' reporte(s)</small></span></button>'; }).join('')
       : '<div class="mon-vacio">Ningún patrullero ha enviado señal o reportes en las últimas ' + S.horas + ' h.</div>') +
     '<div class="mon-lista-t" style="margin-top:12px;">' + (filtro ? '📝 Reportes de ' + escapeHtml_(nomFiltro) + ' (' + reps.length + ') <button class="turnos-btn" id="mon-ver-todos">✕ Ver todos</button>' : 'Últimos reportes') + '</div>' +
@@ -454,7 +804,9 @@ function monRenderLadoVivo_() {
   el.querySelectorAll('[data-mon-pat]').forEach(b => b.onclick = () => {
     const id = b.dataset.monPat, m = (S.marcasVivo || {})['p:' + id];
     monFiltrarPat_(id);
+    const ruta = S.filtroPat && monRutaVivoDe_(id);
     if (S.filtroPat && m && S.mapa) S.mapa.setView(m.getLatLng(), Math.max(S.mapa.getZoom(), 14));
+    else if (ruta && ruta.geometry && S.mapa) { const b = L.geoJSON(ruta.geometry).getBounds(); if (b.isValid()) S.mapa.fitBounds(b, { padding: [40, 40], maxZoom: 15 }); mostrarToast_('Sin ubicación en el período: se muestra su ruta asignada y sus reportes.'); }
     else if (S.filtroPat && !m) mostrarToast_('Sin ubicación en el período: se muestran solo sus reportes.');
   });
   el.querySelectorAll('[data-mon-ir]').forEach(b => b.onclick = () => {
@@ -468,9 +820,11 @@ function monRenderLadoVivo_() {
 // ── 🗺️ Asignación de rutas (periodo crítico, SQL 213) ──────────────────────────────────────────────────
 /** Rutas del periodo numeradas R1, R2… con el mismo orden que Modo Emergencia (institución › descripción › id, js/21
  *  `numerosRutasEmergencia_`). Si el periodo tiene la selección guardada se muestran solo las que «Van» (y las ya asignadas). */
-function monRutas_() {
-  const S = state.mon, per = S.datos && S.datos.periodo;
-  const todas = ((S.datos && S.datos.rutas) || []).slice().sort((a, b) =>
+function monRutas_() { return monRutasDe_(state.mon.datos); }
+/** Lo mismo para cualquier respuesta de monitor_rutas_municipio (la usa también el mapa en vivo, una por comuna). */
+function monRutasDe_(datos) {
+  const per = datos && datos.periodo;
+  const todas = ((datos && datos.rutas) || []).slice().sort((a, b) =>
     String(a.institucion || '').localeCompare(String(b.institucion || ''), 'es') ||
     String(a.descripcion || '').localeCompare(String(b.descripcion || ''), 'es', { numeric: true }) || String(a.id).localeCompare(String(b.id)));
   todas.forEach((r, i) => { r.num = 'R' + (i + 1); });
@@ -503,9 +857,9 @@ function monRenderMonitor_(cu) {
     '<div id="mon-lista"></div></aside></div>';
   const bE = document.getElementById('mon-ir-emergencia');
   if (bE) bE.onclick = () => { if (state.activeComunaId !== S.comuna && typeof seleccionarComuna_ === 'function') { try { seleccionarComuna_(S.comuna); } catch (e) {} } mostrarVista_('mapa', 'emergencia'); };
-  S.capaComunaAsig = L.layerGroup(); S.capaSectores = L.layerGroup();
-  const map = S.mapa = monCrearMapa_('mon-mapa', 'asig', 'imagen', { '🏘️ Límite de la comuna': S.capaComunaAsig, '🗺️ Sectores': S.capaSectores });
-  S.capaComunaAsig.addTo(map); S.capaSectores.addTo(map);
+  S.capaComunaAsig = L.layerGroup();
+  const map = S.mapa = monCrearMapa_('mon-mapa', 'asig', 'imagen', { '🏘️ Límite de la comuna': S.capaComunaAsig });
+  S.capaComunaAsig.addTo(map);
   S.capaRutas = L.featureGroup().addTo(map);
   S.capaVivo = L.featureGroup().addTo(map);
   setTimeout(() => map.invalidateSize(), 60);
@@ -513,11 +867,10 @@ function monRenderMonitor_(cu) {
   monDibujarRutas_();
   monDibujarVivo_();
   monRenderLista_();
-  // Límite de la comuna (afuera opaco) y sectores; el primer encuadre de la comuna es a su límite
+  // Límite de la comuna (afuera opaco); el primer encuadre de la comuna es a su límite
   monDibujarComunas_(map, [S.comuna], S.capaComunaAsig).then(b => {
     if (state.mon.mapa !== map) return;
     if (b && b.isValid() && S.ajustadoLim !== S.comuna) { S.ajustadoLim = S.comuna; map.fitBounds(b, { padding: [20, 20] }); }
-    monDibujarSectores_(map, S.capaSectores, b);
   });
 }
 function monNombreUsuario_(id) { const u = ((state.mon.datos && state.mon.datos.usuarios) || []).find(x => x.id === id); return u ? u.nombre : 'Patrullero'; }

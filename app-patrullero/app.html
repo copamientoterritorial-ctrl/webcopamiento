@@ -885,6 +885,16 @@ textarea.campo:focus{border-color:var(--cobalt);}
     <label class="lg-campo"><span>RUT (opcional)</span><input id="lg-rut" type="text" autocomplete="off" placeholder="12.345.678-9"></label>
     <div class="lg-err" id="lg-err"></div>
     <button class="btn btn-claro" id="lg-btn">Solicitar acceso</button>
+    <button class="btn lg-link" id="lg-ir-cuenta">¿Ya tienes cuenta? Ingresa con tu teléfono y clave</button>
+  </div>
+  <!-- v3.1.0 (SQL 215): cuentas existentes con clave entran directo -->
+  <div id="lg-cuenta" class="hidden">
+    <div class="lg-intro">Ingresa con el teléfono y la clave de tu cuenta. Si tu cuenta se creó al aprobarse una solicitud (sin clave), usa «Solicitar acceso»: el GRD de tu comuna la aprueba.</div>
+    <label class="lg-campo"><span>Teléfono celular</span><input id="lc-tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="9 1234 5678"></label>
+    <label class="lg-campo"><span>Clave</span><input id="lc-clave" type="password" autocomplete="current-password" placeholder="Tu clave"></label>
+    <div class="lg-err" id="lc-err"></div>
+    <button class="btn btn-claro" id="lc-btn">Ingresar</button>
+    <button class="btn lg-link" id="lc-volver">No tengo clave: solicitar acceso</button>
   </div>
   <div id="lg-espera" class="hidden">
     <div class="lg-espera-ico" id="lg-espera-ico">⏳</div>
@@ -892,6 +902,7 @@ textarea.campo:focus{border-color:var(--cobalt);}
     <div class="lg-espera-txt" id="lg-espera-txt">El GRD de tu comuna revisará tu solicitud. Esta pantalla se actualiza sola.</div>
     <button class="btn btn-claro" id="lg-revisar">🔄 Revisar ahora</button>
     <button class="btn lg-link" id="lg-otra">Corregir mis datos y enviar otra solicitud</button>
+    <button class="btn lg-link" id="lg-esp-cuenta">Ya tengo cuenta con clave: ingresar</button>
   </div>
   <div class="lg-ver" id="lg-ver"></div>
 </section>
@@ -982,7 +993,7 @@ textarea.campo:focus{border-color:var(--cobalt);}
 // Los reportes, turnos y puntos GPS se guardan primero en el teléfono (IndexedDB) y se envían cuando hay
 // señal: nada se pierde si se corta la conexión.
 // ════════════════════════════════════════════════════════════════
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.1.0';
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -1161,7 +1172,7 @@ async function login() {
 }
 // Pantalla de espera: revisa sola cada 20 s; aprobada → entra con la sesión que entrega el servidor
 function mostrarEspera(estado, motivo) {
-  $('lg-form').classList.add('hidden'); $('lg-espera').classList.remove('hidden');
+  $('lg-form').classList.add('hidden'); $('lg-cuenta').classList.add('hidden'); $('lg-espera').classList.remove('hidden');
   const T = {
     pendiente: ['⏳', 'Solicitud enviada', 'El GRD de tu comuna te llamará para confirmar tu número y aprobará tu cuenta. Esta pantalla se actualiza sola; puedes cerrar la app y volver después.'],
     rechazada: ['✋', 'Solicitud rechazada', (motivo || 'El GRD no aprobó la solicitud.') + ' Puedes corregir tus datos y enviar otra.'],
@@ -1172,9 +1183,40 @@ function mostrarEspera(estado, motivo) {
   clearInterval(state.esperaTimer);
   if (estado === 'pendiente') state.esperaTimer = setInterval(() => { if (!document.hidden) revisarSolicitud(false); }, ESPERA_CADA_MS);
 }
+// v3.1.0 (SQL 215): «Ya tengo cuenta» = teléfono + clave (cuentas creadas antes del acceso por solicitud)
+function mostrarCuenta() {
+  clearInterval(state.esperaTimer);
+  $('lg-form').classList.add('hidden'); $('lg-espera').classList.add('hidden'); $('lg-cuenta').classList.remove('hidden');
+  if (!$('lc-tel').value) { try { const d = JSON.parse(localStorage.getItem('pat_solicitud') || 'null'); if (d && d.tel) $('lc-tel').value = d.tel; } catch (e) {} }
+  $('lc-err').textContent = '';
+  ($('lc-tel').value ? $('lc-clave') : $('lc-tel')).focus();
+}
+async function loginConClave() {
+  const tel = $('lc-tel').value.trim(), clave = $('lc-clave').value, err = $('lc-err'), btn = $('lc-btn');
+  err.textContent = '';
+  if (tel.replace(/\D/g, '').length < 8) { err.textContent = 'Escribe tu teléfono celular.'; return; }
+  if (!clave.trim()) { err.textContent = 'Escribe tu clave.'; return; }
+  if (!navigator.onLine) { err.textContent = 'Necesitas conexión para ingresar la primera vez.'; return; }
+  btn.disabled = true; btn.textContent = 'Ingresando…';
+  try {
+    const hash = await sha256(clave.toLowerCase().trim());   // mismo esquema con que se crearon las claves (SQL 122)
+    const r = await rpc('app_login', { p_telefono: tel, p_clave_hash: hash, p_dispositivo: navigator.userAgent.slice(0, 200) });
+    state.token = r.token; state.usuario = r.usuario;
+    await DB.put('kv', { token: r.token, usuario: r.usuario }, 'sesion');
+    $('lc-clave').value = '';
+    await entrar();
+    toast('✅ ¡Bienvenido, ' + ((r.usuario && r.usuario.nombre) || '').split(' ')[0] + '!');
+  } catch (e) {
+    err.textContent = esErrorDeRed(e) ? 'Sin conexión con el servidor. Intenta de nuevo.'
+      : e.credenciales ? 'Teléfono o clave incorrectos, o la cuenta está suspendida. Si tu cuenta no tiene clave, solicita acceso.'
+      : String(e.message || '').replace(/^[A-Z]+:\s*/, '');
+  } finally {
+    btn.disabled = false; btn.textContent = 'Ingresar';
+  }
+}
 function mostrarFormulario() {
   clearInterval(state.esperaTimer);
-  $('lg-espera').classList.add('hidden'); $('lg-form').classList.remove('hidden');
+  $('lg-espera').classList.add('hidden'); $('lg-cuenta').classList.add('hidden'); $('lg-form').classList.remove('hidden');
   let d = null; try { d = JSON.parse(localStorage.getItem('pat_solicitud') || 'null'); } catch (e) {}
   cargarCatalogosRegistro().then(() => {
     if (!d) return;
@@ -2555,6 +2597,11 @@ function cerrarHoja() { const v = $('velo'); if (v) v.remove(); }
 $('lg-btn').addEventListener('click', login);
 $('lg-revisar').addEventListener('click', () => revisarSolicitud(true));
 $('lg-otra').addEventListener('click', mostrarFormulario);
+$('lg-ir-cuenta').addEventListener('click', mostrarCuenta);
+$('lg-esp-cuenta').addEventListener('click', mostrarCuenta);
+$('lc-volver').addEventListener('click', mostrarFormulario);
+$('lc-btn').addEventListener('click', loginConClave);
+$('lc-clave').addEventListener('keydown', ev => { if (ev.key === 'Enter') loginConClave(); });
 $('lg-ver').textContent = 'Versión ' + APP_VERSION;
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => cambiarVista(t.dataset.v)));
 $('fab').addEventListener('click', () => nuevoReporte());

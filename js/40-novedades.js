@@ -6,6 +6,17 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-04-dashboard-hora-a-hora', fecha: '04-12-2026', titulo: 'El tiempo de hoy, hora a hora',
+    items: [
+      { ico: '🕒', t: 'Gráfico «Hoy hora a hora» en el Dashboard', perfiles: ['admin', 'grt', 'jefe', 'grd', 'visor'],
+        d: 'En el resumen del tiempo del <b>📊 Dashboard</b> hay un gráfico por hora de hoy (temperatura, humedad, viento y ráfagas) con una línea roja ' +
+           '<b>«Ahora HH:MM»</b> que avanza sola; lo sombreado ya pasó. Debajo, el <b>🔥 riesgo de incendio de cada hora</b> con la hora actual marcada.' },
+      { ico: '📤', t: 'Comparte el resumen del tiempo por WhatsApp', perfiles: ['admin', 'grt', 'jefe', 'grd', 'visor'],
+        d: 'Arriba del resumen: <b>📤 Compartir</b> (en el celular abre WhatsApp y otras apps), <b>📋 Copiar imagen</b> (pégala con Ctrl+V en WhatsApp Web), ' +
+           '<b>🖼️ Imagen</b> y <b>📄 PDF</b>. La imagen lleva la comuna, la fecha y la hora.' },
+    ],
+  },
+  {
     id: '2026-12-04-asignador-periodo-critico', fecha: '04-12-2026', titulo: 'Asignación de rutas del periodo crítico',
     items: [
       { ico: '🗺️', t: 'Se asignan las rutas del periodo crítico', perfiles: ['admin', 'grd'],
@@ -14,9 +25,18 @@ const NOVEDADES = [
            'y suéltalo sobre la ruta.' },
       { ico: '💓', t: 'Una ruta por patrullero, latiendo con él', perfiles: ['admin', 'grd'],
         d: 'Cada patrullero tiene <b>una</b> ruta: si le asignas otra, reemplaza la anterior. Cada uno tiene su color y su ruta <b>late junto a su 🚓</b> en el mapa.' },
-      { ico: '🗺️', t: 'Mapa Imagen o Blanco, con tu comuna destacada', perfiles: ['admin', 'grd'],
-        d: 'Arriba a la derecha del mapa eliges <b>🛰️ Imagen</b> o <b>⬜ Blanco</b>. Tu comuna se ve con su límite y lo de afuera más oscuro; en la asignación ' +
-           'también puedes ver los <b>sectores</b>.' },
+      { ico: '🗺️', t: 'Mapa Imagen, Calles o Blanco, con tu comuna destacada', perfiles: ['admin', 'grd'],
+        d: 'Arriba a la derecha del mapa eliges <b>🛰️ Imagen</b>, <b>🗺️ Calles</b> o <b>⬜ Blanco</b>, todos con calles, rutas y nombres de localidades. Tu comuna se ve con su límite y lo de afuera más oscuro. En <b>⛶ pantalla completa</b> ' +
+           'sigues teniendo los controles y la lista de patrulleros.' },
+      { ico: '🛣️', t: 'Rutas del periodo en el mapa en vivo', perfiles: ['admin', 'grd'],
+        d: 'El mapa en vivo muestra las rutas activas del periodo crítico: la de cada patrullero con <b>su color</b>, latiendo y con su número (R1, R2…). ' +
+           'Toca un patrullero o su ruta para resaltarla. Con el botón <b>🛣️</b> las muestras u ocultas.' },
+      { ico: '🌤️', t: 'Meteorología y controles en el mapa en vivo', perfiles: ['admin', 'grd'],
+        d: 'Arriba del mapa ves la <b>temperatura, humedad, viento y riesgo de incendio</b> de la comuna; con 📈 o en <b>⛶ pantalla completa</b> aparece el gráfico ' +
+           'por hora de hoy con una flecha en la hora actual. A la izquierda: 🏠 volver a la comuna, + / −, 🔎 ir a una coordenada (grados, minutos, segundos) y ' +
+           '<b>🔔 / 🔕</b> para encender o apagar las alertas de los patrulleros (con aviso y sonido cuando llega un reporte nuevo).' },
+      { ico: '📱', t: 'App de Patrullaje: entrar con cuenta existente', perfiles: ['admin', 'grd'],
+        d: 'Los patrulleros que ya tenían cuenta con clave pueden entrar con <b>«¿Ya tienes cuenta?»</b> (teléfono y clave), sin pedir acceso de nuevo.' },
       { ico: '⚡', t: 'Monitor en vivo en tiempo real', perfiles: ['admin', 'grd'],
         d: 'Los patrulleros se mueven en el mapa <b>apenas envían su posición</b>, con ondas de su color, y van dejando la <b>huella</b> de su recorrido. ' +
            'Toca un patrullero para ver <b>solo sus reportes</b>.' },

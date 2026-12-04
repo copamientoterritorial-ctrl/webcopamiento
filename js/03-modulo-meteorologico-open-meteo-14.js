@@ -56,8 +56,8 @@ async function abrirMeteoHoraria_() {
     const h = data.hourly; const d = data.daily;
 
     // ── Gráfico 1: Evolución HORARIA hoy ──────────────────────────────────
-    const hoyStr = new Date().toISOString().slice(0, 10);
-    const idx = h.time.map((t, i) => t.startsWith(hoyStr) ? i : -1).filter(i => i >= 0);
+    // 04-12-2026: «hoy» en hora de Chile (antes toISOString = UTC: desde las 21:00 mostraba el día siguiente)
+    const idx = meteoIdxHoy_(h);
     const labelsH  = idx.map(i => h.time[i].slice(11, 16));
     const temp     = idx.map(i => h.temperature_2m[i]);
     const hum      = idx.map(i => h.relative_humidity_2m[i]);
@@ -96,7 +96,8 @@ async function abrirMeteoHoraria_() {
           tooltip:{ callbacks:{ label: c2 => {
             if (['_hr_r','Umbral 10 km/h'].includes(c2.dataset.label)) return null;
             return ' '+c2.dataset.label+': '+(c2.parsed.y!=null?c2.parsed.y.toFixed(1):'—');
-          }}}
+          }}},
+          meteoAhora: meteoIndiceAhora_(labelsH)
         },
         scales:{
           x:{ grid:{color:'rgba(0,0,0,0.05)'}, ticks:{font:{size:10}, maxRotation:0, maxTicksLimit:12} },
@@ -104,8 +105,10 @@ async function abrirMeteoHoraria_() {
           yR:{ position:'right', grid:{drawOnChartArea:false},
             ticks:{font:{size:10}, callback:v=>v+'%'}, suggestedMin:0, suggestedMax:100 }
         }
-      }
+      },
+      plugins: [meteoPluginAhora_]
     });
+    meteoTickAhora_();
 
     // ── Gráfico 2: Próximos 7 DÍAS ────────────────────────────────────────
     const dias7   = d.time.slice(0, 7);
@@ -912,7 +915,10 @@ async function cargarMeteoDashboard_(cfg) {
       : new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 
     // ---- Resumen para autoridades (22-10-2026): hoy, próximos días y qué hacer, en lenguaje simple ----
-    cont.innerHTML = (resp ? '<div class="meteo-respaldo">⚠️ ' + escapeHtml_(meteoTxtRespaldo_(resp)) + '</div>' : '') + renderResumenMeteo_(dP, principal.comuna);
+    state.meteoResumenComuna = principal.comuna;
+    cont.innerHTML = meteoHtmlBarraCompartir_() + (resp ? '<div class="meteo-respaldo">⚠️ ' + escapeHtml_(meteoTxtRespaldo_(resp)) + '</div>' : '') + renderResumenMeteo_(dP, principal.comuna);
+    meteoEnlazarCompartir_(cont);
+    try { dibujarMeteoHoyHoras_(dP); } catch (e) { console.error('meteo hoy por hora:', e); }
     document.getElementById('meteo-puelche').innerHTML = renderPuelcheDetalle_(dP);
     prepararDetalleMeteo_();
 
@@ -1121,6 +1127,7 @@ function renderResumenMeteo_(d, comuna) {
       chip('🌧️', 'Lluvia', mm1_(hoy.lluvia) + ' mm', hoy.probLluvia != null ? 'probabilidad ' + hoy.probLluvia + ' %' : '') +
       chip('⚡', 'Rayos', hoy.rayos.prob + ' %', nvR[1].toLowerCase() + (hoy.rayos.seca ? ' · tormenta seca' : ''), hoy.rayos.prob >= 30 ? nvR[2] : null) +
     '</div>' +
+    meteoHtmlHoyHoras_(d) +
     '<div class="mr-cols">' +
       '<div class="mr-bloque"><h5>📅 Lo que viene</h5><div class="mr-dias">' + tarjetas + '</div>' +
         '<p class="mr-nota">' + (semana.length ? '⚠️ Días de mayor riesgo de incendio: <b>' + semana.map(x => etiquetaDia_(x.dia)).join(', ') + '</b>.' : '✅ Los próximos días no muestran riesgo alto de incendio.') + '</p></div>' +
@@ -1136,6 +1143,218 @@ function renderPuelcheDetalle_(d) {
     '<div class="v-grid"><div class="v-cell"><div class="vl">Franja</div><div class="vv">' + x.puelche.franja + ' hrs</div></div>' +
     '<div class="v-cell"><div class="vl">Hora más fuerte</div><div class="vv warn">' + x.puelche.pico + ' · ' + x.puelche.v + ' km/h</div></div>' +
     '<div class="v-cell"><div class="vl">Humedad en esa hora</div><div class="vv">' + x.puelche.hum + ' %</div></div></div></div>').join('');
+}
+/* 🕒 HOY HORA A HORA + «AHORA» (04-12-2026) ───────────────────────────────────────────────────────────────────────────────
+ * Gráfico por hora de HOY en el resumen del Dashboard (T°, humedad, viento y ráfagas) con una línea vertical «Ahora HH:MM»
+ * (hora de Chile, America/Santiago = la zona del pronóstico) y las horas ya pasadas sombreadas; debajo, una franja con el
+ * riesgo de incendio de cada hora (riesgoIncendio_) y la hora actual marcada. La línea avanza sola cada minuto
+ * (meteoTickAhora_). El mismo marcador se usa en el gráfico horario del modal (abrirMeteoHoraria_). */
+function meteoAhoraChile_() {
+  const p = {};
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date()).forEach(x => { p[x.type] = x.value; });
+  const hora = parseInt(p.hour, 10) % 24, min = parseInt(p.minute, 10);
+  return { fecha: p.year + '-' + p.month + '-' + p.day, hora, min, txt: String(hora).padStart(2, '0') + ':' + p.minute };
+}
+/** Índices de las horas de HOY (Chile) en d.hourly.time. */
+function meteoIdxHoy_(h) {
+  const hoy = meteoAhoraChile_().fecha;
+  return (h && h.time ? h.time : []).map((t, i) => t.slice(0, 10) === hoy ? i : -1).filter(i => i >= 0);
+}
+/** Posición de «ahora» en una lista de etiquetas «HH:MM» (fracción por los minutos); null si hoy no está en la lista. */
+function meteoIndiceAhora_(etiquetas) {
+  const a = meteoAhoraChile_();
+  const i = etiquetas.findIndex(t => parseInt(String(t).slice(0, 2), 10) === a.hora);
+  return i < 0 ? null : { indice: i + a.min / 60, texto: 'Ahora ' + a.txt };
+}
+function meteoXAhora_(chart, o) {
+  if (!o || o.indice == null || !chart.scales.x) return null;
+  const sx = chart.scales.x, n = chart.data.labels.length, i0 = Math.floor(o.indice);
+  const x0 = sx.getPixelForValue(i0), x1 = i0 + 1 < n ? sx.getPixelForValue(i0 + 1) : x0 + (n > 1 ? sx.getPixelForValue(1) - sx.getPixelForValue(0) : 0);
+  const x = x0 + (x1 - x0) * (o.indice - i0), a = chart.chartArea;
+  return x < a.left - 1 || x > a.right + 1 ? null : Math.min(Math.max(x, a.left), a.right);
+}
+/** Plugin de Chart.js (en línea): sombrea lo ya pasado y dibuja la línea «Ahora». Opciones en options.plugins.meteoAhora. */
+const meteoPluginAhora_ = {
+  id: 'meteoAhora',
+  beforeDatasetsDraw(chart, args, o) {
+    const x = meteoXAhora_(chart, o); if (x == null) return;
+    const { ctx, chartArea: a } = chart;
+    ctx.save(); ctx.fillStyle = 'rgba(100,116,139,0.10)'; ctx.fillRect(a.left, a.top, x - a.left, a.bottom - a.top); ctx.restore();
+  },
+  afterDatasetsDraw(chart, args, o) {
+    const x = meteoXAhora_(chart, o); if (x == null) return;
+    const { ctx, chartArea: a } = chart;
+    ctx.save();
+    ctx.strokeStyle = '#DC2626'; ctx.lineWidth = 2; ctx.setLineDash([5, 3]);
+    ctx.beginPath(); ctx.moveTo(x, a.top); ctx.lineTo(x, a.bottom); ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = '700 11px system-ui, sans-serif';
+    const txt = o.texto || 'Ahora', w = ctx.measureText(txt).width + 12, hgt = 18;
+    const bx = Math.min(Math.max(x - w / 2, a.left), a.right - w), by = a.top + 2;
+    ctx.fillStyle = '#DC2626';
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(bx, by, w, hgt, 9); ctx.fill(); } else ctx.fillRect(bx, by, w, hgt);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, bx + w / 2, by + hgt / 2 + 0.5);
+    ctx.beginPath(); ctx.arc(x, a.bottom, 4, 0, Math.PI * 2); ctx.fillStyle = '#DC2626'; ctx.fill();
+    ctx.restore();
+  },
+};
+/** HTML del bloque (el gráfico se dibuja después con dibujarMeteoHoyHoras_). */
+function meteoHtmlHoyHoras_(d) {
+  const h = d.hourly, idx = meteoIdxHoy_(h);
+  if (!idx.length) return '';
+  const a = meteoAhoraChile_();
+  const celdas = idx.map(j => {
+    const r = riesgoIncendio_(h.temperature_2m[j], h.relative_humidity_2m[j], h.wind_speed_10m[j]);
+    const hh = parseInt(h.time[j].slice(11, 13), 10);
+    const cls = hh === a.hora ? ' ahora' : hh < a.hora ? ' pasada' : '';
+    return '<div class="mr-rh' + cls + '" data-hora="' + hh + '" style="background:' + r.color + ';" title="' + h.time[j].slice(11, 16) + ' · riesgo ' + r.etiqueta.toLowerCase() +
+      ' · ' + Math.round(h.temperature_2m[j] || 0) + ' °C · HR ' + Math.round(h.relative_humidity_2m[j] || 0) + ' % · viento ' + Math.round(h.wind_speed_10m[j] || 0) + ' km/h"><span>' +
+      String(hh).padStart(2, '0') + '</span></div>';
+  }).join('');
+  return '<div class="mr-bloque mr-horas"><h5>🕒 Hoy hora a hora <small id="mr-horas-ahora">· ahora son las ' + a.txt + '</small></h5>' +
+    '<div class="dash-chart" style="height:250px;"><canvas id="ch-meteo-hoy-horas"></canvas></div>' +
+    '<div class="mr-rh-tit">🔥 Riesgo de incendio por hora</div><div class="mr-rh-fila" id="mr-rh-fila">' + celdas + '</div>' +
+    '<div class="mr-rh-ley"><span style="background:#16A34A"></span>Bajo <span style="background:#F59E0B"></span>Moderado <span style="background:#EA580C"></span>Alto <span style="background:#DC2626"></span>Extremo' +
+    ' · <b class="mr-rh-ley-ahora">▮</b> hora actual · lo sombreado ya pasó</div></div>';
+}
+function dibujarMeteoHoyHoras_(d) {
+  destruirChartMeteo_('hoyHoras');
+  const cv = document.getElementById('ch-meteo-hoy-horas');
+  if (!cv || typeof Chart === 'undefined') return;
+  const h = d.hourly, idx = meteoIdxHoy_(h);
+  const labels = idx.map(j => h.time[j].slice(11, 16));
+  const serie = k => idx.map(j => (h[k] ? h[k][j] : null));
+  meteoCharts.hoyHoras = new Chart(cv, {
+    data: { labels, datasets: [
+      { type: 'line', label: 'T° (°C)', data: serie('temperature_2m'), borderColor: '#EF4444', backgroundColor: '#EF4444', yAxisID: 'y', tension: 0.4, pointRadius: 2, borderWidth: 2.2 },
+      { type: 'line', label: 'Viento (km/h)', data: serie('wind_speed_10m'), borderColor: '#16A34A', backgroundColor: '#16A34A', yAxisID: 'y', tension: 0.4, pointRadius: 2, borderWidth: 2 },
+      { type: 'line', label: 'Ráfagas (km/h)', data: serie('wind_gusts_10m'), borderColor: '#F97316', backgroundColor: '#F97316', yAxisID: 'y', tension: 0.4, pointRadius: 0, borderWidth: 1.6, borderDash: [6, 3] },
+      { type: 'line', label: 'Humedad (%)', data: serie('relative_humidity_2m'), borderColor: '#3B82F6', backgroundColor: 'rgba(59,130,246,0.08)', yAxisID: 'yH', tension: 0.4, pointRadius: 0, borderWidth: 2, fill: true },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      layout: { padding: { top: 6 } },
+      plugins: {
+        legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 }, usePointStyle: true } },
+        tooltip: { callbacks: { label: c => ' ' + c.dataset.label + ': ' + (c.parsed.y != null ? Math.round(c.parsed.y * 10) / 10 : '—') } },
+        meteoAhora: meteoIndiceAhora_(labels),
+      },
+      scales: {
+        x: { ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 12 } },
+        y: { position: 'left', suggestedMin: 0, title: { display: true, text: '°C · km/h' } },
+        yH: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { callback: v => v + '%' } },
+      },
+    },
+    plugins: [meteoPluginAhora_],
+  });
+  meteoTickAhora_();
+}
+/** Cada minuto: mueve la línea «Ahora» de los gráficos horarios y la hora actual de la franja de riesgo. */
+function meteoTickAhora_() {
+  if (meteoTickAhora_._t) return;
+  meteoTickAhora_._t = setInterval(() => {
+    const a = meteoAhoraChile_();
+    [meteoCharts.hoyHoras, meteoHorariaChart_].forEach(ch => {
+      if (!ch || !ch.options || !ch.options.plugins) return;
+      ch.options.plugins.meteoAhora = meteoIndiceAhora_(ch.data.labels);
+      try { ch.update('none'); } catch (e) {}
+    });
+    const t = document.getElementById('mr-horas-ahora'); if (t) t.textContent = '· ahora son las ' + a.txt;
+    document.querySelectorAll('#mr-rh-fila .mr-rh').forEach(c => {
+      const hh = parseInt(c.dataset.hora, 10);
+      c.classList.toggle('ahora', hh === a.hora); c.classList.toggle('pasada', hh < a.hora);
+    });
+  }, 60000);
+}
+/* 📤 COMPARTIR EL RESUMEN DEL TIEMPO (04-12-2026) ─────────────────────────────────────────────────────────────────────────
+ * Barra sobre #dash-meteo: 📤 Compartir (Web Share con la imagen: en el celular abre WhatsApp y otras apps; si el navegador no
+ * comparte archivos, copia la imagen), 📋 Copiar imagen (pegar con Ctrl+V en WhatsApp Web), 🖼️ Descargar imagen (PNG) y 📄 PDF.
+ * La imagen = html2canvas de #dash-meteo con un encabezado (comuna, fecha y hora, fuente); la barra no sale (data-html2canvas-ignore). */
+function meteoHtmlBarraCompartir_() {
+  return '<div class="mr-compartir" data-html2canvas-ignore="true"><span>Compartir este resumen:</span>' +
+    '<button type="button" data-mrc="compartir" title="Compartir la imagen (WhatsApp, correo…)">📤 Compartir</button>' +
+    '<button type="button" data-mrc="copiar" title="Copiar la imagen para pegarla (Ctrl+V) en WhatsApp Web">📋 Copiar imagen</button>' +
+    '<button type="button" data-mrc="imagen" title="Descargar como imagen PNG">🖼️ Imagen</button>' +
+    '<button type="button" data-mrc="pdf" title="Descargar como PDF">📄 PDF</button></div>';
+}
+function meteoNombreArchivo_(ext) {
+  const a = meteoAhoraChile_();
+  const com = String(state.meteoResumenComuna || 'region').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_');
+  return 'tiempo_' + com + '_' + a.fecha + '_' + a.txt.replace(':', 'h') + '.' + ext;
+}
+async function meteoCapturar_() {
+  if (typeof html2canvas === 'undefined') throw new Error('No se cargó html2canvas');
+  const el = document.getElementById('dash-meteo');
+  const oscuro = document.body.classList.contains('tema-oscuro');
+  const fondo = oscuro ? '#0B1220' : '#FFFFFF';
+  const ahora = new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'full', timeStyle: 'short' });
+  return html2canvas(el, {
+    scale: 2, backgroundColor: fondo, useCORS: true, logging: false,
+    onclone: doc => {
+      const c = doc.getElementById('dash-meteo'); if (!c) return;
+      c.style.padding = '16px'; c.style.background = fondo;
+      const cab = doc.createElement('div');
+      cab.style.cssText = 'display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:0 0 12px;padding:0 0 10px;border-bottom:2px solid #15803D;font-family:system-ui,sans-serif;';
+      cab.innerHTML = '<div><div style="font-size:18px;font-weight:800;color:' + (oscuro ? '#F1F5F9' : '#0F172A') + ';">🌤️ El tiempo en ' + escapeHtml_(state.meteoResumenComuna || 'la región') + '</div>' +
+        '<div style="font-size:12px;color:#64748B;">' + escapeHtml_(ahora) + ' (hora de Chile)</div></div>' +
+        '<div style="font-size:11px;color:#64748B;text-align:right;">SIG Copamiento Territorial<br>Fuente: Open-Meteo</div>';
+      c.insertBefore(cab, c.firstChild);
+    },
+  });
+}
+const meteoBlob_ = canvas => new Promise((ok, mal) => canvas.toBlob(b => (b ? ok(b) : mal(new Error('No se pudo crear la imagen'))), 'image/png'));
+function meteoDescargarBlob_(blob, nombre) {
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+async function meteoCopiarImagen_(promesaBlob) {
+  if (!navigator.clipboard || typeof ClipboardItem === 'undefined') throw new Error('Este navegador no permite copiar imágenes');
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': promesaBlob })]);   // promesa: así lo acepta también Safari
+}
+function meteoEnlazarCompartir_(cont) {
+  if (cont._mrcListo) return;
+  cont._mrcListo = true;
+  cont.addEventListener('click', async e => {
+    const b = e.target.closest('[data-mrc]'); if (!b || b.disabled) return;
+    const accion = b.dataset.mrc, txtBtn = b.textContent;
+    const toast = m => (typeof mostrarToast_ === 'function' ? mostrarToast_(m) : alert(m));
+    b.disabled = true; b.textContent = '⏳ Preparando…';
+    try {
+      if (accion === 'copiar') {
+        // La promesa se entrega de inmediato al portapapeles (el gesto del usuario sigue vigente mientras se arma la imagen)
+        await meteoCopiarImagen_(meteoCapturar_().then(meteoBlob_));
+        toast('📋 Imagen copiada: pégala con Ctrl+V en WhatsApp');
+      } else {
+        const canvas = await meteoCapturar_();
+        if (accion === 'pdf') {
+          const { jsPDF } = window.jspdf || {};
+          if (!jsPDF) throw new Error('No se cargó jsPDF');
+          const w = canvas.width / 2, h = canvas.height / 2;
+          const pdf = new jsPDF({ orientation: w > h ? 'l' : 'p', unit: 'px', format: [w, h], hotfixes: ['px_scaling'] });
+          pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, w, h);
+          pdf.save(meteoNombreArchivo_('pdf'));
+          toast('📄 PDF descargado');
+        } else {
+          const blob = await meteoBlob_(canvas), nombre = meteoNombreArchivo_('png');
+          if (accion === 'imagen') { meteoDescargarBlob_(blob, nombre); toast('🖼️ Imagen descargada'); }
+          else {
+            const archivo = new File([blob], nombre, { type: 'image/png' });
+            if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+              try { await navigator.share({ files: [archivo], title: 'El tiempo en ' + (state.meteoResumenComuna || 'la región'), text: '🌤️ El tiempo en ' + (state.meteoResumenComuna || 'la región') + ' · SIG Copamiento Territorial' }); }
+              catch (err) { if (err && err.name !== 'AbortError') throw err; }
+            } else {
+              try { await meteoCopiarImagen_(blob); toast('📋 Este navegador no comparte directo: la imagen quedó copiada, pégala con Ctrl+V en WhatsApp'); }
+              catch (err) { meteoDescargarBlob_(blob, nombre); toast('🖼️ Imagen descargada: adjúntala en WhatsApp'); }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error('compartir meteo:', err);
+      toast('⚠️ No se pudo ' + (accion === 'pdf' ? 'crear el PDF' : accion === 'copiar' ? 'copiar la imagen' : 'preparar la imagen') + ': ' + (err.message || err));
+    } finally { b.disabled = false; b.textContent = txtBtn; }
+  });
 }
 /** Botón «Ver análisis detallado» y pestañas (se enlazan una vez). Los gráficos se reajustan al mostrarse. */
 function prepararDetalleMeteo_() {

@@ -796,7 +796,7 @@ path.mon-ruta-libre{cursor:pointer;}
 .mon-u.con-ruta{background:color-mix(in srgb,var(--c) 6%,#fff);}
 .mon-u-num{margin-left:auto;align-self:center;font-size:11px;font-weight:800;color:#fff;background:var(--c);border-radius:8px;padding:1px 6px;}
 @media (prefers-reduced-motion: reduce){path.mon-latido,path.mon-latido-halo,.mon-latido-ico{animation:none!important;}}
-/* Monitor en vivo (04-12-2026): 🚓 con ondas tipo sonar del color del patrullero, sectores y reportes del patrullero */
+/* Monitor en vivo (04-12-2026): 🚓 con ondas tipo sonar del color del patrullero y reportes del patrullero */
 .mon-sonar-ico span{position:relative;z-index:2;width:30px;height:30px;margin:2px;}
 .mon-sonar{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:color-mix(in srgb,var(--c) 45%,transparent);
   border:2px solid var(--c);animation:monSonar 2s ease-out infinite;pointer-events:none;z-index:1;}
@@ -810,9 +810,55 @@ path.mon-ruta-libre{cursor:pointer;}
 .mon-pop-reps{margin:6px 0;padding-top:6px;border-top:1px solid #E2E8F0;font-size:12px;max-height:130px;overflow:auto;}
 .mon-pop-reps b{display:block;margin-bottom:2px;}
 .mon-rep-ico span{outline:3px solid var(--p,transparent);outline-offset:1px;}
-.mon-sec-et{background:rgba(255,255,255,.85);border:1px solid #C4B5FD;color:#5B21B6;font-size:10.5px;font-weight:700;padding:0 5px;box-shadow:none;}
-.mon-sec-et::before{display:none;}
 @media (prefers-reduced-motion: reduce){.mon-sonar,.mon-sonar-dot{animation:none!important;}}
+/* Monitor (04-12-2026): controles 🏠 + − 🔎 ⛶ 🔔, coordenada GMS, pantalla completa, aviso de reporte nuevo y banner de meteorología */
+.mon-nav a{width:34px;height:34px;line-height:34px;font-size:17px;text-align:center;color:#0F172A;font-weight:700;}
+.mon-nav a.off{background:#F1F5F9;opacity:.85;}
+.mon-nav a.mon-nav-rutas.off{filter:grayscale(1);opacity:.5;}
+/* El control de capas (arriba a la derecha) queda SOBRE el banner de meteorología al abrirse (04-12-2026) */
+.mon-mapa-wrap .leaflet-top.leaflet-right{z-index:1150;}
+.mon-u-ruta{color:var(--c);font-weight:600;}
+.mon-coord{position:absolute;left:58px;top:10px;z-index:1100;background:#fff;border-radius:12px;box-shadow:0 6px 24px rgba(15,23,42,.25);padding:10px 12px;font-size:12.5px;width:min(330px,calc(100% - 70px));}
+.mon-coord-t{display:flex;justify-content:space-between;align-items:center;font-weight:800;margin-bottom:6px;}
+.mon-coord-t button{all:unset;cursor:pointer;padding:0 4px;color:#64748B;}
+.mon-coord-f{display:flex;align-items:center;gap:3px;margin:4px 0;}
+.mon-coord-f span{width:62px;color:#475569;font-weight:600;}
+.mon-coord-f input{width:44px;padding:6px 4px;text-align:center;font-size:15px;font-weight:700;border:1px solid #CBD5E1;border-radius:7px;}
+.mon-coord-f input:focus{outline:2px solid #2563EB;border-color:#2563EB;}
+.mon-coord-f b{margin-left:4px;color:#0F172A;}
+.mon-coord-a{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;}
+.mon-coord-msg{margin-top:4px;color:#475569;font-size:11.5px;min-height:14px;}
+.mon-coord-pin{font-size:28px;line-height:30px;text-align:center;filter:drop-shadow(0 2px 2px rgba(0,0,0,.4));}
+/* ⛶ Pantalla completa: el mapa + su panel lateral se llevan al <body> (js/45 monPantallaCompleta_), sobre el encabezado del sitio */
+.mon-grid.mon-full-grid{position:fixed;inset:0;z-index:5000;padding:8px;background:var(--bg-light,#F1F5F9);color:var(--text-primary);grid-template-columns:minmax(0,1fr) 320px;}
+.mon-full-grid .mon-mapa-wrap{min-height:0;}
+.mon-full-grid .mon-lado{overflow:auto;}
+.mon-mapa-wrap.mon-full{border-radius:10px;}
+@media (max-width:900px){.mon-grid.mon-full-grid{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 34vh;}}
+.mon-aviso{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:1200;display:flex;align-items:center;gap:10px;background:#fff;border-left:5px solid #7C3AED;
+  border-radius:12px;box-shadow:0 8px 28px rgba(15,23,42,.3);padding:8px 10px 8px 12px;max-width:calc(100% - 40px);font-size:12.5px;animation:monAvisoIn .3s ease-out;}
+.mon-aviso.urg{border-left-color:#DC2626;background:#FEF2F2;}
+.mon-aviso span{display:flex;flex-direction:column;min-width:0;}
+.mon-aviso small{color:#475569;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.mon-aviso .mon-aviso-i{font-size:22px;}
+.mon-aviso button[data-a="x"]{all:unset;cursor:pointer;color:#64748B;padding:0 4px;}
+@keyframes monAvisoIn{from{opacity:0;transform:translate(-50%,12px);}to{opacity:1;transform:translate(-50%,0);}}
+.mon-met{position:absolute;left:58px;top:10px;z-index:1000;background:rgba(255,255,255,.96);border-radius:12px;
+  box-shadow:0 4px 18px rgba(15,23,42,.22);padding:6px 8px;max-width:calc(100% - 116px);font-size:12px;}
+.mon-met-r{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.mon-met-r>span{display:flex;flex-direction:column;line-height:1.15;}
+.mon-met-r small{color:#64748B;font-size:10.5px;}
+.mon-met-v b{font-size:16px;}
+.mon-met-c b{font-size:12.5px;}
+.mon-met-dir{display:inline-block;font-weight:900;color:#2563EB;}
+.mon-met-ries{border-left:4px solid var(--c);padding-left:6px;}
+.mon-met-ries b{color:var(--c);}
+.mon-met-r button{all:unset;cursor:pointer;font-size:16px;padding:2px 6px;border-radius:8px;background:#F1F5F9;}
+.mon-met-r button.mon-met-tg{font-size:12px;font-weight:800;padding:4px 9px;color:#1E40AF;background:#EFF6FF;border:1px solid #BFDBFE;white-space:nowrap;}
+.mon-met-g{position:relative;height:190px;width:min(640px,calc(100vw - 200px));max-width:100%;margin-top:6px;}
+.mon-full .mon-met{right:58px;max-width:none;top:12px;}
+.mon-full .mon-met-g{height:230px;width:100%;}
+@media (max-width:700px){.mon-met-g{width:calc(100vw - 140px);}}
 .mon-pat{display:flex;flex-direction:column;gap:12px;}
 .mon-tel{font-family:ui-monospace,Consolas,monospace;font-weight:700;}
 .mon-tag{color:#B45309;}
