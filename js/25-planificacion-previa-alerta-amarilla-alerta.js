@@ -626,32 +626,31 @@ function renderSimbologiaInstituciones_() {
       '<button data-sf-inst-ninguna="1" style="flex:1;font-size:10px;padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:transparent;color:inherit;cursor:pointer;">Ocultar todas</button>' +
     '</div>';
 
+  // 03-12-2026: jerarquía simple que PARTE PLEGADA — Organización (cuántas rutas) › [tipo de recurso, si hay varios y muchas
+  // entidades] › cada ruta / punto / área. El cuadrito enciende o apaga; el resto de la fila despliega.
   html += instituciones.map(ins => {
     const visible = !institucionAlertaOculta_(ins.id);
-    const conJerarquia = institucionConJerarquia_(ins.nombre);
-    const abierta = !state.colapsoJerarquiaInst[ins.id];
+    const abierta = !!state.sfAbiertas[ins.id];
+    const ents = entidadesInstitucionAlerta_(ins.id);
+    const nRutas = ents.filter(e => e.geom === 'linea').length;
+    const resto = ents.length - nRutas;
+    const insignia = nRutas
+      ? nRutas + (nRutas === 1 ? ' ruta' : ' rutas') + (resto ? ' +' + resto : '')
+      : ents.length + (ents.length === 1 ? ' entidad' : ' entidades');
+    const color = colorDe(ins.nombre);
 
-    let fila = '<div class="sf-row" data-sf-inst="' + escapeHtml_(String(ins.id)) + '" ' +
-      'style="display:flex;align-items:center;gap:6px;padding:4px 2px;cursor:pointer;' +
-      (visible ? '' : 'opacity:.42;') + '">' +
-      (conJerarquia
-        ? '<span data-sf-caret="' + escapeHtml_(String(ins.id)) + '" style="width:11px;flex-shrink:0;font-size:9px;opacity:.6;' +
-          'transform:rotate(' + (abierta ? '0' : '-90') + 'deg);transition:transform .12s;">▼</span>'
-        : '<span style="width:11px;flex-shrink:0;"></span>') +
-      '<span style="width:13px;height:13px;border-radius:4px;flex-shrink:0;border:2px solid ' + colorDe(ins.nombre) + ';' +
-        'background:' + (visible ? colorDe(ins.nombre) : 'transparent') + ';"></span>' +
+    let fila = '<div class="sf-row sf-inst" data-sf-abrir="' + escapeHtml_(String(ins.id)) + '" ' +
+      'title="Clic para ver sus rutas · el cuadrito la enciende o apaga" ' +
+      'style="display:flex;align-items:center;gap:6px;padding:5px 2px;cursor:pointer;' + (visible ? '' : 'opacity:.45;') + '">' +
+      '<span style="width:10px;flex-shrink:0;font-size:9px;opacity:.6;transform:rotate(' + (abierta ? '0' : '-90') + 'deg);transition:transform .12s;">▼</span>' +
+      sfCheck_('data-sf-inst="' + escapeHtml_(String(ins.id)) + '"', visible, color, 15) +
       '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:600;">' +
         escapeHtml_(aTitulo_(ins.nombre)) + '</span>' +
-      '<span title="Normal · Amarilla · Roja" style="font-size:10px;font-variant-numeric:tabular-nums;flex-shrink:0;">' +
-        '<span style="color:#16A34A;">' + ins.verde + '</span>' +
-        '<span style="opacity:.4;">·</span>' +
-        '<span style="color:#F59E0B;">' + ins.amarilla + '</span>' +
-        '<span style="opacity:.4;">·</span>' +
-        '<span style="color:#EF4444;">' + ins.roja + '</span>' +
-      '</span>' +
+      '<span class="sf-insignia" style="border-color:' + color + ';">' + insignia + '</span>' +
+      cifrasPorEscenario_({ Verde: ins.verde, Amarilla: ins.amarilla, Roja: ins.roja }, 10) +
     '</div>';
 
-    if (conJerarquia && abierta) fila += subarbolInstitucion_(ins);
+    if (abierta) fila += sfListaEntidades_(ins, ents, visible, color);
     return fila;
   }).join('');
 
@@ -659,55 +658,71 @@ function renderSimbologiaInstituciones_() {
   enlazarBotonesGeomSimbologia_(body);
   setTimeout(alinearResumenConSimbologia_, 0);
 
-  body.querySelectorAll('[data-sf-inst]').forEach(fila => {
-    fila.addEventListener('click', (ev) => {
-      // El clic en la flecha solo pliega o despliega, no apaga la capa.
-      if (ev.target && ev.target.dataset && ev.target.dataset.sfCaret) {
-        ev.stopPropagation();
-        const idc = ev.target.dataset.sfCaret;
-        state.colapsoJerarquiaInst[idc] = !state.colapsoJerarquiaInst[idc];
-        renderSimbologiaInstituciones_();
-        return;
-      }
-      const id = fila.dataset.sfInst;
-      setInstitucionAlertaOculta_(id, !institucionAlertaOculta_(id));
-      aplicarVisibilidadInstitucionesAlerta_();
+  const refrescar = () => {
+    aplicarVisibilidadInstitucionesAlerta_();
+    renderSimbologiaInstituciones_();
+  };
+
+  // Desplegar / plegar (fila de la organización o de un grupo)
+  body.querySelectorAll('[data-sf-abrir]').forEach(el => {
+    el.addEventListener('click', () => {
+      const k = el.dataset.sfAbrir;
+      state.sfAbiertas[k] = !state.sfAbiertas[k];
       renderSimbologiaInstituciones_();
+    });
+  });
+  // Encender / apagar la organización completa
+  body.querySelectorAll('[data-sf-inst]').forEach(el => {
+    el.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const id = el.dataset.sfInst;
+      setInstitucionAlertaOculta_(id, !institucionAlertaOculta_(id));
+      refrescar();
       renderTab(state.activeTab || 'capas');
     });
   });
-
-  body.querySelectorAll('[data-sf-pert]').forEach(el => {
+  // Encender / apagar un grupo (todas sus rutas) o una ruta
+  body.querySelectorAll('[data-sf-claves]').forEach(el => {
     el.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      // La flecha solo pliega; el resto de la fila enciende o apaga.
-      if (ev.target && ev.target.dataset && ev.target.dataset.sfPertCaret) {
-        const k = ev.target.dataset.sfPertCaret;
-        state.colapsoPertenencia[k] = !state.colapsoPertenencia[k];
-        renderSimbologiaInstituciones_();
-        return;
-      }
-      const pert = el.dataset.sfPert;
-      setPertenenciaAlertaOculta_(pert, !pertenenciaAlertaOculta_(pert));
-      aplicarVisibilidadInstitucionesAlerta_();
-      renderSimbologiaInstituciones_();
+      const claves = el.dataset.sfClaves.split(' ').filter(Boolean);
+      const apagar = claves.some(c => !entidadAlertaOculta_(c));   // si alguna está encendida, se apagan todas
+      claves.forEach(c => { if (apagar) state.entidadesAlertaOcultas[c] = true; else delete state.entidadesAlertaOcultas[c]; });
+      // Encender una ruta de una organización apagada enciende la organización (activación sencilla)
+      const inst = el.dataset.sfDeInst;
+      if (!apagar && inst && institucionAlertaOculta_(inst)) setInstitucionAlertaOculta_(inst, false);
+      refrescar();
     });
   });
-
-  body.querySelectorAll('[data-sf-tipo]').forEach(el => {
+  // «Solo esta»: deja visible únicamente esa ruta dentro de su organización
+  body.querySelectorAll('[data-sf-solo]').forEach(el => {
     el.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      const tipo = el.dataset.sfTipo;
-      setTipoRecursoAlertaOculto_(tipo, !tipoRecursoAlertaOculto_(tipo));
-      aplicarVisibilidadInstitucionesAlerta_();
-      renderSimbologiaInstituciones_();
+      const inst = el.dataset.sfDeInst;
+      const clave = el.dataset.sfSolo;
+      entidadesInstitucionAlerta_(inst).forEach(e => { if (e.clave === clave) delete state.entidadesAlertaOcultas[e.clave]; else state.entidadesAlertaOcultas[e.clave] = true; });
+      if (institucionAlertaOculta_(inst)) setInstitucionAlertaOculta_(inst, false);
+      refrescar();
+    });
+  });
+  // Buscar dentro de una organización (filtra en pantalla, sin redibujar para no perder el foco)
+  body.querySelectorAll('[data-sf-buscar]').forEach(inp => {
+    inp.addEventListener('click', ev => ev.stopPropagation());
+    inp.addEventListener('input', () => {
+      const k = inp.dataset.sfBuscar;
+      state.sfBusca = state.sfBusca || {};
+      state.sfBusca[k] = inp.value;
+      renderSimbologiaInstituciones_();   // redibuja (abre los grupos) y devuelve el foco al buscador
+      const nuevo = body.querySelector('[data-sf-buscar="' + k + '"]');
+      if (nuevo) { nuevo.focus(); const n = nuevo.value.length; try { nuevo.setSelectionRange(n, n); } catch (e) {} }
     });
   });
 
   const btnTodas = body.querySelector('[data-sf-inst-todas]');
   if (btnTodas) btnTodas.addEventListener('click', () => {
     setTodasInstitucionesAlerta_(false);
-    renderSimbologiaInstituciones_();
+    state.entidadesAlertaOcultas = {};
+    refrescar();
     renderTab(state.activeTab || 'capas');
   });
 
@@ -719,62 +734,97 @@ function renderSimbologiaInstituciones_() {
   });
 }
 
-/** Subárbol de una institución: pertenencia -> tipo de recurso. */
-function subarbolInstitucion_(ins) {
-  const arbol = desgloseInstitucionAlerta_(ins.id);
-  const pertenencias = Object.keys(arbol).sort((a, b) => {
-    const orden = ['Relacionamiento', 'Protección', 'Operaciones', 'Sin clasificar'];
-    return orden.indexOf(a) - orden.indexOf(b);
+/** Cuadrito de encendido (tipo casilla) con el color de la organización. */
+function sfCheck_(atributos, encendido, color, tam) {
+  const t = tam || 13;
+  return '<span ' + atributos + ' role="checkbox" aria-checked="' + (encendido ? 'true' : 'false') + '" ' +
+    'title="' + (encendido ? 'Ocultar' : 'Mostrar') + '" ' +
+    'style="width:' + t + 'px;height:' + t + 'px;border-radius:4px;flex-shrink:0;cursor:pointer;box-sizing:border-box;' +
+    'border:2px solid ' + color + ';background:' + (encendido ? color : 'transparent') + ';' +
+    'display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:' + Math.round(t * 0.65) + 'px;line-height:1;">' +
+    (encendido ? '✓' : '') + '</span>';
+}
+
+/** Rutas / puntos / áreas de una organización, sin repetir la misma ruta de cada alerta. */
+function entidadesInstitucionAlerta_(idInstitucion) {
+  const mapa = {};
+  ['Verde', 'Amarilla', 'Roja'].forEach((esc, idx) => {
+    const grupo = capasAlertaPlanificacion_()[idx];
+    if (!grupo || typeof grupo.eachLayer !== 'function') return;
+    grupo.eachLayer(ly => {
+      if (String(ly._institucionId) !== String(idInstitucion)) return;
+      if (ly._esLogoDeFigura || ly._otraComuna || !ly._claveEntidad) return;
+      const k = ly._claveEntidad;
+      if (!mapa[k]) mapa[k] = { clave: k, nombre: ly._nombreLista || '', geom: ly._tipoGeometria || 'punto', tipo: ly._tipoRecurso || 'Sin tipo', esc: {} };
+      mapa[k].esc[esc] = true;
+      if (!mapa[k].nombre && ly._nombreLista) mapa[k].nombre = ly._nombreLista;
+    });
   });
-  if (pertenencias.length === 0) return '';
+  const ordenGeom = { linea: 0, area: 1, punto: 2 };
+  return Object.values(mapa).sort((a, b) =>
+    (ordenGeom[a.geom] - ordenGeom[b.geom]) || (!a.nombre - !b.nombre) ||   // sin nombre, al final
+    (a.nombre || '').localeCompare(b.nombre || '', 'es', { numeric: true }));
+}
 
-  const instApagada = institucionAlertaOculta_(ins.id);
+/** Contenido desplegado de una organización. */
+function sfListaEntidades_(ins, ents, instVisible, color) {
+  const idIns = String(ins.id);
+  if (!ents.length) return '<div style="padding:2px 0 6px 30px;font-size:10px;opacity:.6;">Sin entidades en esta comuna.</div>';
+  const iconoGeom = { linea: '📏', area: '📐', punto: '📍' };
+  const etiquetaGeom = { linea: 'Ruta', area: 'Área', punto: 'Punto' };
+  const cont = { linea: 0, area: 0, punto: 0 };
+  ents.forEach(e => { cont[e.geom] = (cont[e.geom] || 0) + 1; e.n = cont[e.geom]; });
+  const q = plNorm_((state.sfBusca && state.sfBusca[idIns]) || '');
 
-  return pertenencias.map(pert => {
-    const tipos = Object.keys(arbol[pert]).sort(compararTipoRecurso_);   // orden de tipos del sistema
-    const total = tipos.reduce((acc, t) => ({
-      Verde: acc.Verde + arbol[pert][t].Verde,
-      Amarilla: acc.Amarilla + arbol[pert][t].Amarilla,
-      Roja: acc.Roja + arbol[pert][t].Roja,
-    }), { Verde: 0, Amarilla: 0, Roja: 0 });
-    const pertVisible = !instApagada && !pertenenciaAlertaOculta_(pert);
+  const filaEnt = (e, sangria) => {
+    const on = instVisible && !entidadAlertaOculta_(e.clave);
+    const nombre = e.nombre || (etiquetaGeom[e.geom] + ' ' + e.n);
+    if (q && plNorm_(nombre + ' ' + e.tipo).indexOf(q) === -1) return '';
+    const puntos = ['Verde', 'Amarilla', 'Roja'].map((esc, i) =>
+      '<span title="' + nombreEscenario_(esc) + '" style="width:6px;height:6px;border-radius:50%;display:inline-block;' +
+      'background:' + (e.esc[esc] ? ['#16A34A', '#F59E0B', '#EF4444'][i] : 'transparent') + ';' +
+      'border:1px solid ' + ['#16A34A', '#F59E0B', '#EF4444'][i] + ';opacity:' + (e.esc[esc] ? '1' : '.35') + ';"></span>').join('');
+    return '<div class="sf-ent" data-sf-ent-de="' + escapeHtml_(idIns) + '" data-sf-texto="' + escapeHtml_(nombre + ' ' + e.tipo) + '" ' +
+      'data-sf-claves="' + escapeHtml_(e.clave) + '" data-sf-de-inst="' + escapeHtml_(idIns) + '" ' +
+      'title="' + escapeHtml_(nombre + ' · ' + aTitulo_(e.tipo)) + '" ' +
+      'style="display:flex;align-items:center;gap:5px;padding:2px 2px 2px ' + sangria + 'px;cursor:pointer;' + (on ? '' : 'opacity:.42;') + '">' +
+      sfCheck_('', on, color, 11) +
+      '<span style="font-size:10px;flex-shrink:0;">' + iconoGeom[e.geom] + '</span>' +
+      '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;">' + escapeHtml_(nombre) + '</span>' +
+      '<span style="display:inline-flex;gap:2px;flex-shrink:0;">' + puntos + '</span>' +
+      '<button class="sf-solo" data-sf-solo="' + escapeHtml_(e.clave) + '" data-sf-de-inst="' + escapeHtml_(idIns) + '" title="Ver solo esta">◎</button>' +
+    '</div>';
+  };
 
-    const clavePert = ins.id + '||' + pert;
-    if (state.colapsoPertenencia[clavePert] === undefined) state.colapsoPertenencia[clavePert] = true;
-    const pertAbierta = !state.colapsoPertenencia[clavePert];
+  let html = '';
+  if (ents.length > 8) {
+    html += '<div style="padding:2px 2px 4px 30px;"><input type="search" class="sf-buscar" data-sf-buscar="' + escapeHtml_(idIns) + '" ' +
+      'placeholder="🔎 Buscar ruta…" value="' + escapeHtml_((state.sfBusca && state.sfBusca[idIns]) || '') + '"></div>';
+  }
 
-    let bloque =
-      '<div data-sf-pert="' + escapeHtml_(pert) + '" ' +
-        'style="display:flex;align-items:center;gap:5px;padding:3px 2px 3px 18px;cursor:pointer;' +
-        (pertVisible ? '' : 'opacity:.4;') + '">' +
-        '<span data-sf-pert-caret="' + escapeHtml_(clavePert) + '" ' +
-          'style="width:10px;flex-shrink:0;font-size:8px;opacity:.55;text-align:center;' +
-          'transform:rotate(' + (pertAbierta ? '0' : '-90') + 'deg);transition:transform .12s;">▼</span>' +
-        '<span style="width:9px;height:9px;border-radius:3px;flex-shrink:0;border:1.5px solid #64748B;' +
-          'background:' + (pertVisible ? '#64748B' : 'transparent') + ';"></span>' +
-        '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;">' +
-          escapeHtml_(PERTENENCIA_CORTA[pert] || pert) + '</span>' +
-        '<span style="font-size:9px;opacity:.45;flex-shrink:0;">' + tipos.length + '</span>' +
-        cifrasPorEscenario_(total, 10) +
+  // Con muchas entidades de varios tipos de recurso, un nivel intermedio por tipo (también plegado)
+  const tipos = [...new Set(ents.map(e => e.tipo))].sort(compararTipoRecurso_);
+  if (ents.length > 12 && tipos.length > 1) {
+    html += tipos.map(tipo => {
+      const del = ents.filter(e => e.tipo === tipo);
+      const kGrupo = idIns + '||' + tipo;
+      const abierto = !!state.sfAbiertas[kGrupo];
+      const algunaOn = instVisible && del.some(e => !entidadAlertaOculta_(e.clave));
+      const nR = del.filter(e => e.geom === 'linea').length;
+      let g = '<div data-sf-abrir="' + escapeHtml_(kGrupo) + '" style="display:flex;align-items:center;gap:5px;padding:3px 2px 3px 22px;cursor:pointer;' + (algunaOn ? '' : 'opacity:.45;') + '">' +
+        '<span style="width:9px;flex-shrink:0;font-size:8px;opacity:.55;transform:rotate(' + (abierto ? '0' : '-90') + 'deg);transition:transform .12s;">▼</span>' +
+        sfCheck_('data-sf-claves="' + escapeHtml_(del.map(e => e.clave).join(' ')) + '" data-sf-de-inst="' + escapeHtml_(idIns) + '"', algunaOn, '#64748B', 12) +
+        '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;">' + escapeHtml_(aTitulo_(tipo)) + '</span>' +
+        '<span style="font-size:9.5px;opacity:.6;flex-shrink:0;">' + (nR ? nR + (nR === 1 ? ' ruta' : ' rutas') : del.length) + '</span>' +
       '</div>';
-
-    if (!pertAbierta) return bloque;
-
-    bloque += tipos.map(tipo => {
-      const tipoVisible = pertVisible && !tipoRecursoAlertaOculto_(tipo);
-      return '<div data-sf-tipo="' + escapeHtml_(tipo) + '" ' +
-        'style="display:flex;align-items:center;gap:6px;padding:2px 2px 2px 40px;cursor:pointer;' +
-        (tipoVisible ? '' : 'opacity:.4;') + '">' +
-        '<span style="width:8px;height:8px;border-radius:50%;flex-shrink:0;border:1.5px solid #94A3B8;' +
-          'background:' + (tipoVisible ? '#94A3B8' : 'transparent') + ';"></span>' +
-        '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;">' +
-          escapeHtml_(aTitulo_(tipo)) + '</span>' +
-        cifrasPorEscenario_(arbol[pert][tipo], 9.5) +
-      '</div>';
+      // Con una búsqueda escrita, los grupos se muestran abiertos para que el filtro encuentre todo
+      if (abierto || (state.sfBusca && state.sfBusca[idIns])) g += del.map(e => filaEnt(e, 44)).join('');
+      return g;
     }).join('');
-
-    return bloque;
-  }).join('');
+  } else {
+    html += ents.map(e => filaEnt(e, 30)).join('');
+  }
+  return '<div class="sf-lista">' + html + '</div>';
 }
 
 /** Conecta los tres botones de tipo de figura del panel de simbología. */

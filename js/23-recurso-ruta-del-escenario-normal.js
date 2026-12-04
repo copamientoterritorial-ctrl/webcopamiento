@@ -250,6 +250,14 @@ async function guardarRecursoDesdeModal_() {
       // Ruta Normal: enlazar el recurso elegido (SQL 79). Si falla, la ruta igual queda guardada.
       const idCreada = creada && (creada.id || (Array.isArray(creada) && creada[0] && creada[0].id));
       if (!error && idCreada) idRutaNueva = idCreada;
+      // KML con tramos unidos que no se tocan (js/22 kmlAgrupar_): la ruta queda como UNA multilínea con todas sus partes
+      const kmlPartes = state.kmlCola && state.kmlCola.actual && state.kmlCola.actual.partes;
+      if (!error && idCreada && kmlPartes && kmlPartes.length > 1) {
+        const { error: errMulti } = await supabaseClient.rpc('actualizar_geometria_multilinea_planificacion', {
+          p_id: idCreada, p_partes: kmlPartes.map(parte => parte.map(p => [p.lng, p.lat])),
+        });
+        if (errMulti) mostrarToast_('⚠️ La ruta se guardó solo con su tramo principal: ' + errMulti.message);
+      }
       if (!error && idCreada) {
         const errRef = await guardarRecursoRef_('f', idCreada);
         if (errRef) mostrarToast_('⚠️ La ruta se guardó, pero no se pudo asociar el recurso: ' + errRef);
@@ -568,15 +576,45 @@ async function copiarPlanificacionAPeriodo_(planId, escenario) {
   // se omite, así no se duplica. Y cada falla se informa con su motivo (antes solo «N no se pudieron copiar»).
   const per = typeof periodoActivoActual_ === 'function' ? periodoActivoActual_() : null;
   const yaEnPeriodo = new Set();
+  const idPorClave = {};   // clave de geometría → id del recurso del periodo (para reparar rutas partidas)
   if (per) {
-    const { data: ex } = await supabaseClient.from('copamiento_recursos_geojson').select('tipo_geometria, geom_geojson, lat, lng').eq('id_periodo', per.id);
-    (ex || []).forEach(x => { const k = claveGeomEmergencia_(x.tipo_geometria, x.geom_geojson, x.lat, x.lng); if (k) yaEnPeriodo.add(k); });
+    const { data: ex } = await supabaseClient.from('copamiento_recursos_geojson').select('id, tipo_geometria, geom_geojson, lat, lng').eq('id_periodo', per.id);
+    (ex || []).forEach(x => { const k = claveGeomEmergencia_(x.tipo_geometria, x.geom_geojson, x.lat, x.lng); if (k) { yaEnPeriodo.add(k); idPorClave[k] = String(x.id); } });
   }
-  let copiados = 0, fallidos = 0, omitidos = 0;
+  let copiados = 0, fallidos = 0, omitidos = 0, reparadas = 0;
+  let sinRpcMulti = false;
   const motivos = [];
   for (const r of recursos) {
     const periodoTrabajo = 'Jornada completa';
-    // Líneas: una copia por cada CADENA continua de la ruta (una ruta unida con tramos separados genera varias, sin rectas entre ellas)
+    // 03-12-2026 (SQL 211): una ruta unida de varios tramos se copia COMPLETA, como una sola ruta (antes se partía en un recurso por
+    // tramo). Si el periodo ya tenía esa ruta partida (copias anteriores), se reemplazan los trozos por la ruta completa y, si alguno
+    // estaba marcado «Va», la ruta completa queda «Va».
+    if (r.tipo_geometria === 'linea' && !sinRpcMulti) {
+      let gj0; try { gj0 = JSON.parse(r.geom_geojson); } catch (e) { gj0 = null; }
+      if (gj0 && gj0.type === 'MultiLineString') {
+        const kTodo = claveGeomEmergencia_('linea', gj0);
+        if (kTodo && yaEnPeriodo.has(kTodo)) { omitidos++; continue; }
+        const trozos = cadenasLinea_(gj0.coordinates).map(c => idPorClave[claveGeomEmergencia_('linea', { type: 'LineString', coordinates: c })]).filter(Boolean);
+        const res = await supabaseClient.rpc('crear_recurso_linea_geojson', {
+          p_comuna_id: state.activeComunaId, p_institucion_id: r.institucion_id, p_geojson: gj0,
+          p_fecha_inicio: null, p_fecha_termino: null, p_descripcion: r.descripcion, p_periodo_trabajo: periodoTrabajo, p_tipo_recurso: r.tipo_recurso,
+        });
+        if (res.error && /crear_recurso_linea_geojson|schema cache|does not exist/i.test(res.error.message)) { sinRpcMulti = true; }   // sin el SQL 211: como antes
+        else if (res.error) { fallidos++; motivos.push((r.tipo_recurso || 'Recurso') + ' · ' + (r.descripcion || 'sin descripción') + ': ' + res.error.message); continue; }
+        else {
+          copiados++; if (kTodo) yaEnPeriodo.add(kTodo);
+          if (trozos.length) {
+            const nuevoId = res.data && res.data.id ? String(res.data.id) : null;
+            const vaba = trozos.some(id => state.vaEmergencia[id] && state.vaEmergencia[id].va);
+            const { error: eDel } = await supabaseClient.from('copamiento_recursos').delete().in('id', trozos);
+            if (!eDel) { reparadas++; trozos.forEach(id => delete state.vaEmergencia[id]); }
+            if (vaba && nuevoId) await supabaseClient.rpc('marcar_recursos_emergencia', { p_ids: [nuevoId], p_va: true });
+          }
+          continue;
+        }
+      }
+    }
+    // Líneas simples (o sin el SQL 211): una copia por cada CADENA continua de la ruta (sin rectas entre tramos separados)
     if (r.tipo_geometria === 'linea') {
       let gj; try { gj = JSON.parse(r.geom_geojson); } catch (e) { fallidos++; motivos.push((r.descripcion || 'Ruta') + ': geometría inválida'); continue; }
       const cadenas = gj.type === 'MultiLineString' ? cadenasLinea_(gj.coordinates) : [gj.coordinates || []];
@@ -620,6 +658,8 @@ async function copiarPlanificacionAPeriodo_(planId, escenario) {
   }
 
   mostrarToast_(copiados + ' recurso(s) copiado(s) al periodo' + (omitidos ? ' · ' + omitidos + ' ya estaban' : '') +
+    (reparadas ? ' · ' + reparadas + ' ruta(s) que estaban partidas quedaron unidas' : '') +
+    (sinRpcMulti ? ' · ⚠️ falta el SQL 211: las rutas de varios tramos se copiaron partidas' : '') +
     (fallidos > 0 ? ' · ' + fallidos + ' no se pudieron copiar' : '') + '. La planificación original sigue intacta.');
   if (motivos.length) {
     console.warn('Copiar planificación al periodo — fallas:', motivos);

@@ -674,6 +674,10 @@
     <div class="gr-cuerpo" id="aud-cuerpo" style="overflow:auto;"><div class="tb-vacio">Cargando…</div></div>
   </div>
 
+  <!-- 🛰️ Monitor de rutas del municipio (Prevención ▾, 03-12-2026, SQL 210, js/45): GRD (sus comunas) y Administrador.
+       Asignación gráfica de rutas por periodo crítico, solicitudes de acceso de la App de Patrullaje y seguimiento en línea. -->
+  <div id="monitorapp-panel"></div>
+
   <!-- 🗺️ Descargas geográficas (Planificador CMPC ▾, 02-11-2026, solo Administrador): KML y GeoJSON de recursos, rutas
        asociadas, rutas SIGEI, entidades planificadas y límites de comunas, con filtros (js/34). -->
   <div id="descargas-panel">
@@ -1012,6 +1016,15 @@
             <button class="vista-subitem" data-vista="appreportes" id="tab-appreportes" style="display:none;"><span class="vs-ico">📱</span><span><b>App de Patrullaje</b><small>Patrullajes en vivo, 🗺️ mapa vivo de la jornada y reportes</small></span></button>
             <button class="vista-subitem" data-vista="bosques" id="tab-bosques" style="display:none;"><span class="vs-ico">🌳</span><span><b>Gestión Bosque Recreativo</b><small>Visitas, implementación, acceso e inversión</small></span></button>
             <button class="vista-subitem" data-vista="agradmin" id="tab-agradmin" style="display:none;"><span class="vs-ico">🌾</span><span><b>Administración Agricultores</b><small>Predios de agricultores en el mapa · capas y descargas</small></span></button>
+          </div>
+        </div>
+        <!-- 🛰️ Monitor de Patrullaje ▾ (03-12-2026, SQL 210 / 212, js/45): GRD (sus comunas) y Administrador -->
+        <div class="vista-grupo" id="grupo-monitor" style="display:none;">
+          <button class="vista-tab vista-tab-grupo" title="Monitor de Patrullaje"><span class="vt-ico">🛰️</span><span class="vt-txt">Monitor de Patrullaje</span><span class="vt-caret">▾</span></button>
+          <div class="vista-submenu">
+            <button class="vista-subitem" data-vista="monitorvivo" id="tab-monitorvivo" style="display:none;"><span class="vs-ico">📡</span><span><b>Monitor en vivo</b><small>Patrulleros en terreno y los reportes que van enviando</small></span></button>
+            <button class="vista-subitem" data-vista="monitorapp" id="tab-monitorapp" style="display:none;"><span class="vs-ico">🗺️</span><span><b>Asignación de rutas</b><small>Asignar rutas del plan en el mapa (con periodo crítico)</small></span></button>
+            <button class="vista-subitem" data-vista="monitorpat" id="tab-monitorpat" style="display:none;"><span class="vs-ico">📱</span><span><b>Patrulleros</b><small>Aprobar solicitudes de acceso y administrar cuentas</small></span></button>
           </div>
         </div>
         <!-- Planificador CMPC ▾: Turnos de Recursos + Planificador gráfico de Recursos -->
@@ -1475,10 +1488,24 @@
       <label style="font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;opacity:.65;">Rutas a importar</label>
       <div id="kml-modal-lista" style="max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:2px 8px;margin-top:5px;"></div>
 
+      <!-- 03-12-2026: unir los tramos al subir (js/22 kmlAgrupar_) -->
+      <div id="kml-union-wrap" style="margin-top:12px;">
+        <label style="font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;opacity:.65;">🔗 ¿Cómo subir los tramos?</label>
+        <div style="display:flex;flex-direction:column;gap:4px;margin-top:5px;font-size:12px;">
+          <label style="display:flex;gap:7px;align-items:flex-start;cursor:pointer;"><input type="radio" name="kml-union" value="todo" checked style="margin-top:2px;">
+            <span><b>Unir todo en una sola ruta</b> <span style="opacity:.7;">— los tramos marcados quedan como UNA ruta (recomendado)</span></span></label>
+          <label style="display:flex;gap:7px;align-items:flex-start;cursor:pointer;"><input type="radio" name="kml-union" value="nombre" style="margin-top:2px;">
+            <span><b>Una ruta por cada nombre del KML</b> <span style="opacity:.7;">— se unen los tramos de cada carpeta / elemento</span></span></label>
+          <label style="display:flex;gap:7px;align-items:flex-start;cursor:pointer;"><input type="radio" name="kml-union" value="separado" style="margin-top:2px;">
+            <span>Cada tramo por separado</span></label>
+        </div>
+        <div id="kml-union-resumen" style="font-size:11.5px;margin-top:6px;color:#0E7490;"></div>
+      </div>
+
       <div style="font-size:11.5px;opacity:.75;margin-top:10px;line-height:1.5;">
-        Solo se toman los vértices. Por cada ruta se abrirá el formulario de la
-        planificación activa para que completes institución, tipo de recurso y
-        descripción.
+        Solo se toman los vértices. Los tramos que se tocan (≤ 30 m) se empalman en un solo trazado; los que quedan
+        separados se guardan como partes de la misma ruta (sin inventar uniones). Por cada ruta se abrirá el formulario
+        de la planificación activa para completar institución, tipo de recurso y descripción.
       </div>
 
       <div class="modal-error" id="kml-modal-error"></div>
@@ -2488,5 +2515,6 @@
 <script src="js/41-usuarios-recursos.js"></script>
 <script src="js/42-bitacora-reportabilidad.js"></script>
 <script src="js/44-auditoria-control.js"></script>
+<script src="js/45-monitor-rutas-municipio.js"></script>
 </body>
 </html>

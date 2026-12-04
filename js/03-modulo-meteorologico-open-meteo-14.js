@@ -1686,6 +1686,7 @@ const AUD_CAPACIDADES = [
   ['🚓 Prevención', 'Comunas Prioritarias: editar parámetros y responsables', 'prioridad', 'editar', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Acciones de Riesgo (Central de Transporte)', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Reportes de la App de Patrullaje (estado y respuesta al patrullero)', null, null, ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
+  ['🚓 Prevención', '🛰️ Monitor de Patrullaje: monitor en vivo (patrulleros y reportes), aprobar patrulleros de la App y asignar rutas en el mapa con periodo crítico (SQL 210 / 212)', null, null, ['si', 'no', 'no', 'no', 'Sus comunas', 'no', 'no']],
   ['🚓 Prevención', 'Implementación por comuna (7 etapas, 24 comunas) — marcar etapas', null, null, ['si', 'no (solo lectura)', 'no (solo lectura)', 'no (solo lectura)', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Implementación por comuna — ver avance', null, null, ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Bosques recreativos: consultar', null, null, ['si', 'Su subgerencia', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],

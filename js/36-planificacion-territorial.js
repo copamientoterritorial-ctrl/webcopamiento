@@ -702,7 +702,10 @@ async function terrAbrirTablero_() {
   cuerpo.innerHTML = '<div class="tb-vacio">Cargando…</div>';
   const { data, error } = await supabaseClient.rpc('resumen_territorial');
   if (error) { cuerpo.innerHTML = '<div class="tb-vacio">' + (/resumen_territorial/.test(error.message) ? 'Falta ejecutar el SQL 151.' : escapeHtml_(error.message)) + '</div>'; return; }
-  const filas = (data || []).map(r => Object.assign({ nombre: terrNombreComuna_(r.comuna_id) }, r)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  // 02-12-2026: el tablero muestra SOLO la comuna activa (no los totales de otras comunas)
+  if (!state.activeComunaId) { cuerpo.innerHTML = '<div class="tb-vacio">Elige una comuna para ver su tablero.</div>'; pie.innerHTML = '<button class="turnos-btn" data-terr-cerrar="1">Cerrar</button>'; return; }
+  const filas = (data || []).filter(r => String(r.comuna_id) === String(state.activeComunaId))
+    .map(r => Object.assign({ nombre: terrNombreComuna_(r.comuna_id) }, r));
   const tot = k => filas.reduce((s, r) => s + Number(r[k] || 0), 0);
   const kpi = (n, t, c) => '<div class="gr-kpi" style="--c:' + c + '"><b>' + Number(n).toLocaleString('es-CL') + '</b>' + t + '</div>';
   // Detalle de la comuna activa por categoría / entidad e incendios por mes
@@ -711,23 +714,18 @@ async function terrAbrirTablero_() {
   const maxCat = Math.max(1, ...Object.values(porCat).map(o => Object.values(o).reduce((s, n) => s + n, 0)));
   const porMes = {}; I.forEach(i => { const k = String(i.fecha).slice(0, 7); porMes[k] = porMes[k] || { Interfaz: 0, Rural: 0 }; porMes[k][i.tipo]++; });
   cuerpo.innerHTML =
-    '<div class="gr-kpis">' + kpi(filas.length, 'comunas con registros', '#0F766E') + kpi(tot('elementos'), 'elementos', '#2563EB') + kpi(tot('puntos'), 'puntos', '#0284C7') +
+    '<div class="gr-kpis">' + kpi(tot('elementos'), 'elementos', '#2563EB') + kpi(tot('puntos'), 'puntos', '#0284C7') +
       kpi(tot('lineas'), 'líneas', '#7C3AED') + kpi(tot('areas'), 'áreas', '#16A34A') + kpi(tot('incendios'), 'incendios', '#DC2626') + kpi(tot('interfaz'), 'de interfaz', '#B91C1C') +
       kpi(tot('rurales'), 'rurales', '#EA580C') + kpi(tot('familias'), 'familias afectadas', '#9333EA') + kpi(tot('viviendas_emergencia'), 'viviendas de emergencia', '#A16207') +
       kpi(Math.round(tot('superficie_ha')), 'ha afectadas', '#78350F') + '</div>' +
     (state.activeComunaId ? '<div class="terr-tab-det"><div><b>🏷️ ' + escapeHtml_(terrNombreComuna_(state.activeComunaId)) + ' · entidades por categoría</b>' +
       (Object.keys(porCat).length ? Object.keys(porCat).sort((a, b) => a.localeCompare(b, 'es')).map(c => { const n = Object.values(porCat[c]).reduce((s, x) => s + x, 0);
-        return '<div class="terr-bar"><span>' + escapeHtml_(c) + '</span><i style="width:' + Math.round(n / maxCat * 100) + '%"></i><em>' + n + '</em></div><small class="terr-bar-det">' +
-          Object.keys(porCat[c]).sort().map(t => escapeHtml_(t) + ' ' + porCat[c][t]).join(' · ') + '</small>'; }).join('') : '<div class="tb-vacio">Sin entidades registradas.</div>') + '</div>' +
+        return '<div class="terr-bar"><span>' + escapeHtml_(c) + '</span><i style="width:' + Math.round(n / maxCat * 100) + '%"></i><em>' + n + '</em></div>'; }).join('') : '<div class="tb-vacio">Sin entidades registradas.</div>') + '</div>' +
       '<div><b>🔥 ' + escapeHtml_(terrNombreComuna_(state.activeComunaId)) + ' · incendios por mes</b>' +
       (Object.keys(porMes).length ? '<table class="emp-tabla"><thead><tr><th>Mes</th><th>Interfaz</th><th>Rural</th></tr></thead><tbody>' + Object.keys(porMes).sort().reverse().map(k =>
         '<tr><td>' + k.slice(5) + '-' + k.slice(0, 4) + '</td><td>' + porMes[k].Interfaz + '</td><td>' + porMes[k].Rural + '</td></tr>').join('') + '</tbody></table>'
-        : '<div class="tb-vacio">Sin incendios registrados.</div>') + '</div></div>' : '') +
-    '<b>Por comuna</b><table class="emp-tabla"><thead><tr><th>Comuna</th><th>Elementos</th><th>Puntos</th><th>Líneas</th><th>Áreas</th><th>Entidades</th><th>Incendios</th><th>Interfaz</th><th>Rurales</th>' +
-      '<th>Familias</th><th>Viv. emergencia</th><th>Ha</th></tr></thead><tbody>' +
-      (filas.map(r => '<tr><td><b>' + escapeHtml_(r.nombre) + '</b></td>' + ['elementos', 'puntos', 'lineas', 'areas', 'entidades_distintas', 'incendios', 'interfaz', 'rurales', 'familias', 'viviendas_emergencia', 'superficie_ha']
-        .map(k => '<td style="text-align:center;">' + Number(r[k] || 0).toLocaleString('es-CL') + '</td>').join('') + '</tr>').join('') || '<tr><td colspan="12" class="tb-vacio">Aún no hay registros.</td></tr>') + '</tbody></table>';
-  pie.innerHTML = '<span style="flex:1;font-size:11.5px;color:var(--text-secondary);">Totales de la base gráfica (todas las comunas con registros).</span>' +
+        : '<div class="tb-vacio">Sin incendios registrados.</div>') + '</div></div>' : '');
+  pie.innerHTML = '<span style="flex:1;font-size:11.5px;color:var(--text-secondary);">Totales de la comuna de ' + escapeHtml_(terrNombreComuna_(state.activeComunaId)) + '.</span>' +
     '<button class="turnos-btn" id="terr-tab-excel">⬇️ Excel</button><button class="turnos-btn" data-terr-cerrar="1">Cerrar</button>';
   document.getElementById('terr-tab-excel').onclick = async () => {
     try {
@@ -738,7 +736,7 @@ async function terrAbrirTablero_() {
         'Familias afectadas': Number(r.familias), 'Viviendas de emergencia': Number(r.viviendas_emergencia), 'Hectáreas afectadas': Number(r.superficie_ha) }))), 'Por comuna');
       if (E.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(E.map(terrPropsElemento_)), 'Entidades comuna');
       if (I.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(I.map(terrPropsIncendio_)), 'Incendios comuna');
-      XLSX.writeFile(wb, 'tablero_territorial_' + fechaISO_(new Date()) + '.xlsx');
+      XLSX.writeFile(wb, 'tablero_territorial_' + String(state.activeComunaId).replace(/[^\w-]+/g, '_') + '_' + fechaISO_(new Date()) + '.xlsx');
     } catch (e) { mostrarToast_('No se pudo generar el Excel: ' + (e.message || e)); }
   };
 }

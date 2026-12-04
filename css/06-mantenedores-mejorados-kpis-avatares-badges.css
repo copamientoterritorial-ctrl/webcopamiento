@@ -217,6 +217,16 @@ body.tema-oscuro .mr-chip, body.tema-oscuro .mr-dia{background:#13213A;}
 .sf-row{display:flex;align-items:center;justify-content:space-between;padding:5px 2px;border-bottom:1px solid #F1F5F9;}
 .sf-row:last-child{border-bottom:none;}
 .sf-row-left{display:flex;align-items:center;gap:7px;min-width:0;}
+/* 03-12-2026 · simbología por organización: insignia de rutas, lista de rutas, «solo esta» y buscador (js/25) */
+.sf-inst:hover{background:rgba(37,99,235,0.06);border-radius:6px;}
+.sf-insignia{font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:999px;border:1px solid;white-space:nowrap;flex-shrink:0;opacity:.85;}
+.sf-lista{border-left:2px solid var(--border);margin:0 0 4px 7px;}
+.sf-ent:hover{background:rgba(37,99,235,0.06);border-radius:5px;}
+.sf-solo{border:none;background:none;cursor:pointer;color:inherit;opacity:0;font-size:11px;padding:0 2px;line-height:1;flex-shrink:0;}
+.sf-ent:hover .sf-solo{opacity:.6;} .sf-solo:hover{opacity:1 !important;color:#2563EB;}
+@media (hover:none){ .sf-solo{opacity:.5;} }
+.sf-buscar{width:100%;box-sizing:border-box;font-size:10.5px;padding:4px 7px;border-radius:6px;border:1px solid var(--border);background:var(--white);color:inherit;}
+body.tema-oscuro .sf-buscar{background:#0F172A;border-color:#334155;}
 .sf-dot{width:9px;height:9px;border-radius:2.5px;flex-shrink:0;}
 .sf-logo{width:18px;height:18px;border-radius:50%;object-fit:contain;background:#fff;border:1.5px solid #CBD5E1;flex-shrink:0;}
 .sf-size-l .sf-logo{width:22px;height:22px;}
@@ -292,7 +302,7 @@ body.tema-oscuro .mr-chip, body.tema-oscuro .mr-dia{background:#13213A;}
 @media (max-width: 600px) {
   /* --- Barra superior: hamburguesa + compacta --- */
   #topbar{ height:56px; padding:0 8px; gap:8px; }
-  #map, #dashboard, #patrullajes-panel, #planificador-panel, #prioridad-panel, #tablero-panel, #gestion-panel, #riesgo-panel, #appreportes-panel, #implementacion-panel, #descargas-panel, #seguimiento-panel, #bosques-panel, #agricultores-panel, #turnosgestor-panel, #agradmin-panel, #ppa-panel, #bitacora-panel, #auditoria-panel{ top:56px; }
+  #map, #dashboard, #patrullajes-panel, #planificador-panel, #prioridad-panel, #tablero-panel, #gestion-panel, #riesgo-panel, #appreportes-panel, #implementacion-panel, #descargas-panel, #seguimiento-panel, #bosques-panel, #agricultores-panel, #turnosgestor-panel, #agradmin-panel, #ppa-panel, #bitacora-panel, #auditoria-panel, #monitorapp-panel{ top:56px; }
   #admin-panel{ top:56px; }
   #simbologia-flotante{ top:auto; }
   #btn-hamburguesa{

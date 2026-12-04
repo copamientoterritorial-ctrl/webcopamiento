@@ -252,10 +252,12 @@ function actualizarPanelRegla_() {
  * activa. Solo se importan LÍNEAS: los puntos y polígonos se ignoran,
  * porque el caso de uso son rutas de recorrido.
  *
- * Cada LineString se crea como una ENTIDAD INDEPENDIENTE. Es habitual que
- * un KMZ traiga un único Placemark con un MultiGeometry que agrupa varios
- * tramos; esos tramos se separan y cada uno pasa a ser su propia ruta,
- * que después se puede editar, unir o propagar por separado.
+ * 03-12-2026 (pedido del usuario): los tramos ya NO se suben separados por defecto
+ * (dejaban muchas rutas sueltas). En el modal se elige «Unir todo en una sola ruta»
+ * (defecto), «Una ruta por cada nombre» (Placemark) o «Cada tramo por separado»
+ * (kmlAgrupar_). Los tramos que se tocan (≤ 30 m) se empalman (kmlEmpalmar_); los
+ * que no, quedan como partes de la misma ruta (multilínea, se guarda en js/23 con
+ * actualizar_geometria_multilinea_planificacion).
  *
  * Los trazados de Google Earth suelen traer cientos de puntos por tramo,
  * así que se simplifican con Douglas-Peucker antes de guardarlos.
@@ -319,6 +321,7 @@ function extraerLineasKml_(textoKml) {
       lineas.push({
         // Si el Placemark agrupa varios tramos, se numeran para distinguirlos.
         nombre: tramos.length > 1 ? base + ' · tramo ' + (j + 1) : base,
+        grupo: base,   // nombre del Placemark: «Una ruta por cada nombre» une los tramos que lo comparten
         puntos,
       });
     }
@@ -397,8 +400,107 @@ function abrirModalImportarKml_(totalCrudos, totalFinal) {
     '</label>'
   ).join('');
 
+  // 03-12-2026: cómo subir los tramos (unidos por defecto: separados dejaban muchas rutas sueltas)
+  const wrapUnion = document.getElementById('kml-union-wrap');
+  if (wrapUnion) {
+    wrapUnion.style.display = imp.lineas.length > 1 ? '' : 'none';
+    const todo = wrapUnion.querySelector('input[value="todo"]');
+    if (todo) todo.checked = true;
+  }
+  const actualizar = () => kmlResumenUnion_();
+  document.querySelectorAll('input[name="kml-union"], [data-kml-linea]').forEach(el => { el.onchange = actualizar; });
+  actualizar();
+
   document.getElementById('kml-modal-error').classList.remove('show');
   document.getElementById('kml-modal-overlay').classList.add('show');
+}
+
+/** Modo elegido para los tramos: 'todo' | 'nombre' | 'separado'. */
+function kmlModoUnion_() {
+  const r = document.querySelector('input[name="kml-union"]:checked');
+  return r ? r.value : 'todo';
+}
+
+/** Tramos marcados en la lista del modal. */
+function kmlSeleccionadas_() {
+  const imp = state.kmlImportacion;
+  const sel = [];
+  if (!imp) return sel;
+  document.querySelectorAll('[data-kml-linea]').forEach(chk => {
+    if (chk.checked) sel.push(imp.lineas[parseInt(chk.dataset.kmlLinea, 10)]);
+  });
+  return sel;
+}
+
+/** Texto bajo las opciones: cuántas rutas quedarán y con cuántas partes. */
+function kmlResumenUnion_() {
+  const el = document.getElementById('kml-union-resumen');
+  if (!el) return;
+  const sel = kmlSeleccionadas_();
+  if (!sel.length) { el.textContent = ''; return; }
+  const rutas = kmlAgrupar_(sel, kmlModoUnion_(), (state.kmlImportacion && state.kmlImportacion.archivo) || '');
+  const partes = rutas.reduce((a, r) => a + r.partes.length, 0);
+  el.textContent = '→ ' + sel.length + ' tramo(s) quedan en ' + rutas.length + ' ruta(s)' +
+    (partes > rutas.length ? ' (' + partes + ' partes que no se tocan)' : '') + '.';
+}
+
+/* Empalma tramos cuyos extremos se tocan (≤ tolM metros), dándolos vuelta si hace falta.
+ * Lo que no se toca queda como otra parte de la MISMA ruta (MultiLineString): no se inventan uniones. */
+function kmlEmpalmar_(tramos, tolM) {
+  const tol = tolM || 30;
+  const resto = tramos.filter(t => t && t.length >= 2).map(t => t.slice());
+  const largo = t => longitudTotal_(t, false);
+  const cadenas = [];
+  while (resto.length) {
+    resto.sort((a, b) => largo(b) - largo(a));
+    let cad = resto.shift();
+    let unio = true;
+    while (unio && resto.length) {
+      unio = false;
+      const ini = cad[0], fin = cad[cad.length - 1];
+      let mejor = null;
+      resto.forEach((t, i) => {
+        const a = t[0], b = t[t.length - 1];
+        [['fin', a, false], ['fin', b, true], ['ini', b, false], ['ini', a, true]].forEach(([lado, p, invertir]) => {
+          const d = (lado === 'fin' ? fin : ini).distanceTo(p);
+          if (d <= tol && (!mejor || d < mejor.d)) mejor = { i, lado, invertir, d };
+        });
+      });
+      if (mejor) {
+        let t = resto.splice(mejor.i, 1)[0];
+        if (mejor.invertir) t = t.slice().reverse();
+        cad = mejor.lado === 'fin' ? cad.concat(t.slice(1)) : t.slice(0, -1).concat(cad);
+        unio = true;
+      }
+    }
+    cadenas.push(cad);
+  }
+  return cadenas;
+}
+
+/** Arma las rutas a crear según el modo. Cada una: { nombre, partes: [[LatLng]], simplificados, largo }. */
+function kmlAgrupar_(sel, modo, archivo) {
+  const armar = (nombre, lineas) => {
+    const partes = kmlEmpalmar_(lineas.map(l => l.simplificados), 30);
+    partes.sort((a, b) => longitudTotal_(b, false) - longitudTotal_(a, false));
+    return {
+      nombre,
+      partes,
+      simplificados: partes[0],
+      largo: partes.reduce((s, p) => s + longitudTotal_(p, false), 0),
+      vertices: partes.reduce((s, p) => s + p.length, 0),
+      tramos: lineas.length,
+    };
+  };
+  if (modo === 'separado') return sel.map(l => armar(l.nombre, [l]));
+  if (modo === 'nombre') {
+    const grupos = {};
+    sel.forEach(l => { const k = l.grupo || l.nombre; (grupos[k] = grupos[k] || []).push(l); });
+    return Object.keys(grupos).map(k => armar(k, grupos[k]));
+  }
+  const nombres = [...new Set(sel.map(l => l.grupo || l.nombre))];
+  const base = String(archivo || '').replace(/\.(kml|kmz)$/i, '');
+  return [armar(nombres.length === 1 ? nombres[0] : (base || nombres[0]), sel)];
 }
 
 /* Cola de importación.
@@ -415,17 +517,17 @@ function confirmarImportacionKml_() {
   const imp = state.kmlImportacion;
   if (!imp) return;
 
-  const seleccionadas = [];
-  document.querySelectorAll('[data-kml-linea]').forEach(chk => {
-    if (chk.checked) seleccionadas.push(imp.lineas[parseInt(chk.dataset.kmlLinea, 10)]);
-  });
+  const marcadas = kmlSeleccionadas_();
 
-  if (seleccionadas.length === 0) {
+  if (marcadas.length === 0) {
     const err = document.getElementById('kml-modal-error');
     err.textContent = 'Selecciona al menos una ruta.';
     err.classList.add('show');
     return;
   }
+
+  // 03-12-2026: se unen los tramos según el modo elegido (por defecto, todo en una ruta)
+  const seleccionadas = kmlAgrupar_(marcadas, kmlModoUnion_(), imp.archivo);
 
   document.getElementById('kml-modal-overlay').classList.remove('show');
   state.kmlImportacion = null;
@@ -467,9 +569,11 @@ function siguienteRutaKml_() {
 
   document.getElementById('modal-title').textContent =
     'Línea importada — ' + ico + ' ' + nombreEscenario_(esc);
+  const nPartes = (ruta.partes && ruta.partes.length) || 1;
   document.getElementById('modal-coords').textContent =
-    escapeHtml_(ruta.nombre) + ' · ' + ruta.simplificados.length + ' vértices · ' +
+    ruta.nombre + ' · ' + (ruta.vertices || ruta.simplificados.length) + ' vértices · ' +
     formatearDistancia_(ruta.largo) +
+    (ruta.tramos > 1 ? ' · ' + ruta.tramos + ' tramos unidos' + (nPartes > 1 ? ' en ' + nPartes + ' partes' : '') : '') +
     '  (ruta ' + (cola.total - restantes) + ' de ' + cola.total + ')';
   actualizarTipoRecursoPorInstitucion_();
   document.getElementById('f-descripcion').value = ruta.nombre || '';
@@ -969,5 +1073,6 @@ function bindPopupActions_() {
   document.querySelectorAll('.popup-btn[data-action="windy"]').forEach(btn => {
     btn.onclick = () => abrirWindy_(Number(btn.dataset.lat), Number(btn.dataset.lng));
   });
+  if (typeof enlazarPopupEmergencia_ === 'function') enlazarPopupEmergencia_();   // 🔥 Modo Emergencia: ✅ Va + institución (js/21)
 }
 

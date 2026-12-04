@@ -183,6 +183,25 @@ state.colapsoJerarquiaInst = state.colapsoJerarquiaInst || {};
 // lista ocupaba toda la altura del panel y obligaba a desplazarse.
 state.colapsoPertenencia = state.colapsoPertenencia || {};
 
+/* 03-12-2026 · Rutas / entidades una a una (simbología por organización).
+ * La MISMA ruta existe en cada alerta como figura aparte; las copias tienen la misma
+ * forma (las sincroniza el trigger del SQL 106 / 152), así que la clave es institución +
+ * tipo de figura + huella de la geometría: apagar una ruta la apaga en las tres alertas. */
+state.entidadesAlertaOcultas = state.entidadesAlertaOcultas || {};
+state.sfAbiertas = state.sfAbiertas || {};   // institución / grupo desplegado en la simbología (todo parte plegado)
+
+function huellaTexto_(s) {
+  let h = 5381;
+  const t = String(s || '');
+  for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36) + '.' + t.length;
+}
+function claveEntidadAlerta_(r) {
+  const geo = r.geom_geojson || (r.lat != null ? r.lat + ',' + r.lng : r.id);
+  return String(r.institucion_id) + '|' + (r.tipo_geometria || 'punto') + '|' + huellaTexto_(geo);
+}
+function entidadAlertaOculta_(clave) { return !!(clave && state.entidadesAlertaOcultas[clave]); }
+
 function pertenenciaAlertaOculta_(p) { return !!state.pertenenciaAlertaOculta[p]; }
 function setPertenenciaAlertaOculta_(p, o) { state.pertenenciaAlertaOculta[p] = o; }
 function tipoRecursoAlertaOculto_(t) { return !!state.tipoRecursoAlertaOculto[t]; }
@@ -313,7 +332,8 @@ function aplicarFiltroAEntidad_(ly) {
     const oculto = institucionAlertaOculta_(ly._institucionId)
       || tipoGeomOculto_(ly._tipoGeometria)
       || pertenenciaAlertaOculta_(ly._pertenencia || 'Sin clasificar')
-      || tipoRecursoAlertaOculto_(ly._tipoRecurso || 'Sin tipo');
+      || tipoRecursoAlertaOculto_(ly._tipoRecurso || 'Sin tipo')
+      || entidadAlertaOculta_(ly._claveEntidad);
     if (!oculto) return;
     const el = ly.getElement && ly.getElement();
     if (el) el.style.display = 'none';
@@ -337,7 +357,8 @@ function aplicarVisibilidadInstitucionesAlerta_() {
       const oculto = institucionAlertaOculta_(id)
         || tipoGeomOculto_(ly._tipoGeometria)
         || pertenenciaAlertaOculta_(ly._pertenencia || 'Sin clasificar')
-        || tipoRecursoAlertaOculto_(ly._tipoRecurso || 'Sin tipo');
+        || tipoRecursoAlertaOculto_(ly._tipoRecurso || 'Sin tipo')
+        || entidadAlertaOculta_(ly._claveEntidad);
       try {
         const el = ly.getElement && ly.getElement();
         if (el) el.style.display = oculto ? 'none' : '';
@@ -427,7 +448,8 @@ function contarRecursosPorAlerta_() {
       const oculto = institucionAlertaOculta_(ly._institucionId)
         || tipoGeomOculto_(g)
         || pertenenciaAlertaOculta_(ly._pertenencia || 'Sin clasificar')
-        || tipoRecursoAlertaOculto_(ly._tipoRecurso || 'Sin tipo');
+        || tipoRecursoAlertaOculto_(ly._tipoRecurso || 'Sin tipo')
+        || entidadAlertaOculta_(ly._claveEntidad);
       if (!oculto) conteo[esc].visibles++;
     });
   });
@@ -509,7 +531,8 @@ function idsVisiblesPorEscenario_() {
       const oculto = institucionAlertaOculta_(ly._institucionId)
         || tipoGeomOculto_(ly._tipoGeometria)
         || pertenenciaAlertaOculta_(ly._pertenencia || 'Sin clasificar')
-        || tipoRecursoAlertaOculto_(ly._tipoRecurso || 'Sin tipo');
+        || tipoRecursoAlertaOculto_(ly._tipoRecurso || 'Sin tipo')
+        || entidadAlertaOculta_(ly._claveEntidad);
       if (!oculto) res[esc].push(ly._recursoId);
     });
   });

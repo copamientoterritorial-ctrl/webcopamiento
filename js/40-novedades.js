@@ -6,6 +6,57 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-04-asignador-periodo-critico', fecha: '04-12-2026', titulo: 'Asignación de rutas del periodo crítico',
+    items: [
+      { ico: '🗺️', t: 'Se asignan las rutas del periodo crítico', perfiles: ['admin', 'grd'],
+        d: 'En <b>🛰️ Monitor de Patrullaje › 🗺️ Asignación de rutas</b> ya no se elige alerta: el mapa muestra las rutas del <b>periodo crítico activo</b>, ' +
+           'numeradas <b>R1, R2…</b> igual que en Modo Emergencia. <b>Pasa el mouse</b> sobre una ruta para asignarla, o <b>arrastra</b> un patrullero de la lista ' +
+           'y suéltalo sobre la ruta.' },
+      { ico: '💓', t: 'Una ruta por patrullero, latiendo con él', perfiles: ['admin', 'grd'],
+        d: 'Cada patrullero tiene <b>una</b> ruta: si le asignas otra, reemplaza la anterior. Cada uno tiene su color y su ruta <b>late junto a su 🚓</b> en el mapa.' },
+      { ico: '🗺️', t: 'Mapa Imagen o Blanco, con tu comuna destacada', perfiles: ['admin', 'grd'],
+        d: 'Arriba a la derecha del mapa eliges <b>🛰️ Imagen</b> o <b>⬜ Blanco</b>. Tu comuna se ve con su límite y lo de afuera más oscuro; en la asignación ' +
+           'también puedes ver los <b>sectores</b>.' },
+      { ico: '⚡', t: 'Monitor en vivo en tiempo real', perfiles: ['admin', 'grd'],
+        d: 'Los patrulleros se mueven en el mapa <b>apenas envían su posición</b>, con ondas de su color, y van dejando la <b>huella</b> de su recorrido. ' +
+           'Toca un patrullero para ver <b>solo sus reportes</b>.' },
+    ],
+  },
+  {
+    id: '2026-12-03-simbologia-rutas-kml', fecha: '03-12-2026', titulo: 'Simbología por organización y KML unido',
+    items: [
+      { ico: '🗂️', t: 'Simbología: las rutas de cada organización', perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'grd', 'visor'],
+        d: 'En el Planificador de Alertas la Simbología parte <b>plegada</b>: cada organización muestra <b>cuántas rutas</b> tiene. Al tocarla se abren sus rutas ' +
+           'y cada una se enciende o apaga con su cuadrito (en las tres alertas a la vez). <b>◎</b> deja visible solo esa ruta y, si hay muchas, hay un buscador.' },
+      { ico: '🔗', t: 'Importar KML: tramos unidos', perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'grd'],
+        d: 'Al subir un KML/KMZ con varios tramos eliges cómo guardarlos: <b>todo en una sola ruta</b> (por defecto), una ruta por cada nombre del KML, o ' +
+           'por separado. Los tramos que se tocan se empalman; los que no, quedan como partes de la misma ruta.' },
+    ],
+  },
+  {
+    id: '2026-12-03-modo-emergencia-panel', fecha: '03-12-2026', titulo: 'Modo Emergencia más simple',
+    items: [
+      { ico: '🔥', t: 'Recursos de la emergencia: panel más claro', perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'grd'],
+        d: 'El panel ahora va en 3 pasos (marca lo que va · agrega rutas · guarda), con letra y casillas más grandes. Al marcar un recurso el mapa <b>ya no se mueve</b>.' },
+      { ico: '➕', t: 'Agregar una ruta desde el mapa', perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'grd'],
+        d: 'Con <b>➕ Agregar ruta desde el mapa</b> aparecen en gris punteado las rutas de la planificación que faltan en el periodo: tocas una, eliges la ' +
+           '<b>institución</b> que la cubre y queda agregada y activada.' },
+      { ico: '🛣️', t: 'Rutas de varios tramos sin dividir', perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'grd'],
+        d: 'Las rutas unidas en el Planificador (por ejemplo en Los Ángeles) entran al periodo como <b>una sola ruta</b>. Si ya estaban partidas, ' +
+           '«⬇️ Copiar todo lo que falta» las vuelve a unir.' },
+    ],
+  },
+  {
+    id: '2026-12-03-monitor-rutas-municipio', fecha: '03-12-2026', titulo: 'Monitor de rutas del municipio',
+    items: [
+      { ico: '🛰️', t: 'Menú nuevo: 🛰️ Monitor de Patrullaje', perfiles: ['admin', 'grd'],
+        d: '<b>📡 Monitor en vivo</b>: los patrulleros en terreno y los reportes que van enviando, de tu comuna o de todas tus comunas, actualizado cada 20 segundos. ' +
+           'Los patrulleros piden su acceso desde la <b>App de Patrullaje</b> con su teléfono (ya no hay contraseña). En <b>📱 Patrulleros</b> los llamas para ' +
+           'confirmar el número y los <b>apruebas</b>. En <b>🗺️ Asignación de rutas</b> tocas una ruta del plan y la <b>asignas</b> a un patrullero de la misma institución ' +
+           '(requiere un <b>periodo crítico activo</b> en la comuna); la ruta aparece resaltada en su app y lo sigues <b>en línea</b>.' },
+    ],
+  },
+  {
     id: '2026-12-01-bosques-mes-fotos', fecha: '01-12-2026', titulo: 'Visitas por mes y fotos desde la galería',
     items: [
       { ico: '📅', t: 'Bosque Recreativo: visitas por mes', perfiles: ['admin', 'subgerente', 'jefe', 'grt'],

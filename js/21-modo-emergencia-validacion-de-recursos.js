@@ -38,6 +38,13 @@ function claveGeomEmergencia_(tipoGeom, gjTxt, lat, lng) {
   if (tipoGeom === 'linea' || tipoGeom === 'area') {
     let gj; try { gj = typeof gjTxt === 'string' ? JSON.parse(gjTxt) : gjTxt; } catch (e) { return null; }
     if (!gj || !gj.coordinates) return null;
+    // 03-12-2026 (SQL 211): una ruta de varios tramos guardada COMPLETA tiene su propia clave (todos sus vértices), distinta de la de sus trozos
+    if (tipoGeom === 'linea' && gj.type === 'MultiLineString') {
+      const partes = gj.coordinates.filter(p => p && p.length);
+      if (!partes.length) return null;
+      const n = partes.reduce((a, p) => a + p.length, 0), a = partes[0][0], z = partes[partes.length - 1][partes[partes.length - 1].length - 1];
+      return 'lineaM:' + partes.length + ':' + n + ':' + r5(a[0]) + ',' + r5(a[1]) + ':' + r5(z[0]) + ',' + r5(z[1]);
+    }
     const pts = tipoGeom === 'area'
       ? (gj.type === 'MultiPolygon' ? (gj.coordinates[0] || [])[0] : gj.coordinates[0])
       : (gj.type === 'MultiLineString' ? lineaEncadenada_(gj.coordinates) : gj.coordinates);
@@ -60,6 +67,7 @@ async function cargarRefRecursosEmergencia_(recs, clave) {
       let gj = null; try { gj = typeof p.geom_geojson === 'string' ? JSON.parse(p.geom_geojson) : p.geom_geojson; } catch (e) {}
       if (p.tipo_geometria === 'linea' && gj && gj.type === 'MultiLineString') {
         cadenasLinea_(gj.coordinates).forEach(c => { const k = claveGeomEmergencia_('linea', { type: 'LineString', coordinates: c }); if (k) porGeom[k] = p; });
+        const kTodo = claveGeomEmergencia_('linea', gj); if (kTodo) porGeom[kTodo] = p;   // copia completa (SQL 211)
         return;
       }
       const k = claveGeomEmergencia_(p.tipo_geometria, p.geom_geojson, p.lat, p.lng); if (k) porGeom[k] = p;
@@ -115,7 +123,7 @@ function htmlCmpcPorTipoEmergencia_(g, vaDe, editable, ICO) {
         const det = [ref.clave ? r.descripcion : '', va && info.por ? 'Validó ' + info.por : ''].filter(Boolean).join(' · ');
         return '<label class="pe-rec' + (va ? ' va' : '') + '">' +
           '<input type="checkbox" data-rec="' + escapeHtml_(String(r.id)) + '"' + (va ? ' checked' : '') + (editable ? '' : ' disabled') + '>' +
-          '<span class="pe-rec-txt" data-ver="' + escapeHtml_(String(r.id)) + '"><b>' + (ICO[r.tipo_geometria] || '📍') + ' ' +
+          '<span class="pe-rec-txt" data-ver="' + escapeHtml_(String(r.id)) + '"><b>' + numRutaHtml_(r, g.color) + (ICO[r.tipo_geometria] || '📍') + ' ' +
             (ref.clave ? '<span class="pe-clave">📻 ' + escapeHtml_(ref.clave) + '</span>' : escapeHtml_(r.descripcion || 'Sin clave radial')) + turno + '</b>' +
           (det ? '<small>' + escapeHtml_(det) + '</small>' : '') + '</span></label>';
       }).join('') : '<div class="pe-vacio" style="padding:4px 2px;">Ninguno con ese turno.</div>') + '</div></div>';
@@ -125,6 +133,11 @@ function htmlCmpcPorTipoEmergencia_(g, vaDe, editable, ICO) {
 function renderPanelEmergencia_() {
   const cuerpo = document.getElementById('pe-cuerpo');
   if (!cuerpo) return;
+  // El modo «➕ Agregar ruta» se cierra solo al salir del Modo Emergencia o cambiar de comuna
+  if (state.peAgregar && (state.modoMapa !== 'emergencia' || state.peAgregar.comuna !== state.activeComunaId)) {
+    try { map.removeLayer(state.peAgregar.capa); } catch (e) {}
+    state.peAgregar = null;
+  }
   const { per, recs } = recursosEmergencia_();
   const sub = document.getElementById('pe-sub'), barra = document.getElementById('pe-barra'), total = document.getElementById('pe-total');
   if (!per) {
@@ -138,6 +151,7 @@ function renderPanelEmergencia_() {
   if (state.peRefClave !== clave) cargarRefRecursosEmergencia_(recs.concat(state.recursosNoActivos || []), clave);
   const vaDe = r => !!(state.vaEmergencia[String(r.id)] && state.vaEmergencia[String(r.id)].va);
   const nVa = recs.filter(vaDe).length;
+  state.peNum = numerosRutasEmergencia_();   // N° de ruta R1, R2… (mismo en el mapa)
   // 💾 Selección guardada (SQL 96): recs = solo los activos; los no activados quedan en state.recursosNoActivos
   const guardada = !!per.seleccion_guardada;
   const noActivos = (state.recursosNoActivos || []).filter(r => String(r.id_periodo) === String(per.id));
@@ -173,8 +187,17 @@ function renderPanelEmergencia_() {
   cuerpo.innerHTML =
     (state.vaEmergenciaError ? '<div class="pe-vacio" style="color:#B45309;">No se pudo leer la validación: ' + escapeHtml_(state.vaEmergenciaError) + '<br>¿Ya se ejecutó <b>84_validacion_recursos_emergencia.sql</b>?</div>' : '') +
     (!puedeValidarEmergencia_() ? '<div class="pe-vacio" style="padding:8px 6px 0;">👁️ Solo lectura: tu usuario no puede validar recursos.</div>' : '') +
+    // 03-12-2026: panel en 3 pasos, con las acciones grandes arriba (pedido del usuario: muy legible y fácil de usar)
+    (puede && !guardada ? '<ol class="pe-pasos"><li><b>Marca</b> en cada institución lo que va</li><li><b>Agrega</b> las rutas que falten</li><li><b>Guarda</b> la selección</li></ol>' : '') +
+    (puede ? '<div class="pe-acciones">' +
+      (state.peAgregar
+        ? '<button class="pe-acc pe-acc-on" data-pe-agregar="1">✕ Terminar de agregar rutas</button>'
+        : '<button class="pe-acc pe-acc-pri" data-pe-agregar="1" title="Muestra en el mapa las rutas de la planificación que faltan; toca una y elige la institución">➕ Agregar ruta desde el mapa</button>') +
+      '<button class="pe-acc" data-pe-completar="1" title="Copia al periodo lo que falte de la planificación Normal / Amarilla / Roja (lo que ya está no se duplica; las rutas de varios tramos entran completas)">⬇️ Copiar todo lo que falta de la planificación</button>' +
+      '</div>' : '') +
+    (state.peAgregar ? '<div class="pe-agregando">👆 Toca en el mapa una <b>ruta gris punteada</b> y elige qué institución la cubre. Quedan <b>' + state.peAgregar.cand.length + '</b> disponibles.</div>' : '') +
     barraSel +
-    (puede ? '<button class="pe-completar" data-pe-completar="1" title="Copia al periodo lo que falte de la planificación Normal / Amarilla / Roja de la comuna (lo que ya está no se duplica)">⬇️ Completar desde la planificación</button>' : '') +
+    '<div class="pe-sec-t">Instituciones <span>(toca para ver sus recursos)</span></div>' +
     '<div class="pe-vista"><span>En el mapa:</span><button data-ver-todas="1">👁 Ver todas</button><button data-ver-todas="0">Ocultar todas</button></div>' +
     lista.map(g => {
       const n = g.recs.filter(vaDe).length;
@@ -200,7 +223,7 @@ function renderPanelEmergencia_() {
             const det = [comite ? (r.tipo_recurso || '') : r.descripcion, va && info.por ? 'Validó ' + info.por : ''].filter(Boolean).join(' · ');
             return '<label class="pe-rec' + (va ? ' va' : '') + '" title="' + (va ? 'Va en la emergencia' : 'Pendiente') + '">' +
               '<input type="checkbox" data-rec="' + escapeHtml_(String(r.id)) + '"' + (va ? ' checked' : '') + (editable ? '' : ' disabled') + '>' +
-              '<span class="pe-rec-txt" data-ver="' + escapeHtml_(String(r.id)) + '"><b>' + (comite ? '🖐️ ' + escapeHtml_(comite) : (ICO[r.tipo_geometria] || '📍') + ' ' + escapeHtml_(r.tipo_recurso || 'Recurso')) + '</b>' +
+              '<span class="pe-rec-txt" data-ver="' + escapeHtml_(String(r.id)) + '"><b>' + numRutaHtml_(r, g.color) + (comite ? '🖐️ ' + escapeHtml_(comite) : (ICO[r.tipo_geometria] || '📍') + ' ' + escapeHtml_(r.tipo_recurso || 'Recurso')) + '</b>' +
               '<small>' + escapeHtml_(det || 'Sin descripción') + '</small></span></label>';
           }).join('')) +
           // No activados de la plantilla: se pueden volver a activar
@@ -243,12 +266,12 @@ function renderPanelEmergencia_() {
       marcarRecursosEmergencia_(ids, b.dataset.todos === '1');
     }));
   });
-  // Al ACTIVAR un recurso (check «Va») el mapa se acerca a él para ver su detalle.
+  // 03-12-2026 (pedido del usuario): activar un recurso (check «Va») YA NO mueve el mapa; para ubicarlo se toca su nombre.
   cuerpo.querySelectorAll('input[data-rec]').forEach(chk => chk.addEventListener('change', () => {
-    const id = chk.dataset.rec, activar = chk.checked;
-    marcarRecursosEmergencia_([id], activar);
-    if (activar) ubicarRecursoEmergencia_(id);
+    marcarRecursosEmergencia_([chk.dataset.rec], chk.checked);
   }));
+  // ➕ Agregar una ruta de la planificación tocándola en el mapa (eligiendo la institución)
+  cuerpo.querySelectorAll('[data-pe-agregar]').forEach(b => b.addEventListener('click', () => iniciarAgregarRutaEmergencia_()));
   // CMPC por tipo de recurso: abrir / cerrar cada tipo, marcar todo el tipo y filtro de turno
   cuerpo.querySelectorAll('[data-pe-tipo]').forEach(b => b.addEventListener('click', () => {
     state.peTipoAbierto = state.peTipoAbierto || {};
@@ -337,7 +360,43 @@ async function marcarRecursosEmergencia_(ids, va) {
 }
 /** Modo Emergencia: los recursos no validados se atenúan y SOLO los activados («Va»)
  *  llevan el efecto neón (brillo pulsante y resalte al pasar el mouse). */
+/* ── N° de ruta (03-12-2026, pedido del usuario): cada ruta (línea) del periodo lleva un número «R1, R2…» en el mapa y el mismo
+ * número en el panel, para saber a cuál se refiere. Orden fijo: institución › descripción › id. Solo en el Modo Emergencia. */
+function numerosRutasEmergencia_() {
+  const { recs } = recursosEmergencia_();
+  const lineas = recs.filter(r => r.tipo_geometria === 'linea').sort((a, b) =>
+    String((a.instituciones || {}).nombre || '').localeCompare(String((b.instituciones || {}).nombre || ''), 'es') ||
+    String(a.descripcion || '').localeCompare(String(b.descripcion || ''), 'es', { numeric: true }) || String(a.id).localeCompare(String(b.id)));
+  const m = {}; lineas.forEach((r, i) => { m[String(r.id)] = i + 1; });
+  return m;
+}
+function numRutaHtml_(r, color) {
+  const n = (state.peNum || {})[String(r.id)];
+  return n ? '<span class="pe-num-b" style="--c:' + escapeHtml_(color || '#334155') + '">R' + n + '</span>' : '';
+}
+function dibujarNumerosRutasEmergencia_() {
+  if (state.peNumCapa) { try { map.removeLayer(state.peNumCapa); } catch (e) {} state.peNumCapa = null; }
+  if (state.modoMapa !== 'emergencia') return;
+  const { recs } = recursosEmergencia_(), num = state.peNum = numerosRutasEmergencia_();
+  const capa = L.layerGroup();
+  recs.forEach(r => {
+    const n = num[String(r.id)], fig = recursosMarkersById[r.id];
+    if (!n || !fig || !fig.getLatLngs || state.institucionesOcultas[String(r.institucion_id)]) return;
+    // Punto del medio del tramo más largo
+    let tramos = fig.getLatLngs(); if (!Array.isArray(tramos[0])) tramos = [tramos];
+    const largo = tramos.reduce((a, t) => t.length > a.length ? t : a, []);
+    const pt = largo[Math.floor(largo.length / 2)]; if (!pt) return;
+    const color = (r.instituciones || {}).color_hex || '#334155';
+    L.marker(pt, { zIndexOffset: 800, icon: L.divIcon({ className: '', iconSize: [34, 22], iconAnchor: [17, 11],
+        html: '<span class="pe-num-m" style="--c:' + escapeHtml_(color) + '">R' + n + '</span>' }) })
+      .on('click', () => { try { fig.openPopup(pt); } catch (e) {} })
+      .addTo(capa);
+  });
+  state.peNumCapa = capa.addTo(map);
+}
+
 function aplicarEstiloEmergencia_() {
+  dibujarNumerosRutasEmergencia_();
   if (state.modoMapa !== 'emergencia') return;
   const { recs } = recursosEmergencia_();
   recs.forEach(r => {
@@ -373,8 +432,7 @@ function alternarInstitucionEmergencia_(instId) {
   aplicarEstiloEmergencia_();
   renderPanelEmergencia_();
   const { recs } = recursosEmergencia_();
-  const visibles = [...new Set(recs.map(r => String(r.institucion_id)))].filter(id => !state.institucionesOcultas[id]);
-  if (visibles.length === 1) encuadrarRecursosEmergencia_(recs.filter(r => String(r.institucion_id) === visibles[0]));
+  // 03-12-2026: mostrar / ocultar instituciones ya no mueve el mapa (pedido del usuario); se queda donde está
 }
 function verTodasInstitucionesEmergencia_(ver) {
   const { recs } = recursosEmergencia_();
@@ -382,7 +440,95 @@ function verTodasInstitucionesEmergencia_(ver) {
   aplicarVisibilidadInstituciones_();
   aplicarEstiloEmergencia_();
   renderPanelEmergencia_();
-  if (ver) encuadrarRecursosEmergencia_(recs);
+}
+
+/* ── ➕ AGREGAR UNA RUTA AL PERIODO DESDE EL MAPA (03-12-2026, SQL 211) ──
+ * Muestra en gris punteado las rutas (líneas) de la planificación de la comuna (Normal, Amarilla y Roja, sin repetir) que AÚN NO
+ * están en el Periodo Crítico. Al tocar una se elige la institución que la va a cubrir (por defecto, la de la planificación) y se
+ * agrega al periodo ya activada («Va»). Una ruta de varios tramos entra completa. El mapa no se mueve. */
+state.peAgregar = null;
+async function iniciarAgregarRutaEmergencia_() {
+  if (state.peAgregar) { terminarAgregarRutaEmergencia_(); return; }
+  const { per, recs } = recursosEmergencia_();
+  if (!per || !puedeValidarEmergencia_()) return;
+  mostrarToast_('Cargando las rutas de la planificación…');
+  const { data: planes } = await supabaseClient.from('planes_contingencia').select('id, escenario').eq('ambito', 'comuna').eq('comuna_id', state.activeComunaId);
+  const escDe = {}; (planes || []).forEach(p => { escDe[p.id] = p.escenario; });
+  const ids = Object.keys(escDe);
+  if (!ids.length) { mostrarToast_('Esta comuna no tiene planificación por alerta.'); return; }
+  const { data: pl, error } = await supabaseClient.from('planificacion_recursos_geojson')
+    .select('id, plan_id, institucion_id, tipo_recurso, descripcion, tipo_geometria, geom_geojson').in('plan_id', ids).eq('tipo_geometria', 'linea');
+  if (error) { mostrarToast_('No se pudo leer la planificación: ' + error.message); return; }
+  const ya = new Set();
+  recs.concat(state.recursosNoActivos || []).forEach(r => { const k = claveGeomEmergencia_(r.tipo_geometria, r.geom_geojson, r.lat, r.lng); if (k) ya.add(k); });
+  const porClave = {};
+  (pl || []).forEach(p => {
+    let gj; try { gj = typeof p.geom_geojson === 'string' ? JSON.parse(p.geom_geojson) : p.geom_geojson; } catch (e) { return; }
+    if (!gj || !gj.coordinates) return;
+    const k = claveGeomEmergencia_('linea', gj); if (!k || ya.has(k)) return;
+    if (gj.type === 'MultiLineString' && cadenasLinea_(gj.coordinates).every(c => ya.has(claveGeomEmergencia_('linea', { type: 'LineString', coordinates: c })))) return;
+    if (!porClave[k]) porClave[k] = Object.assign({}, p, { gj, escenarios: [] });
+    if (escDe[p.plan_id] && !porClave[k].escenarios.includes(escDe[p.plan_id])) porClave[k].escenarios.push(escDe[p.plan_id]);
+  });
+  const cand = Object.values(porClave);
+  if (!cand.length) { mostrarToast_('Todas las rutas de la planificación ya están en el periodo.'); return; }
+  const capa = L.featureGroup().addTo(map);
+  cand.forEach(c => {
+    const linea = L.geoJSON(c.gj, { style: { color: '#334155', weight: 6, opacity: .8, dashArray: '10 7' } });
+    linea.on('mouseover', () => linea.setStyle({ color: '#0284C7', weight: 9, opacity: 1, dashArray: null }));
+    linea.on('mouseout', () => linea.setStyle({ color: '#334155', weight: 6, opacity: .8, dashArray: '10 7' }));
+    linea.on('click', ev => { L.DomEvent.stopPropagation(ev); abrirAgregarRutaEmergencia_(c, linea, ev.latlng); });
+    linea.bindTooltip('➕ ' + escapeHtml_(c.descripcion || c.tipo_recurso || 'Ruta') + ' · toca para agregar', { sticky: true });
+    linea.addTo(capa);
+  });
+  state.peAgregar = { capa, cand, comuna: state.activeComunaId };
+  renderPanelEmergencia_();
+  mostrarToast_('➕ ' + cand.length + ' ruta(s) disponibles en gris punteado: toca la que quieras agregar.');
+}
+function terminarAgregarRutaEmergencia_() {
+  if (state.peAgregar && state.peAgregar.capa) { try { map.removeLayer(state.peAgregar.capa); } catch (e) {} }
+  state.peAgregar = null;
+  try { map.closePopup(); } catch (e) {}
+  renderPanelEmergencia_();
+}
+function abrirAgregarRutaEmergencia_(c, linea, latlng) {
+  const insts = (state.instituciones || []).slice().sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+  const html = '<div class="pe-agr-pop"><div class="pe-agr-tit">➕ Agregar ruta al periodo</div>' +
+    '<div class="pe-agr-nom">' + escapeHtml_(c.descripcion || c.tipo_recurso || 'Ruta') + '</div>' +
+    '<div class="pe-agr-det">' + escapeHtml_([c.tipo_recurso, c.escenarios.map(etiquetaEscenario_).join(' · ')].filter(Boolean).join(' · ')) + '</div>' +
+    '<label class="pe-agr-lbl">¿Qué institución la cubre?</label>' +
+    '<select class="pe-agr-sel">' + insts.map(i => '<option value="' + escapeHtml_(i.id) + '"' + (String(i.id) === String(c.institucion_id) ? ' selected' : '') + '>' + escapeHtml_(i.nombre) + '</option>').join('') + '</select>' +
+    '<button class="pe-agr-ok">✅ Agregar y activar</button></div>';
+  const pop = L.popup({ maxWidth: 290, minWidth: 250 }).setLatLng(latlng).setContent(html).openOn(map);
+  const el = pop.getElement(); if (!el) return;
+  el.querySelector('.pe-agr-ok').addEventListener('click', async ev => {
+    const btn = ev.currentTarget, inst = el.querySelector('.pe-agr-sel').value;
+    btn.disabled = true; btn.textContent = 'Agregando…';
+    const args = { p_comuna_id: state.activeComunaId, p_institucion_id: inst, p_fecha_inicio: null, p_fecha_termino: null,
+      p_descripcion: c.descripcion || '', p_periodo_trabajo: 'Jornada completa', p_tipo_recurso: c.tipo_recurso };
+    let res = await supabaseClient.rpc('crear_recurso_linea_geojson', Object.assign({ p_geojson: c.gj }, args));
+    if (res.error && /crear_recurso_linea_geojson|schema cache|does not exist/i.test(res.error.message)) {
+      if (c.gj.type !== 'LineString') { btn.disabled = false; btn.textContent = '✅ Agregar y activar'; mostrarToast_('Falta ejecutar el SQL 211 para agregar rutas de varios tramos sin dividirlas.'); return; }
+      res = await supabaseClient.rpc('crear_recurso_linea', Object.assign({ p_puntos: c.gj.coordinates }, args));
+    }
+    if (res.error) { btn.disabled = false; btn.textContent = '✅ Agregar y activar'; mostrarToast_('No se pudo agregar: ' + res.error.message); return; }
+    const nuevoId = res.data && res.data.id ? String(res.data.id) : null;
+    if (nuevoId) {
+      await supabaseClient.rpc('marcar_recursos_emergencia', { p_ids: [nuevoId], p_va: true });
+      state.vaEmergencia[nuevoId] = { va: true, por: state.perfil.nombre_completo, en: new Date().toISOString() };
+      state.peAbiertas[String(inst)] = true;
+    }
+    map.closePopup();
+    if (state.peAgregar) {
+      state.peAgregar.capa.removeLayer(linea);
+      state.peAgregar.cand = state.peAgregar.cand.filter(x => x !== c);
+      if (!state.peAgregar.cand.length) terminarAgregarRutaEmergencia_();
+    }
+    const nombreInst = (insts.find(i => String(i.id) === String(inst)) || {}).nombre || '';
+    mostrarToast_('✅ Ruta agregada y activada' + (nombreInst ? ' para ' + nombreInst : '') + '.');
+    await loadRecursos(state.activeComunaId, ++comunaRequestToken, null, true);
+    renderPanelEmergencia_();
+  });
 }
 function encuadrarRecursosEmergencia_(recs) {
   let b = null;
@@ -489,6 +635,71 @@ function bloqueTrazabilidad_(t) {
   return html;
 }
 
+/* ── Seleccionar una ruta (o recurso) del periodo EN EL MAPA (03-12-2026, pedido del usuario) ──
+ * En el Modo Emergencia, al tocar una ruta del Periodo Crítico activo su ventana trae arriba: ✅ Va / ✕ No va (el mismo check del panel)
+ * y la institución que la cubre (cambiarla y guardar). Además el panel abre esa institución y resalta la fila. El bloque solo se ve
+ * en el Modo Emergencia (CSS `body.mapa-emergencia`); el texto del botón se actualiza al abrir la ventana. */
+function popupEmergenciaHtml_(r, cerrado) {
+  const per = periodoActivoActual_();
+  if (!per || String(r.id_periodo) !== String(per.id) || cerrado || !puedeValidarEmergencia_()) return '';
+  const insts = (state.instituciones || []).slice().sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+  return '<div class="pe-pop" data-pe-pop="' + escapeHtml_(String(r.id)) + '">' +
+    '<div class="pe-pop-t">🔥 Periodo crítico' + ((state.peNum || {})[String(r.id)] ? ' · Ruta R' + state.peNum[String(r.id)] : '') + '</div>' +
+    '<button class="popup-btn pe-pop-va" data-action="pe-va" data-id="' + escapeHtml_(String(r.id)) + '">✅ Va en la emergencia</button>' +
+    '<label class="pe-pop-l">Institución que la cubre</label>' +
+    '<div class="pe-pop-fila"><select class="pe-pop-inst" data-id="' + escapeHtml_(String(r.id)) + '">' +
+      insts.map(i => '<option value="' + escapeHtml_(i.id) + '"' + (String(i.id) === String(r.institucion_id) ? ' selected' : '') + '>' + escapeHtml_(i.nombre) + '</option>').join('') +
+    '</select><button class="popup-btn" data-action="pe-inst" data-id="' + escapeHtml_(String(r.id)) + '">Guardar</button></div></div>';
+}
+/** Lo llama bindPopupActions_ (js/22) al abrir una ventana: enlaza los botones y marca la ruta en el panel. */
+function enlazarPopupEmergencia_() {
+  if (state.modoMapa !== 'emergencia') return;
+  document.querySelectorAll('.popup-btn[data-action="pe-va"]').forEach(btn => {
+    const id = btn.dataset.id;
+    const pinta = () => { const va = !!(state.vaEmergencia[id] && state.vaEmergencia[id].va);
+      btn.textContent = va ? '✅ Va en la emergencia · tocar para quitar' : '➕ Activar: va en la emergencia'; btn.classList.toggle('on', va); };
+    pinta();
+    btn.onclick = async () => { const va = !(state.vaEmergencia[id] && state.vaEmergencia[id].va); await marcarRecursosEmergencia_([id], va); pinta(); };
+    seleccionarEnPanelEmergencia_(id);
+  });
+  document.querySelectorAll('.popup-btn[data-action="pe-inst"]').forEach(btn => {
+    btn.onclick = async () => {
+      const sel = document.querySelector('.pe-pop-inst[data-id="' + CSS.escape(btn.dataset.id) + '"]'); if (!sel) return;
+      btn.disabled = true; btn.textContent = 'Guardando…';
+      const { error } = await supabaseClient.from('copamiento_recursos').update({ institucion_id: sel.value }).eq('id', btn.dataset.id);
+      btn.disabled = false; btn.textContent = 'Guardar';
+      if (error) { mostrarToast_('No se pudo cambiar la institución: ' + error.message); return; }
+      const nombre = ((state.instituciones || []).find(i => String(i.id) === String(sel.value)) || {}).nombre || '';
+      state.peAbiertas[String(sel.value)] = true;
+      map.closePopup();
+      mostrarToast_('✅ Ahora la cubre ' + nombre + '.');
+      await loadRecursos(state.activeComunaId, ++comunaRequestToken, null, true);
+      renderPanelEmergencia_();
+      seleccionarEnPanelEmergencia_(btn.dataset.id);
+    };
+  });
+}
+/** Abre en el panel la institución del recurso y resalta su fila (sin mover el mapa). */
+function seleccionarEnPanelEmergencia_(id) {
+  const r = (state.recursos || []).find(x => String(x.id) === String(id)); if (!r) return;
+  const instId = String(r.institucion_id || 'sin');
+  // Abre la institución y (en CMPC, que agrupa por tipo) también el tipo del recurso
+  state.peTipoAbierto = state.peTipoAbierto || {};
+  const llaveTipo = instId + '|' + (r.tipo_recurso || 'Sin tipo');
+  if (!state.peAbiertas[instId] || !state.peTipoAbierto[llaveTipo]) {
+    state.peAbiertas[instId] = true; state.peTipoAbierto[llaveTipo] = true;
+    renderPanelEmergencia_();
+  }
+  const panel = document.getElementById('panel-emergencia');
+  if (panel) panel.classList.remove('plegado');
+  const fila = document.querySelector('#pe-cuerpo input[data-rec="' + CSS.escape(String(id)) + '"]');
+  const lab = fila && fila.closest('.pe-rec');
+  if (!lab) return;
+  document.querySelectorAll('#pe-cuerpo .pe-rec.sel').forEach(x => x.classList.remove('sel'));
+  lab.classList.add('sel');
+  lab.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
 function construirPopupRecurso_(r, inst, latRepresentativo, lngRepresentativo) {
   const dias = diasHastaVencimiento_(r.fecha_termino);
   let etiqueta = '';
@@ -513,11 +724,12 @@ function construirPopupRecurso_(r, inst, latRepresentativo, lngRepresentativo) {
     '<div class="popup-row" style="margin-top:6px;color:#0F172A;">' + escapeHtml_(r.descripcion || 'Sin descripción') + '</div>' +
     etiqueta +
     bloqueTrazabilidad_(state.trazaRecursos && state.trazaRecursos[r.id]) +
+    popupEmergenciaHtml_(r, cerrado) +
     (cerrado ? '<div class="popup-row" style="margin-top:6px;font-size:10.5px;color:var(--text-tertiary);">🔒 Periodo cerrado: este recurso no se puede editar' + (esPunto ? ' ni mover' : '') + '.</div>' : '') +
     (puedeEditar && esPunto ? '<div class="popup-row" style="margin-top:6px;font-size:10.5px;color:var(--text-tertiary);">💡 Arrastra el pin en el mapa para reubicarlo</div>' : '') +
     '<div class="popup-actions">' +
     (puedeEditar ? '<button class="popup-btn" data-action="editar" data-id="' + r.id + '">Editar</button>' : '') +
-    (puedeEditar && !esPunto && !cerrado ? '<button class="popup-btn" data-action="editar-forma" data-id="' + r.id + '">✏️ Editar forma</button>' : '') +
+    (puedeEditar && !esPunto && !cerrado && !/MultiLineString/.test(String(r.geom_geojson || '')) ? '<button class="popup-btn" data-action="editar-forma" data-id="' + r.id + '">✏️ Editar forma</button>' : '') +
     (puedeEditar ? '<button class="popup-btn" data-action="eliminar" data-id="' + r.id + '" style="color:#DC2626;">Eliminar</button>' : '') +
     '<button class="popup-btn" data-action="windy" data-lat="' + lat + '" data-lng="' + lng + '">Ver en Windy</button>' +
     '</div>'

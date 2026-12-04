@@ -461,6 +461,8 @@ async function loadPlanificacionRecursosInterno_(comunaId) {
       figura._tipoGeometria = r.tipo_geometria;
       figura._tipoRecurso = r.tipo_recurso || 'Sin tipo';
       figura._pertenencia = pertenenciaDeRecurso_(r);
+      figura._claveEntidad = claveEntidadAlerta_(r);   // simbología: activar / desactivar esta ruta (js/17)
+      figura._nombreLista = textoEtiqFig !== inst.nombre ? textoEtiqFig : (r.descripcion || '');
       if (otra) {
         // Otra comuna del área: atenuada, sin edición y fuera de KPI / filtros de la comuna activa
         if (atenuarOtra) figura.setStyle({ opacity: 0.55, fillOpacity: 0.08, dashArray: r.tipo_geometria === 'linea' ? '10,6' : '6,5' });
@@ -508,6 +510,7 @@ async function loadPlanificacionRecursosInterno_(comunaId) {
           if (!otra) vigilarFiltroEntidad_(mLogo);
           mLogo._tipoRecurso = r.tipo_recurso || 'Sin tipo';
           mLogo._pertenencia = pertenenciaDeRecurso_(r);
+          mLogo._claveEntidad = figura._claveEntidad;
           layerDestino.addLayer(mLogo);
           figura._logoMarker = mLogo;
         } catch(e) {}
@@ -522,6 +525,7 @@ async function loadPlanificacionRecursosInterno_(comunaId) {
             icon: L.divIcon({ className: '', iconSize: [34, 12], iconAnchor: [17, 16], html: semaforoPropagacionHtml_(r.id, escenario, true) }) });
           mSem._esLogoDeFigura = true; mSem._institucionId = r.institucion_id; mSem._institucionNombre = inst.nombre;
           mSem._tipoGeometria = r.tipo_geometria; mSem._tipoRecurso = r.tipo_recurso || 'Sin tipo'; mSem._pertenencia = pertenenciaDeRecurso_(r);
+          mSem._claveEntidad = figura._claveEntidad;
           vigilarFiltroEntidad_(mSem);
           layerDestino.addLayer(mSem);
           figura._semaforoMarker = mSem;
@@ -630,6 +634,8 @@ async function loadPlanificacionRecursosInterno_(comunaId) {
     m._tipoGeometria = 'punto';
     m._tipoRecurso = r.tipo_recurso || 'Sin tipo';
     m._pertenencia = pertenenciaDeRecurso_(r);
+    m._claveEntidad = claveEntidadAlerta_(r);
+    m._nombreLista = r.descripcion || '';
     if (otra) layerDestino.addLayer(m);
     else {
       m._recursoId = r.id;

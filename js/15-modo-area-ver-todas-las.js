@@ -134,6 +134,13 @@ const MENU_MODULOS = [
     nota: () => state.perfil.perfil === 'Administrador' ? '' : 'Sus áreas' },
   { id: 'tab-implementacion', grupo: '🛡️ Prevención', nombre: 'Implementación por comuna', ver: () => puedeImplementacion_(), nivel: () => imPuedeEditar_() ? 'editar' : 'ver' },
   { id: 'tab-appreportes', grupo: '🛡️ Prevención', nombre: 'App de Patrullaje (en vivo, mapa vivo SIG y reportes)', ver: () => puedeReportesApp_(), nivel: () => 'editar' },
+  // 🛰️ Monitor de Patrullaje ▾ (03-12-2026, SQL 210 / 212, js/45): menú propio; GRD de sus comunas y Administrador
+  { id: 'tab-monitorvivo', grupo: '🛰️ Monitor de Patrullaje', nombre: 'Monitor en vivo (patrulleros en terreno y sus reportes)', ver: () => puedeMonitorApp_(),
+    nivel: () => 'ver', nota: () => state.perfil && state.perfil.perfil === 'Administrador' ? 'Todas las comunas' : 'Sus comunas' },
+  { id: 'tab-monitorapp', grupo: '🛰️ Monitor de Patrullaje', nombre: 'Asignación de rutas a patrulleros (con periodo crítico)', ver: () => puedeMonitorApp_(),
+    nivel: () => 'editar', nota: () => state.perfil && state.perfil.perfil === 'Administrador' ? 'Todas las comunas' : 'Sus comunas' },
+  { id: 'tab-monitorpat', grupo: '🛰️ Monitor de Patrullaje', nombre: 'Patrulleros de la App (aprobar solicitudes, suspender cuentas)', ver: () => puedeMonitorApp_(),
+    nivel: () => 'editar', nota: () => state.perfil && state.perfil.perfil === 'Administrador' ? 'Todas las comunas' : 'Sus comunas' },
   { id: 'tab-bosques', grupo: '🛡️ Prevención', nombre: 'Gestión Bosque Recreativo', ver: () => puedeBosques_(), nivel: () => 'editar',
     nota: () => state.perfil.perfil === 'Administrador' ? '' : 'Su alcance' },
   { id: 'tab-agradmin', grupo: '🛡️ Prevención', nombre: 'Administración Agricultores (predios)', ver: () => puedeAdminAgricultores_(),
@@ -192,6 +199,7 @@ function aplicarPermisosMenu_() {
   ver('grupo-agricultores', MENU_MODULOS.some(m => m.grupo === '🌾 Agricultores' && menuVisible_(m)));
   ver('grupo-ppa', MENU_MODULOS.some(m => m.grupo === '📋 PPA' && menuVisible_(m)));
   ver('grupo-bitacora', MENU_MODULOS.some(m => m.grupo === '📋 Bitácora' && menuVisible_(m)));
+  ver('grupo-monitor', MENU_MODULOS.some(m => m.grupo === '🛰️ Monitor de Patrullaje' && menuVisible_(m)));
   // Botón 🔥 Crear Periodo Crítico dentro del mapa del Modo Emergencia
   document.body.classList.toggle('puede-crear-periodo', puedeEditarModulo_('periodo_critico') &&
     ['GRD', 'Administrador', 'Jefe de Área Relacionamiento'].includes(state.perfil && state.perfil.perfil));

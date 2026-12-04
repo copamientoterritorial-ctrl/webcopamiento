@@ -1,0 +1,750 @@
+/* ============ 🛰️ MONITOR DE PATRULLAJE (03-12-2026, SQL 210 / 212) ============
+ * Menú propio «🛰️ Monitor de Patrullaje ▾». Lo ven el GRD (sus comunas) y el Administrador (todas). Tres vistas en un panel:
+ *   📡 Monitor en vivo   (vista monitorvivo) — patrulleros de la App de Patrullaje en terreno (posición, patrullaje en curso, recorrido)
+ *                        y los reportes que van enviando, de una comuna o de TODAS las del usuario; se actualiza cada 20 s sin mover
+ *                        el mapa (RPC monitor_en_vivo, SQL 212).
+ *   🗺️ Asignación de rutas (vista monitorapp) — desde el 04-12-2026 (SQL 213): rutas (líneas) del PERIODO CRÍTICO activo de la comuna,
+ *                        numeradas R1, R2… (mismo orden que Modo Emergencia). Pasar el mouse sobre una ruta abre la asignación
+ *                        (patrulleros de LA MISMA institución); también se puede arrastrar un patrullero de la lista y soltarlo sobre
+ *                        la ruta. UNA ruta por patrullero (asignar otra reemplaza la anterior). Cada patrullero tiene un color: su ruta y
+ *                        su 🚓 laten juntos con ese color + seguimiento en línea.
+ *   📱 Patrulleros       (vista monitorpat) — solicitudes de acceso (el GRD llama y aprueba) y cuentas (suspender / reactivar).
+ * RPC: monitor_en_vivo, monitor_rutas_municipio, monitor_asignar_ruta, monitor_vivo_comuna, app_gestion_patrulleros,
+ *      app_resolver_solicitud, app_usuario_activar (todas revisan app_gestiona_comuna_ en la base). Panel #monitorapp-panel. */
+state.mon = state.mon || { tab: 'vivo', comuna: '', comunaVivo: '', horas: 12, datos: null, vivo: [], gestion: null,
+  envivo: null, mapa: null, capaRutas: null, capaVivo: null, timer: null, cargando: false, ajustado: '', ajustadoVivo: null };
+/** Colores de los patrulleros (su ruta asignada y su 🚓 laten con el mismo color). */
+const MON_COLORES = ['#E11D48', '#2563EB', '#16A34A', '#9333EA', '#EA580C', '#0891B2', '#CA8A04', '#DB2777', '#4F46E5', '#059669', '#B91C1C', '#7C3AED'];
+const MON_LATIDO_MS = 1600; // = duración de la animación .mon-latido (css/04)
+const MON_HOVER_MS = 350;   // pausa antes de abrir la asignación al pasar el mouse
+const MON_VIVO_MS = 20000;
+const MON_TABS = { monitorvivo: 'vivo', monitorapp: 'monitor', monitorpat: 'patrulleros' };
+const MON_VISTA_DE = { vivo: 'monitorvivo', monitor: 'monitorapp', patrulleros: 'monitorpat' };
+
+function puedeMonitorApp_() {
+  const p = state.perfil && state.perfil.perfil;
+  return p === 'Administrador' || p === 'GRD';
+}
+/** Administrador de verdad y sin «Ver como…» activo: solo él ve todas las comunas. */
+function monEsAdminReal_() {
+  return !!(state.perfil && state.perfil.perfil === 'Administrador' && !state.simulacion);
+}
+function monComunas_() {
+  const todas = (state.comunas || []).slice().sort((a, b) => String(a.comuna).localeCompare(String(b.comuna), 'es'));
+  if (state.perfil && state.perfil.perfil === 'Administrador') return todas;
+  const mias = new Set((state.misComunaIds || []).map(String));
+  return todas.filter(c => mias.has(String(c.id)));
+}
+function monHace_(ts) {
+  if (!ts) return 'sin señal';
+  const m = Math.round((Date.now() - new Date(ts).getTime()) / 60000);
+  return m < 1 ? 'ahora' : m < 60 ? 'hace ' + m + ' min' : m < 1440 ? 'hace ' + Math.floor(m / 60) + ' h' : 'hace ' + Math.floor(m / 1440) + ' d';
+}
+function monFecha_(iso) { if (!iso) return ''; const p = String(iso).slice(0, 10).split('-'); return p[2] + '-' + p[1] + '-' + p[0]; }
+
+// ── Panel ───────────────────────────────────────────────────────────────────────────────────────────────
+async function abrirMonitorApp_(vista) {
+  const S = state.mon, p = document.getElementById('monitorapp-panel'); if (!p) return;
+  if (vista && MON_TABS[vista]) S.tab = MON_TABS[vista];
+  const comunas = monComunas_();
+  if (!S.comuna || !comunas.some(c => String(c.id) === String(S.comuna))) S.comuna = state.activeComunaId && comunas.some(c => c.id === state.activeComunaId) ? state.activeComunaId : (comunas[0] && comunas[0].id) || '';
+  if (S.comunaVivo && !comunas.some(c => String(c.id) === String(S.comunaVivo))) S.comunaVivo = '';
+  if (!p.dataset.montado) {
+    p.dataset.montado = '1';
+    p.innerHTML = '<div class="pat-toolbar"><div class="pat-toolbar-left"><strong>🛰️ Monitor de Patrullaje</strong>' +
+        '<div class="sg-vistas" id="mon-tabs"><button data-mon-tab="vivo">📡 En vivo</button><button data-mon-tab="monitor">🗺️ Asignación de rutas</button>' +
+        '<button data-mon-tab="patrulleros">📱 Patrulleros <span id="mon-pend" class="mon-pend" hidden></span></button></div>' +
+        '<select id="mon-comuna" class="admin-search" title="Comuna"></select>' +
+        '<select id="mon-horas" class="admin-search" title="Período que se muestra"><option value="3">Últimas 3 h</option><option value="12">Últimas 12 h</option><option value="24">Últimas 24 h</option></select>' +
+        '<span id="mon-per-chip" class="mon-per-chip" hidden></span></div>' +
+      '<div class="pat-toolbar-right" style="display:flex;gap:8px;align-items:center;"><span class="turnos-estado" id="mon-estado">—</span>' +
+        '<button class="turnos-btn" id="mon-recargar" title="Volver a leer">🔄 Actualizar</button></div></div>' +
+      '<div id="mon-cuerpo" class="mon-cuerpo"></div>';
+    document.getElementById('mon-tabs').onclick = e => { const b = e.target.closest('[data-mon-tab]'); if (b) mostrarVista_(MON_VISTA_DE[b.dataset.monTab]); };
+    document.getElementById('mon-comuna').onchange = e => {
+      if (S.tab === 'vivo') { S.comunaVivo = e.target.value; S.ajustadoVivo = null; S.huellas = {}; S.filtroPat = null; S.ignorados = new Set(); }
+      else { S.comuna = e.target.value; S.ajustado = ''; }
+      monCargar_();
+    };
+    document.getElementById('mon-horas').onchange = e => { S.horas = Number(e.target.value) || 12; monCargar_(); };
+    document.getElementById('mon-recargar').onclick = () => monCargar_();
+  }
+  monPintarFiltros_();
+  await monCargar_();
+  monSuscribirRealtime_();
+  if (!S.timer) S.timer = setInterval(() => {
+    if (document.hidden || !/^monitor/.test(state.vistaActual || '')) return;
+    if (S.tab === 'vivo') monCargarEnVivo_(true);
+    else if (S.tab === 'monitor') monCargarVivo_();
+  }, MON_VIVO_MS);
+}
+function monPintarFiltros_() {
+  const S = state.mon, comunas = monComunas_(), sel = document.getElementById('mon-comuna'); if (!sel) return;
+  const opc = c => '<option value="' + escapeHtml_(c.id) + '">' + escapeHtml_(c.comuna) + '</option>';
+  if (!comunas.length) sel.innerHTML = '<option value="">Sin comunas asignadas</option>';
+  else if (S.tab === 'vivo') { sel.innerHTML = '<option value="">' + (comunas.length > 1 ? 'Todas mis comunas (' + comunas.length + ')' : 'Mi comuna') + '</option>' + comunas.map(opc).join(''); sel.value = S.comunaVivo || ''; }
+  else { sel.innerHTML = comunas.map(opc).join(''); sel.value = S.comuna; }
+  document.getElementById('mon-horas').value = String(S.horas);
+  document.getElementById('mon-horas').style.display = S.tab === 'vivo' ? '' : 'none';
+  const chip = document.getElementById('mon-per-chip'), per = S.datos && S.datos.periodo;
+  if (chip) {
+    chip.hidden = S.tab !== 'monitor' || !S.datos;
+    chip.className = 'mon-per-chip ' + (per ? 'ok' : 'no');
+    chip.textContent = per ? '🔥 ' + (per.nombre || 'Periodo crítico') + ' · ' + monFecha_(per.inicio) + (per.fin ? ' → ' + monFecha_(per.fin) : '') : '⚠️ Sin periodo crítico activo';
+  }
+  document.querySelectorAll('#mon-tabs [data-mon-tab]').forEach(b => b.classList.toggle('on', b.dataset.monTab === S.tab));
+}
+
+async function monCargar_() {
+  const S = state.mon, est = document.getElementById('mon-estado');
+  monPintarFiltros_();
+  if (S.tab === 'vivo') return monCargarEnVivo_(false);
+  if (!S.comuna) { S.datos = null; S.gestion = null; monRender_(); return; }
+  S.cargando = true; if (est) est.textContent = 'Cargando…';
+  try {
+    const [m, g, v] = await Promise.all([
+      supabaseClient.rpc('monitor_rutas_municipio', { p_comuna: S.comuna, p_escenario: null }),
+      supabaseClient.rpc('app_gestion_patrulleros', { p_comuna: S.comuna }),
+      supabaseClient.rpc('monitor_vivo_comuna', { p_comuna: S.comuna })]);
+    const err = m.error || g.error || v.error;
+    if (err) throw err;
+    S.datos = m.data || {}; S.gestion = g.data || {}; S.vivo = v.data || [];
+    if (est) est.textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+  } catch (e) {
+    const msg = (e && e.message) || String(e);
+    S.datos = null;
+    if (est) est.textContent = '⚠️ Error';
+    document.getElementById('mon-cuerpo').innerHTML = '<div class="tb-vacio">' + escapeHtml_(/monitor_rutas_municipio|app_gestion|schema cache|does not exist/i.test(msg)
+      ? 'Falta ejecutar el SQL 210 en la base de datos.' : 'No se pudieron leer los datos: ' + msg) + '</div>';
+    S.cargando = false; return;
+  } finally { S.cargando = false; }
+  monRender_();
+}
+async function monCargarVivo_() {
+  const S = state.mon; if (!S.comuna || S.cargando) return;
+  const { data, error } = await supabaseClient.rpc('monitor_vivo_comuna', { p_comuna: S.comuna });
+  if (error) return;
+  S.vivo = data || [];
+  monDibujarVivo_(); monRenderLista_();
+  const est = document.getElementById('mon-estado'); if (est) est.textContent = '📡 En vivo · ' + new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function monRender_() {
+  const S = state.mon, cu = document.getElementById('mon-cuerpo'); if (!cu) return;
+  monPintarFiltros_();
+  const nPend = ((S.gestion && S.gestion.solicitudes) || []).length, pill = document.getElementById('mon-pend');
+  if (pill) { pill.hidden = !nPend; pill.textContent = nPend; }
+  if (S.tab === 'vivo') return monRenderEnVivo_(cu);
+  if (!S.comuna) { cu.innerHTML = '<div class="tb-vacio">No tienes comunas asignadas. El Administrador las asigna en 👥 Usuarios.</div>'; return; }
+  if (!S.datos) return;
+  if (S.tab === 'patrulleros') return monRenderPatrulleros_(cu);
+  monRenderMonitor_(cu);
+}
+
+// ── Mapas del monitor: 🛰️ Imagen / ⬜ Blanco, límite de la comuna con lo de afuera opaco, sectores (04-12-2026) ──────────
+const MON_ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+function monBase_(tipo) {
+  if (tipo === 'blanco') return L.layerGroup([
+    L.tileLayer(MON_ESRI + 'Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 16 }),
+    L.tileLayer(MON_ESRI + 'Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 16 })]);
+  return L.layerGroup([
+    L.tileLayer(MON_ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18 }),
+    L.tileLayer(MON_ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18, opacity: .8 })]);
+}
+/** Crea el mapa con selector de mapa base (se recuerda por vista en state.mon.bases) y capas opcionales. */
+function monCrearMapa_(idDiv, vista, porDefecto, overlays) {
+  const S = state.mon; S.bases = S.bases || {};
+  const elegido = S.bases[vista] || porDefecto;
+  // Sin vista inicial: el primer encuadre lo fija quien dibuja (monFijarVista_). Partir en un zoom y saltar a otro al crear el mapa
+  // dejaba pegado el nivel de mosaicos inicial (etiquetas gigantes de «Mulchén» sobre el mapa blanco).
+  const map = L.map(idDiv, { attributionControl: false });
+  const bases ={ '🛰️ Imagen': monBase_('imagen'), '⬜ Blanco': monBase_('blanco') };
+  (elegido === 'blanco' ? bases['⬜ Blanco'] : bases['🛰️ Imagen']).addTo(map);
+  map.createPane('monMascara'); map.getPane('monMascara').style.zIndex = 350; map.getPane('monMascara').style.pointerEvents = 'none';
+  map.createPane('monSectores'); map.getPane('monSectores').style.zIndex = 360; map.getPane('monSectores').style.pointerEvents = 'none';
+  L.control.layers(bases, overlays || {}, { position: 'topright', collapsed: false }).addTo(map);
+  map.on('baselayerchange', e => { S.bases[vista] = /Blanco/.test(e.name) ? 'blanco' : 'imagen'; monAjustarMascara_(map); });
+  map._monVista = vista;
+  map.on('moveend', () => {
+    S.vistas = S.vistas || {};
+    S.vistas[vista + '|' + ((vista === 'vivo' ? S.comunaVivo : S.comuna) || '*')] = { c: map.getCenter(), z: map.getZoom() };
+  });
+  return map;
+}
+/** Primer encuadre de un mapa recién creado: límites si los hay; si no, el centro de la comuna o la región. */
+function monFijarVista_(map, bounds, comunaId) {
+  if (bounds && bounds.isValid && bounds.isValid()) { map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14, animate: false }); return; }
+  if (map._loaded) return;
+  const g = (state.mon.vistas || {})[map._monVista + '|' + (comunaId || '*')];   // volver a la pestaña = misma vista que se dejó
+  if (g) { map.setView(g.c, g.z, { animate: false }); return; }
+  const c = (state.comunas || []).find(x => String(x.id) === String(comunaId));
+  if (c && c.lat && c.lng) map.setView([c.lat, c.lng], 11, { animate: false }); else map.setView([-37.8, -72.7], 9, { animate: false });
+}
+async function monLimiteComuna_(id) {
+  const S = state.mon; S.limites = S.limites || {};
+  if (id in S.limites) return S.limites[id];
+  try {
+    const { data } = await supabaseClient.from('v_comunas_limite').select('id, comuna, geometry').eq('id', id).maybeSingle();
+    let g = data && data.geometry; if (typeof g === 'string') g = JSON.parse(g);
+    S.limites[id] = g || null;
+  } catch (e) { S.limites[id] = null; }
+  return S.limites[id];
+}
+/** Límite de las comunas y todo lo de AFUERA opaco (polígono del mundo con un hueco por comuna). Devuelve los límites o null. */
+async function monDibujarComunas_(map, ids, grupo) {
+  ids = [...new Set((ids || []).filter(Boolean).map(String))].slice(0, 40);
+  const geoms = await Promise.all(ids.map(monLimiteComuna_));
+  if (state.mon.mapa !== map) return null;
+  grupo.clearLayers();
+  const huecos = [], aLL = a => a.map(p => [p[1], p[0]]);
+  geoms.forEach(g => poligonosDeGeometria_(g).forEach(p => { if (p && p[0]) huecos.push(aLL(p[0])); }));
+  if (!huecos.length) return null;
+  const mundo = [[-89.9, -179.9], [-89.9, 179.9], [89.9, 179.9], [89.9, -179.9]];
+  map._monMascara = L.polygon([mundo, ...huecos], { pane: 'monMascara', stroke: false, fillOpacity: .5, interactive: false }).addTo(grupo);
+  monAjustarMascara_(map);
+  const contorno = L.featureGroup();
+  geoms.forEach(g => { if (g) {
+    L.geoJSON(g, { pane: 'monMascara', style: { color: '#FFFFFF', weight: 6, opacity: .9, fill: false }, interactive: false }).addTo(contorno);
+    L.geoJSON(g, { pane: 'monMascara', style: { color: '#EA580C', weight: 3, opacity: 1, fill: false }, interactive: false }).addTo(contorno);
+  } });
+  contorno.addTo(grupo);
+  return contorno.getBounds();
+}
+/** Opacidad de lo de afuera según el mapa base (más oscuro sobre la imagen, gris sobre el blanco). */
+function monAjustarMascara_(map) {
+  const m = map && map._monMascara; if (!m) return;
+  const blanco = (state.mon.bases || {})[map._monVista] === 'blanco' || (!(state.mon.bases || {})[map._monVista] && map._monVista === 'vivo');
+  m.setStyle({ fillColor: blanco ? '#64748B' : '#0F172A', fillOpacity: blanco ? .45 : .6 });
+}
+/** 🗺️ Sectores de las Áreas de Relacionamiento que tocan la zona (capa de la BD, en caché por sesión). */
+async function monDibujarSectores_(map, grupo, limites) {
+  let res; try { res = await obtenerCapasArea_(); } catch (e) { return; }
+  const feats = res && res.ok && res.areaRelacionamiento && res.areaRelacionamiento.data && res.areaRelacionamiento.data.features;
+  if (!feats || state.mon.mapa !== map) return;
+  const zona = limites && limites.isValid() ? limites.pad(0.05) : map.getBounds();
+  grupo.clearLayers();
+  feats.forEach(f => {
+    let capa; try { capa = L.geoJSON(f); } catch (e) { return; }
+    const b = capa.getBounds(); if (!b.isValid() || !b.intersects(zona)) return;
+    const p = f.properties || {}, nom = p.SECTOR || p.sector || p.NOMBRE || p.nombre || '';
+    L.geoJSON(f, { pane: 'monSectores', interactive: false, style: { color: '#7C3AED', weight: 2, dashArray: '6 4', fillColor: '#A78BFA', fillOpacity: .06 } })
+      .eachLayer(l => { if (nom) l.bindTooltip(escapeHtml_(String(nom)), { permanent: true, direction: 'center', className: 'mon-sec-et' }); l.addTo(grupo); });
+  });
+}
+
+// ── ⚡ Tiempo real (SQL 214): posiciones GPS y reportes de la App de Patrullaje ───────────────────────────
+function monSuscribirRealtime_() {
+  const S = state.mon; if (S.canal || !supabaseClient.channel) return;
+  try {
+    S.canal = supabaseClient.channel('monitor-patrullaje')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'app_sesiones_gps' }, ev => monRtGps_(ev.new || {}))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_reportes' }, () => monRtRefrescar_(700))
+      .subscribe(estado => { S.enVivoRt = estado === 'SUBSCRIBED'; monPintarEstadoRt_(); });
+  } catch (e) { S.canal = null; /* sin tiempo real: queda la consulta cada 20 s */ }
+}
+function monPintarEstadoRt_() {
+  const est = document.getElementById('mon-estado'); if (!est) return;
+  const h = new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  est.textContent = (state.mon.enVivoRt ? '⚡ Tiempo real · ' : '📡 Cada 20 s · ') + h;
+}
+function monRtRefrescar_(ms) {
+  const S = state.mon; clearTimeout(S.rtT);
+  S.rtT = setTimeout(() => {
+    if (document.hidden || !/^monitor/.test(state.vistaActual || '')) return;
+    if (S.tab === 'vivo') monCargarEnVivo_(true); else if (S.tab === 'monitor') monCargarVivo_();
+  }, ms);
+}
+/** Llega un punto GPS: se mueve el 🚓 y se alarga su huella al instante, sin volver a consultar. */
+function monRtGps_(g) {
+  const S = state.mon; if (!g.usuario_id || g.lat == null || !/^monitor/.test(state.vistaActual || '')) return;
+  if (S.tab === 'monitor') { if ((S.vivo || []).some(v => v.id === g.usuario_id)) monRtRefrescar_(1500); return; }
+  if (S.tab !== 'vivo' || !S.envivo) return;
+  const p = (S.envivo.patrulleros || []).find(x => x.id === g.usuario_id);
+  if (!p) {   // patrullero que aún no está en el mapa: una consulta (si no es de mis comunas, se ignora en adelante)
+    S.ignorados = S.ignorados || new Set();
+    if (!S.ignorados.has(g.usuario_id)) { S.pendienteRt = g.usuario_id; monRtRefrescar_(800); }
+    return;
+  }
+  const ll = [Number(g.lat), Number(g.lng)];
+  p.lat = ll[0]; p.lng = ll[1]; p.visto = g.registrado_en || new Date().toISOString();
+  S.huellas = S.huellas || {};
+  const h = S.huellas[p.id] = S.huellas[p.id] || [];
+  const ult = h[h.length - 1];
+  if (!ult || ult[0] !== ll[0] || ult[1] !== ll[1]) { h.push(ll); const lin = (S.lineasHuella || {})[p.id]; if (lin) lin.forEach(l => l.addLatLng(ll)); }
+  const m = (S.marcasVivo || {})['p:' + p.id];
+  if (m) m.setLatLng(ll); else monDibujarEnVivo_();
+  clearTimeout(S.rtLado); S.rtLado = setTimeout(monRenderLadoVivo_, 1500);
+  monPintarEstadoRt_();
+}
+
+// ── 📡 Monitor en vivo ──────────────────────────────────────────────────────────────────────────────────
+async function monCargarEnVivo_(refresco) {
+  const S = state.mon, est = document.getElementById('mon-estado');
+  if (!monComunas_().length) { S.envivo = null; monRender_(); return; }
+  if (!refresco) { S.ignorados = new Set(); if (est) est.textContent = 'Cargando…'; }
+  const [v, g] = await Promise.all([
+    supabaseClient.rpc('monitor_en_vivo', { p_comuna: S.comunaVivo || null, p_horas: S.horas }),
+    refresco ? Promise.resolve({ data: S.gestion }) : supabaseClient.rpc('app_gestion_patrulleros', { p_comuna: S.comunaVivo || null })]);
+  if (v.error) {
+    if (refresco) return;
+    const msg = v.error.message || '';
+    if (est) est.textContent = '⚠️ Error';
+    document.getElementById('mon-cuerpo').innerHTML = '<div class="tb-vacio">' + escapeHtml_(/monitor_en_vivo|schema cache|does not exist/i.test(msg)
+      ? 'Falta ejecutar el SQL 212 en la base de datos.' : 'No se pudieron leer los datos: ' + msg) + '</div>';
+    return;
+  }
+  S.envivo = v.data || { patrulleros: [], reportes: [] };
+  if (!g.error) S.gestion = g.data || S.gestion;
+  // 03-12-2026 (regla del usuario): el GRD ve SOLO los patrulleros de su(s) comuna(s). La base ya lo limita para un GRD real; esto
+  // cubre también «Ver como… › GRD» (la sesión sigue siendo la del Administrador y la base le devolvería todas las comunas).
+  if (!monEsAdminReal_()) {
+    const ids = new Set(monComunas_().map(c => String(c.id))), nombres = new Set(monComunas_().map(c => String(c.comuna)));
+    S.envivo.patrulleros = (S.envivo.patrulleros || []).filter(p => ids.has(String(p.comuna_id)));
+    S.envivo.reportes = (S.envivo.reportes || []).filter(r => nombres.has(String(r.comuna)));
+    if (S.gestion) {
+      S.gestion.solicitudes = (S.gestion.solicitudes || []).filter(s => ids.has(String(s.comuna_id)));
+      S.gestion.usuarios = (S.gestion.usuarios || []).filter(u => ids.has(String(u.comuna_id)));
+    }
+  }
+  // Huella: se conserva lo recorrido aunque el servidor entregue menos (sin patrullaje en curso) y se suma lo que llega en tiempo real
+  S.huellas = S.huellas || {};
+  (S.envivo.patrulleros || []).forEach(p => {
+    const prev = S.huellas[p.id] || [], srv = (p.rastro || []).map(c => [Number(c[0]), Number(c[1])]);
+    let h = srv.length >= prev.length ? srv : prev;
+    if (p.lat != null) { const u = h[h.length - 1]; if (!u || u[0] !== Number(p.lat) || u[1] !== Number(p.lng)) h = h.concat([[Number(p.lat), Number(p.lng)]]); }
+    S.huellas[p.id] = h;
+  });
+  if (S.pendienteRt && !(S.envivo.patrulleros || []).some(p => p.id === S.pendienteRt)) { (S.ignorados = S.ignorados || new Set()).add(S.pendienteRt); }
+  S.pendienteRt = null;
+  if (S.filtroPat && !(S.envivo.patrulleros || []).some(p => p.id === S.filtroPat)) S.filtroPat = null;
+  monPintarEstadoRt_();
+  if (refresco && S.mapa && document.getElementById('mon-mapa-vivo')) { monDibujarEnVivo_(); monRenderLadoVivo_(); }
+  else monRender_();
+}
+function monEstadoPat_(p) {
+  const min = p.visto ? (Date.now() - new Date(p.visto).getTime()) / 60000 : Infinity;
+  if (p.turno && min <= 5) return { t: 'Patrullando ahora', c: '#16A34A', k: 'ok' };
+  if (p.turno) return { t: 'Patrullando · sin señal ' + monHace_(p.visto), c: '#D97706', k: 'demora' };
+  if (p.lat != null) return { t: 'Sin patrullaje en curso', c: '#64748B', k: 'off' };
+  return { t: 'Solo reportes', c: '#94A3B8', k: 'rep' };
+}
+/** Color fijo de cada patrullero en el monitor en vivo (según su id): su 🚓, su onda y su huella. */
+function monColorId_(id) {
+  let h = 0; String(id || '').split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) >>> 0; });
+  return MON_COLORES[h % MON_COLORES.length];
+}
+function monRenderEnVivo_(cu) {
+  const S = state.mon;
+  if (!monComunas_().length) { cu.innerHTML = '<div class="tb-vacio">No tienes comunas asignadas. El Administrador las asigna en 👥 Usuarios.</div>'; return; }
+  if (!S.envivo) { cu.innerHTML = '<div class="tb-vacio">Cargando…</div>'; return; }
+  if (S.mapa) { try { S.mapa.remove(); } catch (e) {} S.mapa = null; }
+  cu.innerHTML = '<div id="mon-kpis" class="mon-kpis"></div><div class="mon-grid"><div class="mon-mapa-wrap"><div id="mon-mapa-vivo" class="mon-mapa-abs"></div></div>' +
+    '<aside class="mon-lado" id="mon-lado-vivo"></aside></div>';
+  S.capaComunaVivo = L.layerGroup(); S.capaHuella = L.featureGroup(); S.capaRep = L.featureGroup();
+  const map = S.mapa = monCrearMapa_('mon-mapa-vivo', 'vivo', 'blanco',
+    { '🏘️ Límite de la comuna': S.capaComunaVivo, '👣 Huella del recorrido': S.capaHuella, '📝 Reportes': S.capaRep });
+  S.capaComunaVivo.addTo(map); S.capaHuella.addTo(map); S.capaRep.addTo(map);
+  S.capaVivo = L.featureGroup().addTo(map);
+  S.marcasVivo = {};
+  map.on('popupopen', ev => {
+    const el = ev.popup.getElement && ev.popup.getElement(); if (!el) return;
+    el.querySelectorAll('[data-mon-filtro]').forEach(b => b.onclick = () => { monFiltrarPat_(b.dataset.monFiltro); map.closePopup(); });
+  });
+  setTimeout(() => map.invalidateSize(), 60);
+  monDibujarEnVivo_();
+  monRenderLadoVivo_();
+  const ids = S.comunaVivo ? [S.comunaVivo]
+    : monEsAdminReal_() ? (S.envivo.patrulleros || []).map(p => p.comuna_id) : monComunas_().map(c => c.id);
+  monDibujarComunas_(map, ids, S.capaComunaVivo).then(b => {
+    const clave = S.comunaVivo || '*';
+    if (!b || !b.isValid() || S.ajustadoLimVivo === clave || state.mon.mapa !== map) return;
+    S.ajustadoLimVivo = clave;
+    if (S.comunaVivo || !S.ajustadoConPuntos) map.fitBounds(b, { padding: [20, 20] });
+  });
+}
+/** Ver solo los reportes (y resaltar la huella) de un patrullero; null = todos. */
+function monFiltrarPat_(id) {
+  const S = state.mon;
+  S.filtroPat = id && S.filtroPat !== id ? id : null;
+  monDibujarEnVivo_(); monRenderLadoVivo_();
+  const m = S.filtroPat && (S.marcasVivo || {})['p:' + S.filtroPat];
+  if (m && S.mapa) S.mapa.panTo(m.getLatLng());
+}
+function monDibujarEnVivo_() {
+  const S = state.mon, map = S.mapa, E = S.envivo || {}; if (!map || !S.capaVivo) return;
+  const pop = map._popup, popAbierto = pop && pop.isOpen && pop.isOpen();
+  S.capaVivo.clearLayers(); S.capaHuella.clearLayers(); if (!popAbierto) S.capaRep.clearLayers();
+  Object.keys(S.marcasVivo || {}).forEach(k => { if (k[0] === 'p' || !popAbierto) delete S.marcasVivo[k]; });
+  S.marcasVivo = S.marcasVivo || {}; S.lineasHuella = {};
+  const reps = E.reportes || [], filtro = S.filtroPat;
+  (E.patrulleros || []).forEach(p => {
+    const col = monColorId_(p.id), sel = filtro === p.id, tenue = filtro && !sel;
+    const h = (S.huellas || {})[p.id] || [];
+    if (h.length > 1) {
+      S.lineasHuella[p.id] = [
+        L.polyline(h, { color: '#FFFFFF', weight: sel ? 10 : 7, opacity: tenue ? .2 : .9, interactive: false }).addTo(S.capaHuella),
+        L.polyline(h, { color: col, weight: sel ? 6 : 4, opacity: tenue ? .25 : 1, interactive: false }).addTo(S.capaHuella)];
+      L.circleMarker(h[0], { radius: 4, color: col, weight: 2, fillColor: '#FFFFFF', fillOpacity: 1, opacity: tenue ? .3 : 1, interactive: false })
+        .bindTooltip('Inicio de la huella').addTo(S.capaHuella);
+    }
+    if (p.lat == null) return;
+    const e = monEstadoPat_(p), propios = reps.filter(r => r.usuario_id === p.id);
+    const m = L.marker([p.lat, p.lng], { zIndexOffset: sel ? 2000 : 1000, opacity: tenue ? .45 : 1,
+        icon: L.divIcon({ className: 'mon-vivo-ico mon-sonar-ico', iconSize: [34, 34], iconAnchor: [17, 17],
+          html: '<i class="mon-sonar' + (e.k === 'ok' ? '' : ' lento') + '" style="--c:' + col + '"></i><i class="mon-sonar b' + (e.k === 'ok' ? '' : ' lento') + '" style="--c:' + col + '"></i>' +
+            '<span style="--c:' + col + '">🚓</span>' }) })
+      .bindTooltip(escapeHtml_((p.nombre || 'Patrullero').split(' ')[0]), { permanent: true, direction: 'top', offset: [0, -16], className: 'mon-et' })
+      .bindPopup('<b>🚓 ' + escapeHtml_(p.nombre || 'Patrullero') + '</b><br><small>' + escapeHtml_([p.institucion, p.comuna].filter(Boolean).join(' · ')) + '</small><br>' +
+        '<span style="color:' + e.c + ';font-weight:700;">' + e.t + '</span><br><small>Última señal ' + monHace_(p.visto) +
+        (p.turno ? ' · ' + escapeHtml_(p.turno.ruta_nombre || 'patrullaje libre') + (p.turno.km ? ' · ' + Number(p.turno.km).toFixed(1) + ' km' : '') : '') + '</small>' +
+        '<br><small>📞 ' + escapeHtml_(p.telefono || '') + '</small>' +
+        '<div class="mon-pop-reps"><b>📝 Sus reportes (' + propios.length + ')</b>' +
+        (propios.length ? propios.slice(0, 5).map(r => '<div>' + escapeHtml_((r.icono || '⚠️') + ' ' + (r.tipo || 'Reporte')) + ' · <small>' + monHace_(r.creado_en) + '</small></div>').join('')
+          : '<div><small>Sin reportes en las últimas ' + S.horas + ' h.</small></div>') + '</div>' +
+        '<button class="turnos-btn" data-mon-filtro="' + escapeHtml_(p.id) + '">' + (sel ? '✕ Ver todos los reportes' : '🔎 Ver solo lo de ' + escapeHtml_((p.nombre || 'él').split(' ')[0])) + '</button>')
+      .addTo(S.capaVivo);
+    S.marcasVivo['p:' + p.id] = m;
+  });
+  if (!popAbierto) reps.forEach(r => {
+    if (r.lat == null || r.lng == null || (filtro && r.usuario_id !== filtro)) return;
+    const urg = r.urgencia === 'urgente', reciente = r.creado_en && (Date.now() - new Date(r.creado_en).getTime()) < 30 * 60000;
+    const m = L.marker([r.lat, r.lng], { zIndexOffset: urg ? 900 : 500, icon: L.divIcon({ className: 'mon-rep-ico', iconSize: [30, 30], iconAnchor: [15, 28],
+        html: '<span style="--c:' + escapeHtml_(r.color || '#DC2626') + ';--p:' + monColorId_(r.usuario_id) + '" class="' + (urg ? 'urg ' : '') + (reciente ? 'nuevo' : '') + '">' + escapeHtml_(r.icono || '⚠️') + '</span>' }) })
+      .bindPopup('<b>' + escapeHtml_((r.icono || '⚠️') + ' ' + (r.tipo || 'Reporte')) + '</b>' + (urg ? ' <span style="color:#DC2626;font-weight:800;">URGENTE</span>' : '') +
+        '<br>' + escapeHtml_(r.descripcion || '') + '<br><small>👤 ' + escapeHtml_(r.nombre || '') + ' · ' + escapeHtml_(r.institucion || '') + '</small>' +
+        '<br><small>🕒 ' + new Date(r.creado_en).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) + ' (' + monHace_(r.creado_en) + ')' + (r.foto ? ' · 📷 con foto' : '') + ' · ' + escapeHtml_(r.estado || '') + '</small>')
+      .addTo(S.capaRep);
+    S.marcasVivo['r:' + r.id] = m;
+  });
+  // Con «todas mis comunas»: encuadre en los patrulleros y reportes SOLO la primera vez; los refrescos no mueven el mapa
+  const clave = S.comunaVivo || '*';
+  if (S.ajustadoVivo !== clave) {
+    S.ajustadoVivo = clave; S.ajustadoConPuntos = false;
+    if (!S.comunaVivo) {
+      const b = L.featureGroup([S.capaVivo, S.capaRep]).getBounds();
+      if (b.isValid()) { monFijarVista_(map, b); S.ajustadoConPuntos = true; }
+    }
+  }
+  if (!map._loaded) monFijarVista_(map, null, S.comunaVivo);
+}
+function monRenderLadoVivo_() {
+  const S = state.mon, E = S.envivo || {}, el = document.getElementById('mon-lado-vivo'), k = document.getElementById('mon-kpis'); if (!el) return;
+  const pats = E.patrulleros || [], todos = E.reportes || [], filtro = S.filtroPat;
+  const reps = filtro ? todos.filter(r => r.usuario_id === filtro) : todos;
+  const ahora = pats.filter(p => monEstadoPat_(p).k === 'ok').length, enTurno = pats.filter(p => p.turno).length;
+  const urg = todos.filter(r => r.urgencia === 'urgente').length;
+  if (k) k.innerHTML = [['🚓', ahora, 'Patrullando ahora', '#16A34A'], ['🛣️', enTurno, 'Con patrullaje iniciado', '#2563EB'],
+    ['📝', todos.length, 'Reportes (' + S.horas + ' h)', '#7C3AED'], ['🚨', urg, 'Urgentes', urg ? '#DC2626' : '#94A3B8']]
+    .map(([i, n, t, c]) => '<div class="mon-kpi" style="--c:' + c + '"><b>' + i + ' ' + n + '</b><span>' + t + '</span></div>').join('');
+  const nomFiltro = filtro ? ((pats.find(p => p.id === filtro) || {}).nombre || 'Patrullero') : '';
+  el.innerHTML = '<div class="mon-lista-t">Patrulleros en terreno (' + pats.length + ') <small style="font-weight:400;">· toca uno para ver sus reportes</small></div>' +
+    (pats.length ? pats.map(p => { const e = monEstadoPat_(p), n = todos.filter(r => r.usuario_id === p.id).length;
+      return '<button class="mon-u' + (filtro === p.id ? ' sel' : '') + '" data-mon-pat="' + escapeHtml_(p.id) + '" style="--c:' + e.c + '">' +
+        '<span class="mon-u-p mon-sonar-dot' + (e.k === 'ok' ? '' : ' lento') + '" style="background:' + monColorId_(p.id) + ';--c:' + monColorId_(p.id) + '"></span>' +
+        '<span class="mon-u-t"><b>' + escapeHtml_(p.nombre || p.telefono || 'Patrullero') + '</b>' +
+        '<small>' + escapeHtml_([p.institucion, S.comunaVivo ? '' : p.comuna].filter(Boolean).join(' · ')) + '</small><small>' + e.t + ' · ' + monHace_(p.visto) + '</small>' +
+        '<small>' + (p.turno ? '🛣️ ' + escapeHtml_(p.turno.ruta_nombre || 'Patrullaje libre') + ' · ' : '') + '📝 ' + n + ' reporte(s)</small></span></button>'; }).join('')
+      : '<div class="mon-vacio">Ningún patrullero ha enviado señal o reportes en las últimas ' + S.horas + ' h.</div>') +
+    '<div class="mon-lista-t" style="margin-top:12px;">' + (filtro ? '📝 Reportes de ' + escapeHtml_(nomFiltro) + ' (' + reps.length + ') <button class="turnos-btn" id="mon-ver-todos">✕ Ver todos</button>' : 'Últimos reportes') + '</div>' +
+    (reps.length ? reps.slice(0, 60).map(r => '<button class="mon-rep' + (r.urgencia === 'urgente' ? ' urg' : '') + '" data-mon-ir="r:' + escapeHtml_(r.id) + '" style="--c:' + escapeHtml_(r.color || '#DC2626') + '">' +
+        '<span class="mon-rep-i">' + escapeHtml_(r.icono || '⚠️') + '</span><span class="mon-u-t"><b>' + escapeHtml_(r.tipo || 'Reporte') + (r.urgencia === 'urgente' ? ' · 🚨' : '') + '</b>' +
+        '<small>' + escapeHtml_(r.descripcion || '') + '</small><small>' + escapeHtml_(r.nombre || '') + ' · ' + monHace_(r.creado_en) + (r.foto ? ' · 📷' : '') + '</small></span></button>').join('')
+      : '<div class="mon-vacio">' + (filtro ? 'Este patrullero no tiene reportes' : 'Sin reportes') + ' en las últimas ' + S.horas + ' h.</div>');
+  const vt = document.getElementById('mon-ver-todos'); if (vt) vt.onclick = () => monFiltrarPat_(null);
+  el.querySelectorAll('[data-mon-pat]').forEach(b => b.onclick = () => {
+    const id = b.dataset.monPat, m = (S.marcasVivo || {})['p:' + id];
+    monFiltrarPat_(id);
+    if (S.filtroPat && m && S.mapa) S.mapa.setView(m.getLatLng(), Math.max(S.mapa.getZoom(), 14));
+    else if (S.filtroPat && !m) mostrarToast_('Sin ubicación en el período: se muestran solo sus reportes.');
+  });
+  el.querySelectorAll('[data-mon-ir]').forEach(b => b.onclick = () => {
+    const m = (S.marcasVivo || {})[b.dataset.monIr];
+    if (m && S.mapa) { S.mapa.setView(m.getLatLng(), Math.max(S.mapa.getZoom(), 15)); m.openPopup(); }
+    else mostrarToast_('Sin ubicación para mostrar en el mapa.');
+  });
+}
+
+
+// ── 🗺️ Asignación de rutas (periodo crítico, SQL 213) ──────────────────────────────────────────────────
+/** Rutas del periodo numeradas R1, R2… con el mismo orden que Modo Emergencia (institución › descripción › id, js/21
+ *  `numerosRutasEmergencia_`). Si el periodo tiene la selección guardada se muestran solo las que «Van» (y las ya asignadas). */
+function monRutas_() {
+  const S = state.mon, per = S.datos && S.datos.periodo;
+  const todas = ((S.datos && S.datos.rutas) || []).slice().sort((a, b) =>
+    String(a.institucion || '').localeCompare(String(b.institucion || ''), 'es') ||
+    String(a.descripcion || '').localeCompare(String(b.descripcion || ''), 'es', { numeric: true }) || String(a.id).localeCompare(String(b.id)));
+  todas.forEach((r, i) => { r.num = 'R' + (i + 1); });
+  if (per && per.seleccion_guardada && todas.some(r => r.va)) return todas.filter(r => r.va || (r.asignados || []).length);
+  return todas;
+}
+/** Color fijo de cada patrullero (orden de la lista de la comuna). */
+function monColorUsuario_(id) {
+  const us = (state.mon.datos && state.mon.datos.usuarios) || [], i = us.findIndex(u => u.id === id);
+  return MON_COLORES[(i < 0 ? 0 : i) % MON_COLORES.length];
+}
+function monRutaDe_(idUsuario) { return monRutas_().find(r => (r.asignados || []).includes(idUsuario)) || null; }
+/** Retraso negativo común, aplicado AL CREAR cada elemento: fase = Date.now() mod MON_LATIDO_MS → rutas y 🚓 laten al mismo compás
+ *  aunque se dibujen en momentos distintos (los 🚓 se redibujan cada 20 s; las rutas solo al asignar). */
+function monLatidoDelay_() { return '-' + (Date.now() % MON_LATIDO_MS) + 'ms'; }
+function monMismaInst_(u, r) { return (u.institucion_id && u.institucion_id === r.institucion_id) || monInstIgual_(u.institucion, r.institucion); }
+
+function monRenderMonitor_(cu) {
+  const S = state.mon, per = S.datos.periodo;
+  const sin213 = (per && !('seleccion_guardada' in per)) || ((S.datos.rutas || [])[0] && !('va' in S.datos.rutas[0]));
+  if (S.mapa) { try { S.mapa.remove(); } catch (e) {} S.mapa = null; }
+  cu.innerHTML = '<div class="mon-grid"><div class="mon-mapa-wrap"><div id="mon-mapa"></div></div><aside class="mon-lado">' +
+    (sin213 ? '<div class="mon-per no"><b>⚠️ Falta el SQL 213</b><span>Ejecuta sql/pendientes/213_asignador_rutas_periodo_critico.sql para asignar las rutas del periodo crítico.</span></div>' : '') +
+    (per ? '<div class="mon-per ok"><b>🔥 Periodo crítico activo</b><span>' + escapeHtml_(per.nombre || '') + '</span><small>' + monFecha_(per.inicio) + (per.fin ? ' → ' + monFecha_(per.fin) : '') +
+           ' · ' + monRutas_().length + ' ruta(s)' + (per.seleccion_guardada ? ' que van' : '') + '</small></div>'
+         : '<div class="mon-per no"><b>⚠️ Sin periodo crítico activo</b><span>Las rutas que se asignan son las del periodo crítico: inícialo en Modo Emergencia.</span>' +
+           '<button class="turnos-btn" id="mon-ir-emergencia">🔥 Ir a Modo Emergencia</button></div>') +
+    '<div class="mon-ayuda">' + (per ? 'Pasa el mouse sobre una ruta para asignarla, o arrastra un patrullero de la lista y suéltalo sobre la ruta. ' +
+      'Cada patrullero tiene <b>una</b> ruta: asignarle otra reemplaza la anterior.' : '') + '</div>' +
+    '<div id="mon-lista"></div></aside></div>';
+  const bE = document.getElementById('mon-ir-emergencia');
+  if (bE) bE.onclick = () => { if (state.activeComunaId !== S.comuna && typeof seleccionarComuna_ === 'function') { try { seleccionarComuna_(S.comuna); } catch (e) {} } mostrarVista_('mapa', 'emergencia'); };
+  S.capaComunaAsig = L.layerGroup(); S.capaSectores = L.layerGroup();
+  const map = S.mapa = monCrearMapa_('mon-mapa', 'asig', 'imagen', { '🏘️ Límite de la comuna': S.capaComunaAsig, '🗺️ Sectores': S.capaSectores });
+  S.capaComunaAsig.addTo(map); S.capaSectores.addTo(map);
+  S.capaRutas = L.featureGroup().addTo(map);
+  S.capaVivo = L.featureGroup().addTo(map);
+  setTimeout(() => map.invalidateSize(), 60);
+  monActivarSoltar_();
+  monDibujarRutas_();
+  monDibujarVivo_();
+  monRenderLista_();
+  // Límite de la comuna (afuera opaco) y sectores; el primer encuadre de la comuna es a su límite
+  monDibujarComunas_(map, [S.comuna], S.capaComunaAsig).then(b => {
+    if (state.mon.mapa !== map) return;
+    if (b && b.isValid() && S.ajustadoLim !== S.comuna) { S.ajustadoLim = S.comuna; map.fitBounds(b, { padding: [20, 20] }); }
+    monDibujarSectores_(map, S.capaSectores, b);
+  });
+}
+function monNombreUsuario_(id) { const u = ((state.mon.datos && state.mon.datos.usuarios) || []).find(x => x.id === id); return u ? u.nombre : 'Patrullero'; }
+function monDibujarRutas_() {
+  const S = state.mon, map = S.mapa; if (!map) return;
+  S.capaRutas.clearLayers();
+  S.rutaCapas = {}; S.pathRuta = new Map();
+  const rutas = monRutas_(), delay = monLatidoDelay_();
+  rutas.forEach(r => {
+    if (!r.geometry) return;
+    const asig = r.asignados || [], color = asig.length ? monColorUsuario_(asig[0]) : (r.color || '#2563EB');
+    if (asig.length) L.geoJSON(r.geometry, { style: { color: '#FFFFFF', weight: 13, opacity: .9, className: 'mon-latido-halo' }, interactive: false }).addTo(S.capaRutas)
+      .eachLayer(l => { if (l._path) l._path.style.animationDelay = delay; });
+    const capa = L.geoJSON(r.geometry, { style: { color, weight: asig.length ? 7 : 5, opacity: asig.length ? 1 : .8, dashArray: asig.length ? null : '7 6',
+      className: asig.length ? 'mon-latido' : 'mon-ruta-libre' } });
+    capa.bindTooltip('<b>' + r.num + '</b> · ' + escapeHtml_(r.nombre) + '<br><small>' + escapeHtml_(r.institucion || 'Sin institución') + '</small>' +
+      (asig.length ? '<br>🚓 ' + asig.map(monNombreUsuario_).map(escapeHtml_).join(', ') : '<br><small>Sin patrullero</small>'), { sticky: true, className: 'mon-tt' });
+    capa.on('mouseover', ev => monHoverRuta_(r, ev.latlng, true));
+    capa.on('mouseout', () => monHoverRuta_(r, null, false));
+    capa.on('click', ev => { clearTimeout(S.hoverT); monPopupRuta_(r, ev.latlng); });
+    capa.addTo(S.capaRutas);
+    S.rutaCapas[r.id] = capa;
+    capa.eachLayer(l => { if (l._path) { S.pathRuta.set(l._path, r); if (asig.length) l._path.style.animationDelay = delay; } });
+    // Número R# en el medio del tramo más largo
+    let tramos = []; capa.eachLayer(l => { const ll = l.getLatLngs ? l.getLatLngs() : []; (Array.isArray(ll[0]) ? ll : [ll]).forEach(t => tramos.push(t)); });
+    const largo = tramos.reduce((a, t) => t.length > a.length ? t : a, []);
+    if (largo.length) L.marker(largo[Math.floor(largo.length / 2)], { interactive: true, zIndexOffset: 600,
+        icon: L.divIcon({ className: 'mon-num', iconSize: null, html: '<span style="--c:' + escapeHtml_(color) + '">' + r.num + '</span>' }) })
+      .on('mouseover', ev => monHoverRuta_(r, ev.latlng, true)).on('mouseout', () => monHoverRuta_(r, null, false))
+      .on('click', ev => monPopupRuta_(r, ev.latlng)).addTo(S.capaRutas);
+  });
+  if (S.ajustado !== S.comuna) {
+    S.ajustado = S.comuna;
+    monFijarVista_(map, S.capaRutas.getBounds(), S.comuna);
+  }
+  if (!map._loaded) monFijarVista_(map, null, S.comuna);
+  if (!rutas.length) L.popup({ closeButton: false }).setLatLng(map.getCenter())
+    .setContent(S.datos.periodo ? 'El periodo crítico de esta comuna no tiene rutas (líneas). Agrégalas en Modo Emergencia.' : 'Sin periodo crítico activo: no hay rutas que asignar.').openOn(map);
+}
+/** Pasar el mouse: resalta la ruta y, tras una breve pausa, abre la asignación (no se reabre si ya está abierta la de esa ruta). */
+function monHoverRuta_(r, latlng, entra) {
+  const S = state.mon, capa = (S.rutaCapas || {})[r.id];
+  if (capa) capa.setStyle({ weight: entra ? 10 : ((r.asignados || []).length ? 7 : 5) });
+  clearTimeout(S.hoverT);
+  if (!entra) return;
+  S.hoverT = setTimeout(() => {
+    const pop = S.mapa && S.mapa._popup;
+    if (pop && pop.isOpen && pop.isOpen() && S.popRuta === r.id) return;
+    monPopupRuta_(r, latlng);
+  }, MON_HOVER_MS);
+}
+function monPopupRuta_(r, latlng) {
+  const S = state.mon, per = S.datos.periodo;
+  const mismos = (S.datos.usuarios || []).filter(u => monMismaInst_(u, r));
+  const asig = new Set(r.asignados || []);
+  const html = '<div class="mon-pop"><b><span class="mon-pop-num">' + r.num + '</span> ' + escapeHtml_(r.nombre) + '</b><small>' +
+    escapeHtml_([r.institucion || 'Sin institución', r.tipo, r.km != null ? r.km + ' km' : ''].filter(Boolean).join(' · ')) + '</small>' +
+    (!per ? '<div class="mon-pop-av">Sin periodo crítico activo: no se puede asignar.</div>'
+      : !mismos.length ? '<div class="mon-pop-av">No hay patrulleros activos de ' + escapeHtml_(r.institucion || 'esta institución') + ' en la comuna.</div>'
+      : '<div class="mon-pop-t">Asignar a:</div><div class="mon-pop-l">' + mismos.map(u => {
+          const otra = !asig.has(u.id) && monRutaDe_(u.id);
+          return '<button class="mon-pop-u' + (asig.has(u.id) ? ' on' : '') + '" data-mon-asig="' + escapeHtml_(u.id) + '" style="--c:' + monColorUsuario_(u.id) + '">' +
+            '<span class="mon-u-p"></span><span>' + escapeHtml_(u.nombre || u.telefono) +
+            (asig.has(u.id) ? ' <small>✅ asignada · tocar para quitar</small>' : otra ? ' <small>tiene ' + otra.num + ': se reemplaza</small>' : '') + '</span></button>';
+        }).join('') + '</div>') + '</div>';
+  S.popRuta = r.id;
+  const pop = L.popup({ maxWidth: 320, autoPan: true }).setLatLng(latlng).setContent(html).openOn(S.mapa);
+  pop.on('remove', () => { if (S.popRuta === r.id) S.popRuta = null; });
+  const el = pop.getElement && pop.getElement();
+  if (!el) return;
+  el.querySelectorAll('[data-mon-asig]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    const ok = await monAsignar_(r, b.dataset.monAsig, !asig.has(b.dataset.monAsig));
+    if (ok) S.mapa.closePopup(); else b.disabled = false;
+  }));
+}
+/** Asigna (reemplazando la ruta anterior del patrullero) o quita. Devuelve true si se guardó. */
+async function monAsignar_(r, idUsuario, asignar) {
+  const S = state.mon;
+  if (!S.datos.periodo) { mostrarToast_('Sin periodo crítico activo: no se puede asignar.'); return false; }
+  const u = (S.datos.usuarios || []).find(x => x.id === idUsuario);
+  if (asignar && u && !monMismaInst_(u, r)) { mostrarToast_('La ruta ' + r.num + ' es de ' + (r.institucion || 'otra institución') + ' y ' + (u.nombre || 'el patrullero') + ' de ' + (u.institucion || 'otra') + '.'); return false; }
+  const { data, error } = await supabaseClient.rpc('monitor_asignar_ruta', { p_ruta: r.id, p_usuario: idUsuario, p_asignar: asignar });
+  if (error) { mostrarToast_('No se pudo: ' + error.message); return false; }
+  (S.datos.rutas || []).forEach(x => { x.asignados = (x.asignados || []).filter(id => id !== idUsuario); });
+  if (asignar) r.asignados = (r.asignados || []).concat([idUsuario]);
+  mostrarToast_(asignar ? '✅ ' + r.num + ' asignada a ' + monNombreUsuario_(idUsuario) + ((data && data.reemplazadas) ? ' (reemplaza su ruta anterior)' : '') + '. Aparece resaltada en su app.'
+    : 'Ruta ' + r.num + ' quitada a ' + monNombreUsuario_(idUsuario) + '.');
+  monDibujarRutas_(); monDibujarVivo_(); monRenderLista_();
+  return true;
+}
+/** Arrastrar un patrullero de la lista y soltarlo sobre una ruta del mapa. */
+function monActivarSoltar_() {
+  const S = state.mon, cont = S.mapa && S.mapa.getContainer(); if (!cont) return;
+  // Ruta bajo el puntero, aunque la tape un 🚓 o una etiqueta, con 8 px de tolerancia alrededor
+  const rutaEn = ev => {
+    if (!S.pathRuta) return null;
+    for (const [dx, dy] of [[0, 0], [8, 0], [-8, 0], [0, 8], [0, -8], [6, 6], [-6, -6], [6, -6], [-6, 6]]) {
+      const r = document.elementsFromPoint(ev.clientX + dx, ev.clientY + dy).map(el => S.pathRuta.get(el)).find(Boolean);
+      if (r) return r;
+    }
+    return null;
+  };
+  let ultima = null;
+  const marcar = r => {
+    if (ultima && ultima !== r) monHoverRutaSolo_(ultima, false);
+    if (r && r !== ultima) monHoverRutaSolo_(r, true);
+    ultima = r;
+  };
+  cont.addEventListener('dragover', ev => { if (!S.arrastra) return; ev.preventDefault(); const r = rutaEn(ev); ev.dataTransfer.dropEffect = r ? 'link' : 'none'; marcar(r); });
+  cont.addEventListener('dragleave', ev => { if (ev.target === cont) marcar(null); });
+  cont.addEventListener('drop', ev => {
+    if (!S.arrastra) return; ev.preventDefault();
+    const r = rutaEn(ev), id = S.arrastra; marcar(null); S.arrastra = null;
+    if (!r) { mostrarToast_('Suelta al patrullero justo sobre una ruta.'); return; }
+    if ((r.asignados || []).includes(id)) { mostrarToast_(r.num + ' ya es de ' + monNombreUsuario_(id) + '.'); return; }
+    monAsignar_(r, id, true);
+  });
+}
+function monHoverRutaSolo_(r, on) { const capa = (state.mon.rutaCapas || {})[r.id]; if (capa) capa.setStyle({ weight: on ? 11 : ((r.asignados || []).length ? 7 : 5) }); }
+function monInstIgual_(a, b) {
+  const k = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const x = k(a), y = k(b);
+  return !!x && !!y && (x === y || (y.length >= 3 && x.includes(y)) || (x.length >= 3 && y.includes(x)));
+}
+function monEstadoVivo_(v) {
+  if (!v.lat) return { t: 'Sin señal hoy', c: '#94A3B8', k: 'sin' };
+  if (!v.turno) return { t: 'Sin patrullaje en curso', c: '#64748B', k: 'off' };
+  if (v.en_ruta === true) return { t: 'Sobre su ruta', c: '#16A34A', k: 'ok' };
+  if (v.en_ruta === false && v.rutas_asignadas) return { t: 'Fuera de su ruta', c: '#D97706', k: 'fuera' };
+  return { t: 'Patrullando', c: '#2563EB', k: 'pat' };
+}
+/** 🚓 con el color del patrullero; si tiene ruta asignada late al mismo compás que ella. */
+function monDibujarVivo_() {
+  const S = state.mon; if (!S.mapa || !S.capaVivo) return;
+  S.capaVivo.clearLayers(); S.marcasAsig = {};
+  const delay = monLatidoDelay_();
+  (S.vivo || []).forEach(v => {
+    const col = monColorUsuario_(v.id), ruta = monRutaDe_(v.id);
+    if (v.rastro && v.rastro.length > 1) L.polyline(v.rastro, { color: col, weight: 3, opacity: .85, dashArray: '2 6', interactive: false }).addTo(S.capaVivo);
+    if (v.lat == null) return;
+    const e = monEstadoVivo_(v);
+    const ico = L.divIcon({ className: 'mon-vivo-ico', iconSize: [30, 30], iconAnchor: [15, 15],
+      html: '<span style="--c:' + col + ';animation-delay:' + delay + '" class="' + (ruta ? 'mon-latido-ico' : (v.turno ? 'pulso' : '')) + '">🚓</span>' +
+        (ruta ? '<em class="mon-vivo-num" style="--c:' + col + '">' + ruta.num + '</em>' : '') });
+    S.marcasAsig[v.id] = L.marker([v.lat, v.lng], { icon: ico, zIndexOffset: 1000 })
+      .bindTooltip(escapeHtml_((v.nombre || 'Patrullero').split(' ')[0]), { permanent: true, direction: 'top', offset: [0, -14], className: 'mon-et' })
+      .bindPopup('<b>' + escapeHtml_(v.nombre || 'Patrullero') + '</b><br><small>' + escapeHtml_(v.institucion || '') + '</small><br>' +
+        '<span style="color:' + e.c + ';font-weight:700;">' + e.t + '</span><br><small>Visto ' + monHace_(v.visto) +
+        (v.turno ? ' · ' + escapeHtml_(v.turno.ruta_nombre || 'patrullaje libre') + (v.turno.km ? ' · ' + Number(v.turno.km).toFixed(1) + ' km' : '') : '') + '</small><br>' +
+        '<small>🛣️ ' + (ruta ? escapeHtml_(ruta.num + ' · ' + ruta.nombre) : 'Sin ruta asignada') + '</small><br><small>📞 ' + escapeHtml_(v.telefono || '') + '</small>')
+      .addTo(S.capaVivo);
+  });
+}
+function monRenderLista_() {
+  const S = state.mon, el = document.getElementById('mon-lista'); if (!el || !S.datos) return;
+  const vivo = new Map((S.vivo || []).map(v => [v.id, v]));
+  const us = S.datos.usuarios || [], per = S.datos.periodo;
+  if (!us.length) { el.innerHTML = '<div class="tb-vacio" style="padding:14px;">No hay patrulleros activos en esta comuna. Aprueba solicitudes en 📱 Patrulleros.</div>'; return; }
+  el.innerHTML = '<div class="mon-lista-t">Patrulleros (' + us.length + ')' + (per ? ' · arrastra uno sobre una ruta' : '') + '</div>' + us.map(u => {
+    const v = vivo.get(u.id) || {}, e = monEstadoVivo_(v), r = monRutaDe_(u.id), col = monColorUsuario_(u.id);
+    return '<button class="mon-u' + (r ? ' con-ruta' : '') + '" data-mon-u="' + escapeHtml_(u.id) + '"' + (per ? ' draggable="true"' : '') + ' style="--c:' + col + '">' +
+      '<span class="mon-u-p' + (r ? ' mon-latido-ico' : '') + '" style="animation-delay:' + monLatidoDelay_() + '"></span><span class="mon-u-t"><b>' + escapeHtml_(u.nombre || u.telefono) + '</b>' +
+      '<small>' + escapeHtml_(u.institucion || '') + '</small><small><span style="color:' + e.c + ';font-weight:700;">●</span> ' + e.t + ' · ' + monHace_(v.visto) + '</small>' +
+      '<small>' + (r ? '🛣️ <b>' + r.num + '</b> · ' + escapeHtml_(r.nombre) : 'Sin ruta asignada') + '</small></span>' +
+      (r ? '<span class="mon-u-num">' + r.num + '</span>' : '') + '</button>';
+  }).join('');
+  el.querySelectorAll('[data-mon-u]').forEach(b => {
+    const id = b.dataset.monU;
+    b.onclick = () => {
+      const v = vivo.get(id), r = monRutaDe_(id), capa = r && (S.rutaCapas || {})[r.id];
+      if (v && v.lat != null && S.mapa) { S.mapa.setView([v.lat, v.lng], Math.max(S.mapa.getZoom(), 14)); const m = (S.marcasAsig || {})[id]; if (m) m.openPopup(); }
+      else if (capa && S.mapa) { S.mapa.fitBounds(capa.getBounds(), { padding: [40, 40], maxZoom: 15 }); mostrarToast_('Sin ubicación en 12 h: se muestra su ruta ' + r.num + '.'); }
+      else mostrarToast_('Ese patrullero no ha enviado ubicación en las últimas 12 horas.');
+    };
+    b.onmouseenter = () => { const r = monRutaDe_(id); if (r) monHoverRutaSolo_(r, true); };
+    b.onmouseleave = () => { const r = monRutaDe_(id); if (r) monHoverRutaSolo_(r, false); };
+    b.addEventListener('dragstart', ev => { S.arrastra = id; ev.dataTransfer.effectAllowed = 'link'; try { ev.dataTransfer.setData('text/plain', id); } catch (e) {} b.classList.add('arrastrando'); });
+    b.addEventListener('dragend', () => { b.classList.remove('arrastrando'); setTimeout(() => { S.arrastra = null; }, 0); });
+  });
+}
+
+
+// ── 📱 Patrulleros: solicitudes y cuentas ───────────────────────────────────────────────────────────────
+function monRenderPatrulleros_(cu) {
+  const S = state.mon, G = S.gestion || {}, sol = G.solicitudes || [], us = G.usuarios || [];
+  if (S.mapa) { try { S.mapa.remove(); } catch (e) {} S.mapa = null; }
+  const fh = ts => ts ? new Date(ts).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+  cu.innerHTML = '<div class="mon-pat">' +
+    '<section class="seg-card"><h3>⏳ Solicitudes de acceso (' + sol.length + ')</h3>' +
+    '<p class="sem-nota">Llama al número para confirmar que es real y que la persona patrulla en la comuna; luego aprueba. Al aprobar, la app de ese teléfono entra sola (sin clave).</p>' +
+    (sol.length ? '<div class="gr-tabla-wrap"><table class="gr-tabla"><thead><tr><th>Fecha</th><th>Nombre</th><th>Teléfono</th><th>Institución</th><th>Comuna</th><th></th></tr></thead><tbody>' +
+      sol.map(s => '<tr><td>' + fh(s.creado_en) + '</td><td><b>' + escapeHtml_(s.nombre) + '</b>' + (s.rut ? '<br><small>' + escapeHtml_(s.rut) + '</small>' : '') +
+        (s.existe ? '<br><small class="mon-tag">Ya tenía cuenta: se reemplaza su teléfono</small>' : '') + '</td>' +
+        '<td><span class="mon-tel">' + escapeHtml_(s.telefono) + '</span> <button class="turnos-btn" data-mon-copiar="' + escapeHtml_(s.telefono) + '" title="Copiar el número">📋</button></td>' +
+        '<td>' + escapeHtml_(s.institucion || '') + '</td><td>' + escapeHtml_(s.comuna || '') + '</td>' +
+        '<td style="white-space:nowrap;"><button class="turnos-btn mon-ok" data-mon-aprobar="' + escapeHtml_(s.id) + '">✅ Aprobar</button> ' +
+        '<button class="turnos-btn" data-mon-rechazar="' + escapeHtml_(s.id) + '">✕ Rechazar</button></td></tr>').join('') + '</tbody></table></div>'
+      : '<div class="tb-vacio">No hay solicitudes pendientes.</div>') + '</section>' +
+    '<section class="seg-card"><h3>📱 Cuentas de patrulleros (' + us.length + ')</h3>' +
+    (us.length ? '<div class="gr-tabla-wrap"><table class="gr-tabla"><thead><tr><th>Nombre</th><th>Teléfono</th><th>Institución</th><th>Comuna</th><th>Estado</th><th>Último GPS</th><th>Rutas</th><th></th></tr></thead><tbody>' +
+      us.map(u => '<tr><td><b>' + escapeHtml_(u.nombre || '—') + '</b></td><td>' + escapeHtml_(u.telefono || '') + '</td><td>' + escapeHtml_(u.institucion || '') + '</td>' +
+        '<td>' + escapeHtml_(u.comuna || '') + '</td><td>' + (u.activo ? '<span class="bdg bdg-ok">Activa</span>' + (u.sesiones ? '' : ' <small>sin teléfono vinculado</small>') : '<span class="bdg bdg-off">Suspendida</span>') + '</td>' +
+        '<td>' + monHace_(u.visto) + '</td><td style="text-align:center;">' + (u.rutas || 0) + '</td>' +
+        '<td><button class="turnos-btn" data-mon-activar="' + escapeHtml_(u.id) + '" data-on="' + (u.activo ? '0' : '1') + '">' + (u.activo ? '⏸️ Suspender' : '▶️ Reactivar') + '</button></td></tr>').join('') + '</tbody></table></div>'
+      : '<div class="tb-vacio">Aún no hay cuentas en esta comuna.</div>') + '</section></div>';
+  cu.querySelectorAll('[data-mon-copiar]').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.monCopiar); mostrarToast_('Número copiado.'); } catch (e) { mostrarToast_(b.dataset.monCopiar); }
+  });
+  cu.querySelectorAll('[data-mon-aprobar]').forEach(b => b.onclick = () => monResolver_(b.dataset.monAprobar, true));
+  cu.querySelectorAll('[data-mon-rechazar]').forEach(b => b.onclick = () => {
+    const motivo = prompt('Motivo del rechazo (lo verá el patrullero en la app):', 'No pudimos validar el número');
+    if (motivo === null) return;
+    monResolver_(b.dataset.monRechazar, false, motivo);
+  });
+  cu.querySelectorAll('[data-mon-activar]').forEach(b => b.onclick = async () => {
+    const on = b.dataset.on === '1';
+    if (!on && !confirm('¿Suspender esta cuenta? Su teléfono queda desconectado y se le quitan las rutas asignadas.')) return;
+    const { error } = await supabaseClient.rpc('app_usuario_activar', { p_id: b.dataset.monActivar, p_activo: on });
+    if (error) { mostrarToast_('No se pudo: ' + error.message); return; }
+    mostrarToast_(on ? 'Cuenta reactivada: su teléfono vuelve a entrar solo al abrir la app.' : 'Cuenta suspendida.');
+    monCargar_();
+  });
+}
+async function monResolver_(id, aprobar, motivo) {
+  const { error } = await supabaseClient.rpc('app_resolver_solicitud', { p_id: id, p_aprobar: aprobar, p_motivo: motivo || null });
+  if (error) { mostrarToast_('No se pudo: ' + error.message); return; }
+  mostrarToast_(aprobar ? '✅ Aprobada: la app del patrullero entra sola en unos segundos.' : 'Solicitud rechazada.');
+  monCargar_();
+}

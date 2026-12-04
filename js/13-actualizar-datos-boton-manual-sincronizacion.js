@@ -116,6 +116,7 @@ async function actualizarDatos_(origen) {
     else if (vista === 'agradmin') tareas.push(correr(() => abrirAdminAgricultores_(true)));
     else if (/^ppa/.test(vista)) tareas.push(correr(() => abrirPpa_(vista, true)));
     else if (vista === 'auditoria') tareas.push(correr(() => cargarAuditoriaControl_(true)));
+    else if (/^monitor/.test(vista)) tareas.push(correr(() => monCargar_()));
     else if (vista === 'planificador') {
       tareas.push(correr(async () => {
         await cargarRecursosPlanificador_();
@@ -151,6 +152,7 @@ function mostrarVista_(vista, modoMapa) {
   if (/^ppa/.test(vista) && !puedePpa_()) vista = 'dashboard';   // 📋 PPA (js/38)
   if (vista === 'admin' && state.perfil.perfil !== 'Administrador') vista = 'dashboard';
   if (vista === 'auditoria' && !puedeAuditoriaControl_()) vista = 'dashboard';   // 🔎 Auditoría y control (js/44, SQL 206)
+  if (/^monitor/.test(vista) && !puedeMonitorApp_()) vista = 'dashboard';   // 🛰️ Monitor de Patrullaje ▾ (js/45, SQL 210 / 212)
   if (vista === 'patrullajes' && !esAdminOJefe_()) vista = 'dashboard';   // 17-10-2026: también Jefe de Área
   // Turnos y Planificador gráfico: según perfil + permisos por usuario (SQL 83).
   if (vista === 'turnos' && !((puedeGestionarTurnos_() || esSupervisor_()) && puedeVerModulo_('turnos'))) vista = 'dashboard';
@@ -229,6 +231,8 @@ function mostrarVista_(vista, modoMapa) {
   if (ppaP) ppaP.classList.toggle('show', /^ppa/.test(vista));
   const audP = document.getElementById('auditoria-panel');
   if (audP) audP.classList.toggle('show', vista === 'auditoria');
+  const monP = document.getElementById('monitorapp-panel');
+  if (monP) monP.classList.toggle('show', /^monitor/.test(vista));
   document.body.classList.toggle('modo-dashboard', !esMapa);
   actualizarBotonLogoMunicipal_();
   const esVisor = esMapa && state.modoMapa === 'visor';
@@ -267,6 +271,7 @@ function mostrarVista_(vista, modoMapa) {
   else if (vista === 'agradmin') abrirAdminAgricultores_();
   else if (/^ppa/.test(vista)) abrirPpa_(vista);
   else if (vista === 'auditoria') abrirAuditoriaControl_();
+  else if (/^monitor/.test(vista)) abrirMonitorApp_(vista);
   else setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 60);
 
   // Mostrar/ocultar controles del mapa según la vista activa
@@ -412,6 +417,7 @@ function aplicarModoMapa_(modo) {
   document.body.classList.toggle('mapa-territorial', modo === 'territorial');
   actualizarBotonPlanificar_();
   aplicarAmbienteMapa_();
+  if (typeof dibujarNumerosRutasEmergencia_ === 'function') dibujarNumerosRutasEmergencia_();   // N° de ruta solo en el Modo Emergencia (js/21)
 }
 
 /* ============ AMBIENTE DE CADA MAPA (11-10-2026) ============

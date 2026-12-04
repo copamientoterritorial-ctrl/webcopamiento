@@ -647,6 +647,22 @@ input,textarea,select{font:inherit;color:inherit;}
 .lg-campo span{display:block;font-size:12px;font-weight:700;color:#BFDBFE;margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em;}
 .lg-campo input{width:100%;padding:14px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);color:#fff;font-size:16px;outline:none;}
 .lg-campo input:focus{border-color:#93C5FD;background:rgba(255,255,255,.16);}
+.lg-campo select{width:100%;padding:14px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:#1E3A8A;color:#fff;font-size:16px;outline:none;}
+.lg-intro{background:rgba(255,255,255,.1);border-radius:12px;padding:10px 12px;font-size:13.5px;color:#DBEAFE;margin-bottom:16px;line-height:1.45;}
+#lg-espera{text-align:center;display:flex;flex-direction:column;gap:12px;align-items:stretch;}
+#lg-espera.hidden{display:none;}
+.lg-espera-ico{font-size:46px;}
+.lg-espera-tit{font-size:20px;font-weight:900;}
+.lg-espera-txt{color:#DBEAFE;font-size:14px;line-height:1.5;}
+.lg-link{background:transparent;color:#BFDBFE;text-decoration:underline;box-shadow:none;}
+/* v3.0.0: ruta asignada por el GRD (monitor del municipio), resaltada siempre */
+.ruta-asig{animation:rutaAsig 1.6s ease-in-out infinite;}
+@keyframes rutaAsig{0%,100%{stroke-opacity:1;}50%{stroke-opacity:.35;}}
+@media (prefers-reduced-motion: reduce){.ruta-asig{animation:none;}}
+.asig-card{border-left:5px solid #F59E0B;}
+.asig-card h4{margin:0 0 6px;}
+.asig-card .asig-r{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-top:1px solid #E2E8F0;}
+.asig-card .asig-r:first-of-type{border-top:0;}
 .lg-err{min-height:20px;color:#FCA5A5;font-size:13px;font-weight:600;text-align:center;margin:4px 0 10px;}
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:14px;border-radius:12px;font-weight:800;font-size:15.5px;}
 .btn:disabled{opacity:.6;}
@@ -859,10 +875,24 @@ textarea.campo:focus{border-color:var(--cobalt);}
   </div>
   <div class="lg-tit">Patrullaje Territorial</div>
   <div class="lg-sub">Plan de Copamiento Territorial</div>
-  <label class="lg-campo"><span>Teléfono</span><input id="lg-tel" type="tel" inputmode="tel" autocomplete="username" placeholder="+56912345678"></label>
-  <label class="lg-campo"><span>Contraseña</span><input id="lg-clave" type="password" autocomplete="current-password" placeholder="••••••••"></label>
-  <div class="lg-err" id="lg-err"></div>
-  <button class="btn btn-claro" id="lg-btn">Ingresar</button>
+  <!-- v3.0.0 (SQL 210): sin clave. El patrullero solicita acceso con su teléfono; el GRD de la comuna lo valida y aprueba. -->
+  <div id="lg-form">
+    <div class="lg-intro">Solicita tu acceso. El GRD de tu comuna te llamará para confirmar tu número y aprobará la cuenta. No necesitas contraseña.</div>
+    <label class="lg-campo"><span>Nombre y apellido</span><input id="lg-nombre" type="text" autocomplete="name" placeholder="Juan Pérez"></label>
+    <label class="lg-campo"><span>Teléfono celular</span><input id="lg-tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="9 1234 5678"></label>
+    <label class="lg-campo"><span>Comuna</span><select id="lg-comuna"><option value="">Cargando…</option></select></label>
+    <label class="lg-campo"><span>Institución</span><select id="lg-inst"><option value="">Cargando…</option></select></label>
+    <label class="lg-campo"><span>RUT (opcional)</span><input id="lg-rut" type="text" autocomplete="off" placeholder="12.345.678-9"></label>
+    <div class="lg-err" id="lg-err"></div>
+    <button class="btn btn-claro" id="lg-btn">Solicitar acceso</button>
+  </div>
+  <div id="lg-espera" class="hidden">
+    <div class="lg-espera-ico" id="lg-espera-ico">⏳</div>
+    <div class="lg-espera-tit" id="lg-espera-tit">Solicitud enviada</div>
+    <div class="lg-espera-txt" id="lg-espera-txt">El GRD de tu comuna revisará tu solicitud. Esta pantalla se actualiza sola.</div>
+    <button class="btn btn-claro" id="lg-revisar">🔄 Revisar ahora</button>
+    <button class="btn lg-link" id="lg-otra">Corregir mis datos y enviar otra solicitud</button>
+  </div>
   <div class="lg-ver" id="lg-ver"></div>
 </section>
 
@@ -894,6 +924,7 @@ textarea.campo:focus{border-color:var(--cobalt);}
         </div>
       </div>
       <div class="card" id="turno-card"></div>
+      <div class="card asig-card hidden" id="card-asignadas"></div>
       <div class="card hidden" id="card-companeros"></div>
       <div class="sec-tit">Reportar una acción</div>
       <div class="acciones" id="acciones"></div>
@@ -951,7 +982,7 @@ textarea.campo:focus{border-color:var(--cobalt);}
 // Los reportes, turnos y puntos GPS se guardan primero en el teléfono (IndexedDB) y se envían cuando hay
 // señal: nada se pierde si se corta la conexión.
 // ════════════════════════════════════════════════════════════════
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '3.0.0';
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -1080,25 +1111,96 @@ function esErrorDeRed(e) { return !navigator.onLine || /fetch|network|Failed|Loa
 // ════════════════════════════════════════════════════════════════
 // Sesión
 // ════════════════════════════════════════════════════════════════
+// v3.0.0 (SQL 210): acceso SIN clave. Este teléfono tiene una llave secreta propia (localStorage, sobrevive al cerrar sesión).
+// «Solicitar acceso» → el GRD de la comuna valida el número y aprueba → la llave recibe una sesión de toda la temporada.
+const LLAVE_KEY = 'pat_llave_v1', ESPERA_CADA_MS = 20000;
+function llaveTelefono(crear) {
+  let k = null;
+  try { k = localStorage.getItem(LLAVE_KEY); } catch (e) {}
+  if (!k && crear) {
+    const b = new Uint8Array(32); crypto.getRandomValues(b);
+    k = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+    try { localStorage.setItem(LLAVE_KEY, k); } catch (e) {}
+  }
+  return k;
+}
+async function cargarCatalogosRegistro() {
+  if (state.catRegistro) return state.catRegistro;
+  try {
+    const r = await rpc('app_registro_catalogos', {});
+    state.catRegistro = r || { comunas: [], instituciones: [] };
+    try { localStorage.setItem('pat_cat_registro', JSON.stringify(state.catRegistro)); } catch (e) {}
+  } catch (e) {
+    try { state.catRegistro = JSON.parse(localStorage.getItem('pat_cat_registro') || 'null'); } catch (e2) {}
+    if (!state.catRegistro) { $('lg-err').textContent = esErrorDeRed(e) ? 'Sin conexión: conéctate para solicitar acceso.' : 'No se pudo cargar la lista de comunas: ' + e.message; return null; }
+  }
+  const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+  $('lg-comuna').innerHTML = opt('', 'Elige tu comuna') + (state.catRegistro.comunas || []).map(c => opt(c.id, c.comuna)).join('');
+  $('lg-inst').innerHTML = opt('', 'Elige tu institución') + (state.catRegistro.instituciones || []).map(i => opt(i.id, i.nombre)).join('');
+  return state.catRegistro;
+}
 async function login() {
-  const tel = $('lg-tel').value.trim().replace(/\s/g, '');
-  const clave = $('lg-clave').value.trim();
+  const nombre = $('lg-nombre').value.trim(), tel = $('lg-tel').value.trim(), comuna = $('lg-comuna').value, inst = $('lg-inst').value;
   const err = $('lg-err'), btn = $('lg-btn');
   err.textContent = '';
-  if (!tel || !clave) { err.textContent = 'Ingresa tu teléfono y contraseña.'; return; }
-  if (!navigator.onLine) { err.textContent = 'Necesitas conexión para ingresar la primera vez.'; return; }
-  btn.disabled = true; btn.textContent = 'Ingresando…';
+  if (nombre.split(/\s+/).length < 2) { err.textContent = 'Escribe tu nombre y apellido.'; return; }
+  if (!/^9\d{8}$/.test(tel.replace(/\D/g, '').slice(-9))) { err.textContent = 'Escribe tu celular: 9 dígitos que empiezan con 9.'; return; }
+  if (!comuna || !inst) { err.textContent = 'Elige tu comuna y tu institución.'; return; }
+  if (!navigator.onLine) { err.textContent = 'Necesitas conexión para enviar la solicitud.'; return; }
+  btn.disabled = true; btn.textContent = 'Enviando…';
   try {
-    const r = await rpc('app_login', { p_telefono: tel, p_clave_hash: await sha256(clave.toLowerCase()), p_dispositivo: navigator.userAgent.slice(0, 200) });
-    state.token = r.token; state.usuario = r.usuario;
-    await DB.put('kv', { token: r.token, usuario: r.usuario }, 'sesion');
-    $('lg-clave').value = '';
-    await entrar();
+    await rpc('app_solicitar_acceso', { p_telefono: tel, p_nombre: nombre, p_comuna_id: comuna, p_institucion_id: inst,
+      p_llave: llaveTelefono(true), p_dispositivo: navigator.userAgent.slice(0, 200), p_rut: $('lg-rut').value.trim() || null });
+    try { localStorage.setItem('pat_solicitud', JSON.stringify({ nombre, tel, comuna, inst, rut: $('lg-rut').value.trim() })); } catch (e) {}
+    mostrarEspera('pendiente');
   } catch (e) {
-    err.textContent = e.credenciales ? 'Teléfono o contraseña incorrectos, o usuario inactivo.'
-                    : esErrorDeRed(e) ? 'Sin conexión con el servidor. Intenta de nuevo.' : 'No se pudo ingresar: ' + e.message;
+    err.textContent = esErrorDeRed(e) ? 'Sin conexión con el servidor. Intenta de nuevo.' : String(e.message || '').replace(/^[A-Z]+:\s*/, '');
   } finally {
-    btn.disabled = false; btn.textContent = 'Ingresar';
+    btn.disabled = false; btn.textContent = 'Solicitar acceso';
+  }
+}
+// Pantalla de espera: revisa sola cada 20 s; aprobada → entra con la sesión que entrega el servidor
+function mostrarEspera(estado, motivo) {
+  $('lg-form').classList.add('hidden'); $('lg-espera').classList.remove('hidden');
+  const T = {
+    pendiente: ['⏳', 'Solicitud enviada', 'El GRD de tu comuna te llamará para confirmar tu número y aprobará tu cuenta. Esta pantalla se actualiza sola; puedes cerrar la app y volver después.'],
+    rechazada: ['✋', 'Solicitud rechazada', (motivo || 'El GRD no aprobó la solicitud.') + ' Puedes corregir tus datos y enviar otra.'],
+    suspendida: ['⏸️', 'Cuenta suspendida', motivo || 'Habla con el GRD de tu comuna.'],
+    anulada: ['↺', 'Solicitud reemplazada', 'Enviaste una solicitud más nueva desde otro teléfono o la corregiste.']
+  }[estado] || ['⏳', 'Revisando…', ''];
+  $('lg-espera-ico').textContent = T[0]; $('lg-espera-tit').textContent = T[1]; $('lg-espera-txt').textContent = T[2];
+  clearInterval(state.esperaTimer);
+  if (estado === 'pendiente') state.esperaTimer = setInterval(() => { if (!document.hidden) revisarSolicitud(false); }, ESPERA_CADA_MS);
+}
+function mostrarFormulario() {
+  clearInterval(state.esperaTimer);
+  $('lg-espera').classList.add('hidden'); $('lg-form').classList.remove('hidden');
+  let d = null; try { d = JSON.parse(localStorage.getItem('pat_solicitud') || 'null'); } catch (e) {}
+  cargarCatalogosRegistro().then(() => {
+    if (!d) return;
+    $('lg-nombre').value = d.nombre || ''; $('lg-tel').value = d.tel || ''; $('lg-rut').value = d.rut || '';
+    if (d.comuna) $('lg-comuna').value = d.comuna; if (d.inst) $('lg-inst').value = d.inst;
+  });
+}
+// ¿En qué va la solicitud de este teléfono? (sin llave = nunca pidió acceso → formulario)
+async function revisarSolicitud(manual) {
+  const k = llaveTelefono(false);
+  if (!k) { mostrarFormulario(); return; }
+  if (!navigator.onLine) { if (manual) $('lg-espera-txt').textContent = 'Sin señal: se revisará al recuperar la conexión.'; return; }
+  try {
+    const r = await rpc('app_estado_solicitud', { p_llave: k });
+    if (r.estado === 'aprobada' && r.token) {
+      clearInterval(state.esperaTimer);
+      state.token = r.token; state.usuario = r.usuario;
+      await DB.put('kv', { token: r.token, usuario: r.usuario }, 'sesion');
+      await entrar();
+      toast('✅ Cuenta aprobada. ¡Bienvenido!');
+      return;
+    }
+    if (r.estado === 'sin_solicitud') { mostrarFormulario(); return; }
+    mostrarEspera(r.estado, r.motivo);
+  } catch (e) {
+    if (manual) $('lg-espera-txt').textContent = esErrorDeRed(e) ? 'Sin conexión con el servidor. Intenta de nuevo.' : 'No se pudo revisar: ' + e.message;
   }
 }
 
@@ -1109,6 +1211,7 @@ async function cerrarSesion(motivo) {
   if (!motivo && navigator.onLine && state.token) { try { await rpc('app_logout', { p_token: state.token }); } catch (e) { /* sin importancia */ } }
   detenerGps(); liberarWakeLock();
   await Promise.all(['kv', 'cola', 'gps', 'fotos'].map(s => DB.clear(s)));
+  Object.assign(state, { asignadas: [], periodoAsig: null });
   Object.assign(state, { token: null, usuario: null, turno: null, rastro: [], cubiertos: new Set(), ultimoPunto: null, reportesServidor: [], rutasPlan: [], areasPlan: [], companeros: [], alertas: [], alertasVistas: null, misReportesMapa: [] });
   try { await DB.del('kv', 'alertas_iniciadas'); await DB.del('kv', 'alertas_vistas'); await DB.del('kv', 'alertas_comuna'); } catch (e) {}
   pintarContadorAlertas();
@@ -1121,6 +1224,8 @@ function mostrarLogin() {
   $('s-app').classList.add('hidden');
   $('s-permisos').classList.add('hidden');
   $('s-login').classList.remove('hidden');
+  // Sin sesión: si este teléfono ya pidió acceso, se revisa su estado (aprobada → entra sola); si no, el formulario
+  if (llaveTelefono(false)) { mostrarEspera('revisando'); revisarSolicitud(true); } else mostrarFormulario();
 }
 
 async function entrar() {
@@ -1134,6 +1239,8 @@ async function entrar() {
   if (cache) aplicarInicio(cache, true);
   const rp = await DB.get('kv', 'rutas_plan');
   if (rp) aplicarRutasPlan(rp);
+  const ra = await DB.get('kv', 'asignadas');
+  if (ra) aplicarAsignadas(ra);
   const local = await DB.get('kv', 'turno');
   if (local) restaurarTurnoLocal(local);
   renderTodo();
@@ -1156,6 +1263,57 @@ async function cargarInicio() {
   }
   cargarRutasPlan();
   cargarCompaneros();
+  cargarAsignadas();
+}
+
+// v3.0.0 (SQL 210): rutas que el GRD me asignó en el monitor del municipio, dentro del periodo crítico activo de mi comuna.
+// Se ven SIEMPRE resaltadas en el mapa (en cualquier escenario) y encabezan la lista de rutas al iniciar un patrullaje.
+async function cargarAsignadas() {
+  if (!navigator.onLine || !state.token) return;
+  try {
+    const r = await rpc('app_mis_asignaciones', { p_token: state.token });
+    await DB.put('kv', r || {}, 'asignadas');
+    const antes = new Set((state.asignadas || []).map(a => a.id));
+    aplicarAsignadas(r || {});
+    const nuevas = state.asignadas.filter(a => !antes.has(a.id));
+    if (antes.size && nuevas.length) { toast('🛣️ Te asignaron una ruta: ' + nuevas[0].nombre, 5000); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
+    renderAsignadas(); prepararRutaTurno();
+    if (state.mapa) dibujarMapa();
+  } catch (e) {
+    if (e.sesion) return cerrarSesion('Tu sesión venció o la cuenta fue suspendida.');
+    console.warn('app_mis_asignaciones', e);   // sin el SQL 210: la app sigue igual, sin rutas asignadas
+  }
+}
+function aplicarAsignadas(r) {
+  state.periodoAsig = r.periodo || null;
+  state.asignadas = (r.rutas || []).map(x => ({
+    id: 'plan:' + x.id, origen: 'plan', escenario: x.escenario, tipo_geometria: 'linea', asignada: true, propia: true,
+    nombre: x.nombre || 'Ruta asignada', detalle: [x.tipo, 'asignada por el GRD'].filter(Boolean).join(' · '),
+    institucion: x.institucion || '', color: x.color || '#F59E0B',
+    geometry: typeof x.geometry === 'string' ? safeJson(x.geometry) : x.geometry
+  })).filter(a => a.geometry);
+  state.asignadas.forEach(a => { a.km = kmGeom(a.geometry); });
+}
+function renderAsignadas() {
+  const card = $('card-asignadas'); if (!card) return;
+  const l = state.asignadas || [];
+  card.classList.toggle('hidden', !l.length);
+  if (!l.length) return;
+  const per = state.periodoAsig;
+  card.innerHTML = '<h4>🛣️ ' + (l.length === 1 ? 'Tu ruta asignada' : 'Tus rutas asignadas (' + l.length + ')') + '</h4>' +
+    (per ? '<small>🔥 Periodo crítico: ' + esc(per.nombre || '') + '</small>' : '') +
+    l.map(a => `<div class="asig-r"><div><b>${esc(a.nombre)}</b><br><small>${esc([ESCENARIOS[a.escenario] || a.escenario, a.km ? a.km.toFixed(1) + ' km' : ''].filter(Boolean).join(' · '))}</small></div>` +
+      `<div style="display:flex;gap:6px;"><button class="btn btn-sec" data-asig-ver="${esc(a.id)}">🗺️</button>` +
+      (state.turno ? '' : `<button class="btn btn-ok" data-asig-ini="${esc(a.id)}">▶ Patrullar</button>`) + '</div></div>').join('');
+  card.querySelectorAll('[data-asig-ver]').forEach(b => b.onclick = () => {
+    const a = state.asignadas.find(x => x.id === b.dataset.asigVer); if (!a) return;
+    cambiarVista('mapa');
+    setTimeout(() => { try { if (a.escenario) state.escMapa = a.escenario; pintarFiltrosMapa(); dibujarMapa(); state.mapa.fitBounds(L.geoJSON(a.geometry).getBounds(), { padding: [30, 30] }); } catch (e) {} }, 250);
+  });
+  card.querySelectorAll('[data-asig-ini]').forEach(b => b.onclick = () => {
+    const a = state.asignadas.find(x => x.id === b.dataset.asigIni); if (!a || !exigirGps()) return;
+    if (confirm('¿Iniciar el patrullaje por tu ruta asignada «' + a.nombre + '»?')) iniciarTurno(a);
+  });
 }
 
 // Rutas del plan de copamiento de la comuna, en los 3 escenarios (SQL 123)
@@ -1214,7 +1372,10 @@ function kmGeom(g) {
   lineas.forEach(l => { for (let i = 1; i < l.length; i++) m += distM({ lat: l[i - 1][1], lng: l[i - 1][0] }, { lat: l[i][1], lng: l[i][0] }); });
   return m / 1000;
 }
-function todasRutas() { return state.rutasPlan.concat(state.rutas); }
+function todasRutas() {
+  const ids = new Set((state.asignadas || []).map(a => a.id));
+  return (state.asignadas || []).concat(state.rutasPlan.filter(r => !ids.has(r.id)), state.rutas);
+}
 
 // Patrulleros con turno activo en la misma comuna (SQL 123)
 async function cargarCompaneros() {
@@ -1525,8 +1686,11 @@ function elegirRutaEIniciar() {
     }
   };
   const pintar = () => {
-    const plan = state.rutasPlan.filter(r => r.escenario === esc0);
-    lista = plan.concat(esc0 === 'Verde' ? state.rutas : []);
+    // v3.0.0: las rutas ASIGNADAS por el GRD van primero (en cualquier escenario) y se preseleccionan
+    const asig = state.asignadas || [], idsA = new Set(asig.map(a => a.id));
+    const plan = state.rutasPlan.filter(r => r.escenario === esc0 && !idsA.has(r.id));
+    lista = asig.map(a => Object.assign({}, a, { detalle: '⭐ Asignada por el GRD' + (a.escenario ? ' · ' + (ESCENARIOS[a.escenario] || a.escenario) : '') })).concat(plan, esc0 === 'Verde' ? state.rutas : []);
+    if (!sel && asig.length) sel = String(asig[0].id);
     h.querySelector('#ri-lista').innerHTML = lista.map((r, i) => opcionRuta(r, i, PALETA_RUTAS[i % PALETA_RUTAS.length])).join('') ||
       `<div class="ubic">No hay rutas de tu institución en ${esc(ESCENARIOS[esc0])} para tu comuna.</div>`;
     grupo.clearLayers(); capas = {};
@@ -1962,7 +2126,7 @@ window.addEventListener('offline', () => { renderRed(); actualizarPendientes(); 
 // ════════════════════════════════════════════════════════════════
 // Pantallas
 // ════════════════════════════════════════════════════════════════
-function renderTodo() { renderTurno(); renderAcciones(); renderReportes(); renderPerfil(); actualizarPendientes(); if (state.mapa) dibujarMapa(); }
+function renderTodo() { renderTurno(); renderAsignadas(); renderAcciones(); renderReportes(); renderPerfil(); actualizarPendientes(); if (state.mapa) dibujarMapa(); }
 
 function renderTurno() {
   const c = $('turno-card');
@@ -2228,6 +2392,13 @@ function dibujarMapa() {
       .bindPopup(`<b>🛣️ ${esc(r.nombre)}</b>${r.escenario ? '<br>' + esc(ESCENARIOS[r.escenario] || r.escenario) : ''}<br><small>${esc([r.institucion, r.detalle, r.km ? r.km.toFixed(1) + ' km' : ''].filter(Boolean).join(' · '))}</small>`)
       .addTo(state.capas.rutas);
   });
+  // v3.0.0: rutas asignadas por el GRD, encima de todo y en cualquier escenario: halo blanco + línea ámbar que parpadea
+  (state.asignadas || []).forEach(a => {
+    L.geoJSON(a.geometry, { style: { color: '#FFFFFF', weight: 13, opacity: .95 }, interactive: false }).addTo(state.capas.rutas);
+    L.geoJSON(a.geometry, { style: { color: activa && activa.id === a.id ? '#16A34A' : '#F59E0B', weight: 8, opacity: 1, className: 'ruta-asig' } })
+      .bindPopup(`<b>🛣️ Ruta asignada: ${esc(a.nombre)}</b><br>${esc(ESCENARIOS[a.escenario] || a.escenario || '')}<br><small>${esc([a.institucion, a.km ? a.km.toFixed(1) + ' km' : ''].filter(Boolean).join(' · '))}</small>`)
+      .addTo(state.capas.rutas);
+  });
   actualizarRastroMapa(); actualizarMapaPosicion(); renderReportes();
   if (state.turno) dibujarInfoMapa();
   else {
@@ -2382,8 +2553,8 @@ function cerrarHoja() { const v = $('velo'); if (v) v.remove(); }
 // Arranque
 // ════════════════════════════════════════════════════════════════
 $('lg-btn').addEventListener('click', login);
-$('lg-clave').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
-$('lg-tel').addEventListener('keydown', e => { if (e.key === 'Enter') $('lg-clave').focus(); });
+$('lg-revisar').addEventListener('click', () => revisarSolicitud(true));
+$('lg-otra').addEventListener('click', mostrarFormulario);
 $('lg-ver').textContent = 'Versión ' + APP_VERSION;
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => cambiarVista(t.dataset.v)));
 $('fab').addEventListener('click', () => nuevoReporte());
@@ -2419,6 +2590,7 @@ $('gps-ico').parentElement.addEventListener('click', async () => {
 });
 setInterval(() => sincronizar(), SYNC_CADA_MS);
 setInterval(() => cargarCompaneros(), COMPANEROS_CADA_MS);
+setInterval(() => { if (state.token && !document.hidden) cargarAsignadas(); }, 60000);   // v3.0.0: una ruta recién asignada aparece sola
 setInterval(() => cargarAlertas(), ALERTAS_CADA_MS);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { cargarAlertas(); revisarVersionCada30(); } });
 // «hace X min» y la más cercana se refrescan cada minuto aunque no lleguen alertas nuevas

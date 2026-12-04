@@ -747,9 +747,10 @@ function renderRecursosEnMapa() {
     if (r.tipo_geometria === 'linea' || r.tipo_geometria === 'area') {
       let geojson;
       try { geojson = JSON.parse(r.geom_geojson); } catch (e) { console.error('Geometría inválida:', r); return; }
-      const latlngs = (geojson.coordinates || []).map(c =>
-        r.tipo_geometria === 'area' ? c.map(p => [p[1], p[0]]) : [c[1], c[0]]
-      );
+      // 03-12-2026 (SQL 211): una ruta de varios tramos (MultiLineString) se dibuja como UNA sola figura con todos sus tramos
+      const latlngs = geojson.type === 'MultiLineString'
+        ? (geojson.coordinates || []).map(parte => parte.map(p => [p[1], p[0]]))
+        : (geojson.coordinates || []).map(c => r.tipo_geometria === 'area' ? c.map(p => [p[1], p[0]]) : [c[1], c[0]]);
       const centro = centroideLatLngs_(latlngs);
       const popupHtml = construirPopupRecurso_(r, inst, centro[0], centro[1]);
 
