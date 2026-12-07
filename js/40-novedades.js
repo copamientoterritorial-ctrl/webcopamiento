@@ -6,6 +6,32 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-07-insumos-entregas-eess', fecha: '07-12-2026', titulo: 'Insumos: stock y entregas a las EESS',
+    items: [
+      { ico: '📱', t: 'Entregas desde la App Prevención', perfiles: ['admin'],
+        d: 'Menú nuevo <b>📦 Insumos</b> en la App Prevención (v1.10.0): <b>📤 Entregar</b> ropa, botas o GPS a una empresa (EESS) eligiendo las tallas con + / −, ' +
+           '<b>🔁 Préstamo</b> a un recurso de la empresa, <b>↩️ Devolución</b> y <b>➕ Ingresar stock</b> con su <b>guía de despacho o factura</b> (número, proveedor, fecha y foto). Cada entrega pide nombre, RUT y firma en pantalla ' +
+           'de quien retira (o del supervisor) y admite fotos de la cámara o la galería. No deja entregar más de lo que hay. Funciona sin señal.' },
+      { ico: '📦', t: 'Tablero de insumos en la web', perfiles: ['admin'],
+        d: 'En <b>Planificador CMPC › 📦 Insumos</b>: stock por insumo y talla, lo entregado y prestado a cada empresa, préstamos abiertos (vencidos en rojo), ' +
+           'historial con fotos y firma, ⛔ anular un movimiento, ingreso de stock con guía o factura (foto o PDF adjunto) / ajuste, catálogo de insumos y descarga a Excel.' },
+    ],
+  },
+  {
+    id: '2026-12-04-monitor-fotos-rutas-globos', fecha: '04-12-2026', titulo: 'Monitor en vivo: fotos, rutas y nombres',
+    items: [
+      { ico: '📷', t: 'Fotos de los reportes', perfiles: ['admin', 'grd'],
+        d: 'En <b>🛰️ Monitor de Patrullaje › 📡 En vivo</b> los reportes con foto muestran una miniatura en la lista y la foto en su ventana del mapa. ' +
+           '<b>📷 Fotos</b> abre la galería: ‹ › o las flechas del teclado para pasar, y <b>📍 Ver en el mapa</b> para ubicar el reporte.' },
+      { ico: '🛣️', t: 'Rutas una por una', perfiles: ['admin', 'grd'],
+        d: 'En el panel lateral, <b>🛣️ Rutas del periodo</b> tiene una casilla por ruta para mostrarla u ocultarla. 🔍 la encuadra, ◎ deja solo esa ' +
+           'y también puedes elegir «Solo asignadas». Se recuerda en tu navegador.' },
+      { ico: '💬', t: 'Nombre e institución sobre cada patrullero', perfiles: ['admin', 'grd'],
+        d: 'Cada 🚓 lleva un globo con su nombre e institución, del color del patrullero. Con el botón <b>💬</b> del mapa lo ocultas o lo vuelves a mostrar. ' +
+           'Si está oculto, aparece al pasar el mouse sobre el patrullero.' },
+    ],
+  },
+  {
     id: '2026-12-04-dashboard-hora-a-hora', fecha: '04-12-2026', titulo: 'El tiempo de hoy, hora a hora',
     items: [
       { ico: '🕒', t: 'Gráfico «Hoy hora a hora» en el Dashboard', perfiles: ['admin', 'grt', 'jefe', 'grd', 'visor'],

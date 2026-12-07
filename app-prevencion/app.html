@@ -254,6 +254,7 @@
     <button data-s="meteo"><span class="ico">🌦️</span>Meteorología</button>
     <button data-s="copamiento"><span class="ico">🗺️</span>Copamiento</button>
     <button data-s="bitacora" id="menu-bitacora" style="display:none;"><span class="ico">📡</span>Bitácora</button>
+    <button data-s="insumos" id="menu-insumos" style="display:none;"><span class="ico">📦</span>Insumos</button>
     <button data-s="perfil"><span class="ico">👤</span>Mi perfil</button>
   </nav>
 </div>
@@ -506,7 +507,7 @@ function toast(m) { const t = document.createElement('div'); t.className = 'toas
  * nueva se FUERZA la actualización: primero se envían los pendientes y luego se recarga (el service worker trae app.html de la red).
  * Si hay un avance a medio registrar, espera a que se cierre el formulario. SIN señal: la actualización queda PENDIENTE
  * (localStorage) y se instala sola al volver la señal. La cola de pendientes y los datos guardados (IndexedDB) no se pierden al actualizar. */
-const APP_VERSION = '1.9.4';
+const APP_VERSION = '1.10.0';
 const ACT_KEY = 'pta-act-pendiente', ACT_CADA_MS = 15 * 60 * 1000;
 function actLeer() { try { return localStorage.getItem(ACT_KEY) || ''; } catch (e) { return ''; } }
 function actGuardar(v) { try { if (v) localStorage.setItem(ACT_KEY, v); else localStorage.removeItem(ACT_KEY); } catch (e) { /* sin almacenamiento */ } }
@@ -577,7 +578,10 @@ async function mostrarApp() {
   await cargarDatos();
   await cargarPerfil();
   // 📡 Bitácora (v1.9.0): el menú solo para el Administrador y el perfil Jefe de Área (Jefes, Subgerentes, GRT)
-  rcAlcance().then(() => { const mb = $('menu-bitacora'); if (mb) mb.style.display = btPuede() ? '' : 'none'; }).catch(() => {});
+  rcAlcance().then(() => {
+    const mb = $('menu-bitacora'); if (mb) mb.style.display = btPuede() ? '' : 'none';
+    const mi = $('menu-insumos'); if (mi) mi.style.display = insPuede() ? '' : 'none';   // 📦 Insumos (v1.10.0): solo Administrador
+  }).catch(() => {});
   if (S.sec === 'meteo' && !S.meteo.datos) obtenerMeteo(); else pintar();
   if (navigator.onLine) sincronizarPendientes();
 }
@@ -714,6 +718,7 @@ function pendientesHtml() {
     ? '<span class="pill" style="background:#DCFCE7;color:#166534;">🟢 Con señal</span>'
     : '<span class="pill" style="background:#FEE2E2;color:#991B1B;">🔴 Sin señal</span>';
   const items = lista.map(it => {
+    if (it.tipo === 'insumo') return insPendienteHtml(it);   // 📦 Insumos (v1.10.0)
     const a = S.ppa.find(x => x.id_ppa === it.id_ppa);
     return '<div class="pend-item"><div><b>' + (it.tipo === 'editar' ? '✏️ Modificación' : '➕ Avance') + '</b> · ' + esc(it.id_ppa) +
         ' · ' + num(it.cantidad) + ' · ' + esc(fmtFecha(it.fecha)) + '</div>' +
@@ -805,7 +810,7 @@ function pintar() {
   const mg = document.querySelector('#mr-mapa.grande'); if (mg) mg.remove();   // mapa ampliado de Meteorología que se va a redibujar
   document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('on', b.dataset.s === S.sec));
   const t = { ppa: ['📋 PPA', 'Plan de Prevención por Área'], recursos: ['🚒 Recursos', 'Recursos de tu área · solo consulta'], meteo: ['🌦️ Meteorología', 'Tu ubicación · pronóstico 7 días'], copamiento: ['🗺️ Copamiento', 'Plan de copamiento por comuna'], perfil: ['👤 Mi perfil', 'Tu cuenta y tus áreas'],
-    bitacora: ['📡 Bitácora', 'Control de los recursos de tu área'] }[S.sec];
+    bitacora: ['📡 Bitácora', 'Control de los recursos de tu área'], insumos: ['📦 Insumos', 'Stock y entregas a las EESS · Administrador'] }[S.sec];
   $('h-titulo').textContent = t[0]; $('h-sub').textContent = t[1];
   if (S.sec === 'ppa') return pintarPpa();
   if (S.sec === 'perfil') return pintarPerfil();
@@ -813,6 +818,7 @@ function pintar() {
   if (S.sec === 'recursos') return pintarRecursos();        // v1.1.0 (bloque «RECURSOS Y COPAMIENTO» al final)
   if (S.sec === 'copamiento') return pintarCopamiento();
   if (S.sec === 'bitacora') return pintarBitacora();          // v1.9.0 (bloque «BITÁCORA (REPORTABILIDAD)» al final)
+  if (S.sec === 'insumos') return pintarInsumos();            // v1.10.0 (bloque «INSUMOS» al final)
   $('m-cuerpo').innerHTML = '<div class="card enDes"><div class="ico">🚧</div><h3>En desarrollo</h3><p class="muted">Este ítem se incorporará en una próxima etapa de Prevención Territorial.</p></div>';
 }
 function pintarPpa() {
@@ -1148,6 +1154,7 @@ async function actualizarDatos() {
     RC.iconos = null;                                             // y los íconos del catálogo
     BT.recursos = null; BT.estados = null; BT.dia = {}; BT.acts = {}; BT.vivo = {}; BT.error = '';   // 📡 Bitácora
     if (S.sec === 'recursos') await rcCargarRecursos(); else if (S.sec === 'copamiento') await rcCargarCopamiento();
+    if (S.sec === 'insumos' && !INS.form) await insCargar(true); else INS.cargado = 0;   // 📦 Insumos (no pisa un registro a medio llenar)
     pintar(); toast('Datos actualizados');
   }
   finally { document.body.classList.remove('cargando'); btn.disabled = false; }
@@ -1538,9 +1545,10 @@ async function sincronizarPendientes() {
   await refrescarPendientes();
   if (!S.pendientes.length) return;
   S.sincronizando = true; pintar();
-  let enviados = 0;
+  let enviados = 0, insEnv = 0;
   for (const it of S.pendientes) {
     try {
+      if (it.tipo === 'insumo') { await insEnviar(it.mov); await colaQuitar(it.id); enviados++; insEnv++; continue; }   // 📦 Insumos (v1.10.0)
       await enviarAvance({ id_ppa: it.id_ppa, reg_id: it.reg_id, fecha: it.fecha, cantidad: it.cantidad, observacion: it.observacion, geo: it.geo, archivo: it.archivo, archivoNombre: it.archivoNombre });
       await colaQuitar(it.id); enviados++;
     } catch (e) {
@@ -1550,6 +1558,7 @@ async function sincronizarPendientes() {
   }
   S.sincronizando = false;
   await refrescarPendientes();
+  if (insEnv) await insCargar(true);
   if (enviados) { await cargarDatos(); toast('✅ ' + enviados + ' pendiente(s) enviado(s)'); }
   pintar();
 }
@@ -2638,6 +2647,559 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.target.id === 'bt-tipo') { BT.tipo = e.target.value; return pintarBitacora(); }
   });
   $('av-sheet').addEventListener('click', e => { if (e.target.closest('[data-bt-cerrar]')) return cerrarAvance(); });
+});
+</script>
+<style>
+  /* 📦 Insumos (v1.10.0) */
+  .ins-acc { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
+  .ins-acc button { border:0; border-radius:16px; padding:16px 10px; font:inherit; font-weight:800; font-size:15px; color:#fff; cursor:pointer; text-align:center; box-shadow:0 3px 10px rgba(2,6,23,.15); position:relative; }
+  .ins-acc button .e { display:block; font-size:28px; margin-bottom:4px; }
+  .ins-acc button small { display:block; font-weight:600; font-size:11px; opacity:.9; }
+  .ins-acc .bd { position:absolute; top:8px; right:10px; background:#fff; color:#B45309; border-radius:999px; font-size:12px; padding:1px 8px; }
+  .ins-paso { display:flex; align-items:center; gap:8px; font-weight:800; font-size:15px; margin:4px 0 8px; }
+  .ins-paso i { font-style:normal; width:26px; height:26px; border-radius:50%; background:var(--azul2); color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; flex:0 0 auto; }
+  .ins-it { border:1px solid var(--borde); border-radius:12px; margin-bottom:8px; overflow:hidden; }
+  .ins-it-h { display:flex; align-items:center; gap:8px; padding:12px; cursor:pointer; font-weight:700; background:#F8FAFC; }
+  .ins-it-h .n { margin-left:auto; min-width:30px; text-align:center; border-radius:999px; padding:2px 9px; background:#E2E8F0; font-weight:800; }
+  .ins-it-h .n.on { background:var(--azul2); color:#fff; }
+  .ins-it-b { padding:10px; display:none; }
+  .ins-it.ab .ins-it-b { display:block; }
+  .ins-tallas { display:grid; grid-template-columns:repeat(auto-fill, minmax(100px, 1fr)); gap:8px; }
+  .ins-t { border:1px solid var(--borde); border-radius:10px; padding:8px 6px; text-align:center; }
+  .ins-t.on { border-color:var(--azul2); background:#EFF6FF; }
+  .ins-t.sin { opacity:.45; }
+  .ins-t b { display:block; font-size:16px; }
+  .ins-t small { display:block; color:var(--sub); font-size:11px; margin-bottom:6px; }
+  .ins-st { display:flex; align-items:center; justify-content:center; gap:6px; }
+  .ins-st button { width:38px; height:38px; border-radius:10px; border:1px solid var(--borde); background:#fff; font-size:20px; font-weight:800; cursor:pointer; color:var(--txt); padding:0; }
+  .ins-st button[data-ins-p] { background:var(--azul2); color:#fff; border-color:var(--azul2); }
+  .ins-st button:disabled { opacity:.35; }
+  .ins-st span { min-width:28px; font-size:18px; font-weight:800; }
+  .ins-series input { margin-top:6px; text-transform:uppercase; }
+  .ins-rol { display:flex; gap:8px; margin-top:6px; }
+  .ins-rol button { flex:1; padding:12px; border-radius:10px; border:2px solid var(--borde); background:#fff; font:inherit; font-weight:700; cursor:pointer; }
+  .ins-rol button.on { border-color:var(--azul2); background:#EFF6FF; color:var(--azul2); }
+  .ins-fotos { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+  .ins-fotos .f { position:relative; width:78px; height:78px; border-radius:10px; overflow:hidden; border:1px solid var(--borde); }
+  .ins-fotos img { width:100%; height:100%; object-fit:cover; display:block; }
+  .ins-fotos .f button { position:absolute; top:2px; right:2px; width:24px; height:24px; border-radius:50%; border:0; background:rgba(15,23,42,.75); color:#fff; font-size:12px; cursor:pointer; padding:0; }
+  .ins-firma { width:100%; height:190px; border:2px dashed #94A3B8; border-radius:12px; background:#fff; touch-action:none; display:block; }
+  .ins-firma.ok { border-style:solid; border-color:var(--ok); }
+  .ins-pie { position:sticky; bottom:0; background:var(--bg); padding:10px 0 4px; display:flex; gap:8px; }
+  .ins-pie .btn { padding:14px; font-size:15px; }
+  .ins-ok { color:var(--ok); font-weight:700; font-size:12px; }
+  .ins-mal { color:var(--err); font-weight:700; font-size:12px; }
+  .ins-stk { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  .ins-stk span { border-radius:8px; padding:3px 8px; background:#F1F5F9; font-size:12px; }
+  .ins-stk span b { margin-left:3px; }
+  .ins-stk span.cero { color:#94A3B8; }
+  .ins-filtros { display:flex; gap:6px; overflow:auto; margin-bottom:8px; }
+  .ins-filtros button { flex:0 0 auto; border:1px solid var(--borde); background:#fff; border-radius:999px; padding:7px 12px; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+  .ins-filtros button.on { background:var(--azul2); color:#fff; border-color:var(--azul2); }
+  .ins-gal { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin:6px 0; }
+  .ins-gal img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:8px; border:1px solid var(--borde); cursor:pointer; }
+  .ins-firma-img { width:100%; max-height:170px; object-fit:contain; border:1px solid var(--borde); border-radius:10px; background:#fff; }
+</style>
+<script>
+/* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+ * v1.10.0 · 📦 INSUMOS (07-12-2026, SQL 216) — SOLO ADMINISTRADOR
+ * Stock general de insumos (ropa y botas por talla, GPS por cantidad con serie opcional) y su movimiento hacia las empresas
+ * de servicios (EESS, tabla `empresas`; recursos = referencia_recursos.empresa):
+ *   ➕ Ingreso de stock · 📤 Entrega a una EESS (opcional: recurso) · 🔁 Préstamo a un recurso de la empresa (queda abierto) ·
+ *   ↩️ Devolución de un préstamo (o de una entrega) · 🗂️ Historial con fotos y firma.
+ * Entrega y préstamo exigen nombre + RUT válido de quien retira (o del supervisor) y firma dibujada en pantalla.
+ * Fotos desde la cámara (capture) o la galería (varias). Todo se guarda con la RPC ins_registrar (atómica: no deja entregar más
+ * de lo disponible). Sin señal: el movimiento (con fotos y firma) queda en la cola del teléfono y el stock local se descuenta.
+ * ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+const INS = { vista: 'inicio', filtro: '', form: null, cat: null, stock: null, empresas: null, recursos: null, movs: null, abiertos: null, series: null, cargado: 0, error: '', urls: {} };
+const INS_BUCKET = 'ins-fotos';
+const INS_MAX_FOTOS = 6;
+const INS_TIPOS = {
+  ingreso:    { t: '➕ Ingreso de stock', c: '#16A34A' },
+  ajuste:     { t: '⚖️ Ajuste de stock', c: '#64748B' },
+  entrega:    { t: '📤 Entrega a EESS', c: '#2563EB' },
+  prestamo:   { t: '🔁 Préstamo', c: '#D97706' },
+  devolucion: { t: '↩️ Devolución', c: '#7C3AED' },
+};
+function insPuede() { return !!S.esAdmin || !!(RC.alcance && RC.alcance.admin); }
+function insUuid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+}
+const insRutLimpio = r => String(r || '').toUpperCase().replace(/[^0-9K]/g, '');
+function insRutValido(r) {
+  const c = insRutLimpio(r); if (!/^\d{6,8}[0-9K]$/.test(c)) return false;
+  let s = 0, m = 2;
+  for (let i = c.length - 2; i >= 0; i--) { s += Number(c[i]) * m; m = m === 7 ? 2 : m + 1; }
+  const x = 11 - (s % 11);
+  return (x === 11 ? '0' : x === 10 ? 'K' : String(x)) === c.slice(-1);
+}
+function insRutFmt(r) { const c = insRutLimpio(r); if (c.length < 2) return String(r || ''); return c.slice(0, -1).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + '-' + c.slice(-1); }
+const insFechaHora = ts => {
+  if (!ts) return '—'; const d = new Date(ts); if (isNaN(d)) return '—';
+  const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  return (iso === hoyISO() ? 'Hoy' : fmtFecha(iso)) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+};
+const insInsumo = id => (INS.cat || []).find(i => i.id === id) || { id, nombre: id, emoji: '📦', tallas: [] };
+const insRecTxt = r => r ? [r.alias || r.codigo_ref, rcTit(r.tipo_recurso || ''), rcTit(r.area_nombre || '')].filter(Boolean).join(' · ') : '';
+// «🧾 Guía N° 123 · Proveedor» (ingresos con documento de respaldo, v1.10.0)
+const insDocTxt = m => m && m.doc_tipo ? '🧾 ' + (m.doc_tipo === 'factura' ? 'Factura' : 'Guía') + ' N° ' + (m.doc_numero || '—') + (m.doc_proveedor ? ' · ' + m.doc_proveedor : '') : '';
+function insTallasDe(i) { return i.usa_talla && (i.tallas || []).length ? i.tallas : ['']; }
+function insItemsTxt(items) {
+  return (items || []).map(x => (x.emoji || insInsumo(x.insumo_id).emoji || '') + ' ' + (x.nombre || insInsumo(x.insumo_id).nombre) + (x.talla ? ' ' + x.talla : '') + ' ×' + Math.abs(x.cantidad) + (x.serie ? ' (' + x.serie + ')' : '')).join(' · ');
+}
+
+// ── Stock local: mapa insumo|talla → disponible (con lo pendiente de la cola ya descontado)
+function insIndexarStock() {
+  INS.disp = new Map(); INS.prest = new Map();
+  (INS.stock || []).forEach(s => { INS.disp.set(s.insumo_id + '|' + (s.talla || ''), Number(s.disponible) || 0); INS.prest.set(s.insumo_id + '|' + (s.talla || ''), Number(s.prestado) || 0); });
+}
+const insDisp = (id, t) => (INS.disp && INS.disp.get(id + '|' + (t || ''))) || 0;
+function insAplicarDelta(p) {
+  const sg = { ingreso: 1, devolucion: 1, ajuste: 1, entrega: -1, prestamo: -1 }[p.tipo] || 0;
+  (p.items || []).forEach(x => {
+    const k = x.insumo_id + '|' + (x.talla || '');
+    INS.disp.set(k, Math.max(0, (INS.disp.get(k) || 0) + sg * Number(x.cantidad || 0)));
+    if (p.tipo === 'devolucion' && x.item_ref_id) (INS.abiertos || []).forEach(m => (m.items || []).forEach(it => { if (it.id === x.item_ref_id) it.devuelto = (it.devuelto || 0) + Number(x.cantidad || 0); }));
+  });
+}
+async function insAplicarPendientes() {
+  insIndexarStock();
+  const cola = await colaListar().catch(() => []);
+  cola.filter(it => it.tipo === 'insumo' && it.mov && it.mov.p).forEach(it => insAplicarDelta(it.mov.p));
+}
+
+// ── Datos (con señal se guardan en el teléfono; sin señal se usan los guardados)
+async function insCargar(forzar) {
+  if (INS.cat && !forzar && Date.now() - INS.cargado < 120000) return;
+  INS.error = '';
+  try {
+    const [c, s, e, r, m, a, se] = await Promise.all([
+      sb.from('ins_insumo').select('*').eq('activo', true).order('orden'),
+      sb.from('v_ins_stock').select('insumo_id, talla, disponible, prestado, entregado'),
+      sb.from('empresas').select('id, nombre').eq('activo', true).order('nombre'),
+      leerTodo('referencia_recursos', 'id, codigo_ref, alias, tipo_recurso, empresa, area_nombre', q => q.not('empresa', 'is', null).order('codigo_ref')),
+      sb.from('v_ins_movimientos').select('*').order('fecha', { ascending: false }).limit(300),
+      sb.from('v_ins_movimientos').select('*').in('tipo', ['prestamo', 'entrega']).eq('anulado', false).gt('pendiente_devolver', 0).order('fecha', { ascending: false }),
+      sb.from('ins_serie').select('insumo_id, serie, estado'),
+    ]);
+    for (const x of [c, s, e, m, a, se]) if (x.error) throw x.error;
+    Object.assign(INS, { cat: c.data || [], stock: s.data || [], empresas: e.data || [], recursos: r || [], movs: m.data || [], abiertos: a.data || [], series: se.data || [], cargado: Date.now() });
+    cacheSet('ins_datos', { cat: INS.cat, stock: INS.stock, empresas: INS.empresas, recursos: INS.recursos, movs: INS.movs, abiertos: INS.abiertos, series: INS.series, fecha: new Date().toISOString() });
+  } catch (er) {
+    const d = await cacheGet('ins_datos');
+    if (d && d.cat) { Object.assign(INS, d, { cargado: Date.now() }); toast('📵 Sin señal: insumos guardados del ' + fmtFecha(d.fecha)); }
+    else {
+      Object.assign(INS, { cat: [], stock: [], empresas: [], recursos: [], movs: [], abiertos: [], series: [] });
+      INS.error = /ins_insumo|v_ins_|schema cache|does not exist|PGRST20/i.test((er && (er.message || er.code)) || '') ? 'Falta ejecutar 216_insumos_entregas.sql en Supabase.' : ((er && er.message) || String(er));
+    }
+  }
+  await insAplicarPendientes();
+}
+
+// ── Pintado general
+async function pintarInsumos() {
+  if (!RC.alcance) await rcAlcance();
+  if (!insPuede()) { $('m-cuerpo').innerHTML = '<div class="card enDes"><div class="ico">📦</div><h3>Solo para el Administrador</h3><p class="muted">La entrega de insumos la registra el Administrador.</p></div>'; return; }
+  if (!INS.cat) { $('m-cuerpo').innerHTML = '<div class="vacio">Cargando insumos…</div>'; await insCargar(); if (S.sec !== 'insumos') return; }
+  // Un registro a medio llenar no se redibuja (sincronización / señal llaman a pintar): se perderían la firma y lo escrito
+  if (INS.form) { if ($('ins-guardar')) return; return insPintarForm(); }
+  const tabs = '<nav class="tabs">' + [['inicio', '📦 Stock y acciones'], ['historial', '🗂️ Historial']]
+    .map(([k, t]) => '<button data-insv="' + k + '" class="' + (INS.vista === k ? 'on' : '') + '">' + t + '</button>').join('') + '</nav>';
+  $('m-cuerpo').innerHTML = tabs + (INS.error ? '<div class="aviso err">' + esc(INS.error) + '</div>' : '') + '<div id="ins-cuerpo"></div>';
+  if (INS.vista === 'historial') return insPintarHistorial();
+  insPintarInicio();
+}
+function insPintarInicio() {
+  const pend = (S.pendientes || []).filter(it => it.tipo === 'insumo').length;
+  const abiertos = (INS.abiertos || []).filter(m => m.tipo === 'prestamo').length;
+  const boton = (k, e, t, sub, c, extra) => '<button data-ins-nuevo="' + k + '" style="background:' + c + ';">' + (extra || '') + '<span class="e">' + e + '</span>' + t + '<small>' + sub + '</small></button>';
+  let h = '<div class="ins-acc">' +
+    boton('entrega', '📤', 'Entregar', 'Ropa, botas o GPS a una EESS', '#2563EB') +
+    boton('prestamo', '🔁', 'Préstamo', 'A un recurso de la empresa', '#D97706') +
+    boton('devolucion', '↩️', 'Devolución', 'Vuelve al stock', '#7C3AED', abiertos ? '<span class="bd">' + abiertos + '</span>' : '') +
+    boton('ingreso', '➕', 'Ingresar stock', 'Lo que llega a bodega', '#16A34A') + '</div>';
+  if (pend) h += '<div class="aviso">📵 ' + pend + ' movimiento(s) de insumos pendiente(s) de enviar · se envían solos al tener señal (Mi perfil › Pendientes).</div>';
+  h += '<div class="ins-paso" style="margin-top:4px;">📦 Stock disponible</div>';
+  h += (INS.cat || []).map(i => {
+    const tallas = insTallasDe(i), tot = tallas.reduce((s, t) => s + insDisp(i.id, t), 0);
+    const pr = tallas.reduce((s, t) => s + ((INS.prest && INS.prest.get(i.id + '|' + t)) || 0), 0);
+    return '<div class="card" style="padding:10px 12px;"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;"><b>' + esc((i.emoji || '📦') + ' ' + i.nombre) + '</b>' +
+      '<span class="pill" style="background:' + (tot ? '#DCFCE7' : '#FEE2E2') + ';color:' + (tot ? '#166534' : '#991B1B') + ';">' + tot + ' disp.</span></div>' +
+      (i.usa_talla ? '<div class="ins-stk">' + tallas.map(t => { const n = insDisp(i.id, t); return '<span class="' + (n ? '' : 'cero') + '">' + esc(t) + '<b>' + n + '</b></span>'; }).join('') + '</div>' : '') +
+      (pr ? '<div class="muted" style="margin-top:4px;">🔁 ' + pr + ' prestado(s)</div>' : '') +
+      (i.usa_serie ? '<div class="muted" style="margin-top:4px;">🔢 ' + (INS.series || []).filter(s => s.insumo_id === i.id && s.estado === 'disponible').length + ' con serie disponible</div>' : '') + '</div>';
+  }).join('') || '<div class="vacio">Sin insumos en el catálogo.</div>';
+  h += '<p class="muted" style="text-align:center;">Datos: ' + esc(insFechaHora(INS.cargado)) + ' · <a href="#" data-ins-recargar="1">🔄 Actualizar</a></p>';
+  $('ins-cuerpo').innerHTML = h;
+}
+
+// ── 🗂️ Historial
+function insPintarHistorial() {
+  const f = INS.filtro;
+  const chips = '<div class="ins-filtros">' + [['', 'Todos'], ['entrega', '📤 Entregas'], ['prestamo', '🔁 Préstamos'], ['abiertos', '⏳ Préstamos abiertos'], ['devolucion', '↩️ Devoluciones'], ['ingreso', '➕ Ingresos']]
+    .map(([k, t]) => '<button data-insf="' + k + '" class="' + (f === k ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
+  const lista = f === 'abiertos' ? (INS.abiertos || []).filter(m => m.tipo === 'prestamo') : (INS.movs || []).filter(m => !f || m.tipo === f || (f === 'ingreso' && m.tipo === 'ajuste'));
+  const pend = (S.pendientes || []).filter(it => it.tipo === 'insumo' && it.mov && (!f || it.mov.p.tipo === f));
+  $('ins-cuerpo').innerHTML = chips +
+    pend.map(it => insTarjeta(Object.assign({}, it.mov.p, { pendiente: true, error: it.error }))).join('') +
+    (lista.map(m => insTarjeta(m)).join('') || (pend.length ? '' : '<div class="vacio">Sin movimientos.</div>'));
+}
+function insTarjeta(m) {
+  const T = INS_TIPOS[m.tipo] || { t: m.tipo, c: '#64748B' };
+  const pendDev = m.tipo === 'prestamo' && !m.anulado && Number(m.pendiente_devolver) > 0;
+  return '<div class="card acc" ' + (m.pendiente ? '' : 'data-ins-mov="' + esc(m.id) + '" ') + 'style="--c:' + T.c + ';border-left:5px solid ' + T.c + ';cursor:pointer;' + (m.anulado ? 'opacity:.5;' : '') + '">' +
+    '<div style="display:flex;justify-content:space-between;gap:8px;"><b>' + T.t + '</b><span class="muted">' + esc(insFechaHora(m.fecha)) + '</span></div>' +
+    (m.empresa_nombre || m.empresa_txt ? '<div>🏢 ' + esc(m.empresa_nombre || m.empresa_txt) + (m.recurso_txt ? ' · ' + esc(m.recurso_txt) : '') + '</div>' : '') +
+    (m.doc_tipo ? '<div>' + esc(insDocTxt(m)) + '</div>' : '') +
+    '<div class="muted" style="margin-top:2px;">' + esc(insItemsTxt(m.items)) + '</div>' +
+    (m.retira_nombre ? '<div class="muted">✍️ ' + esc(m.retira_nombre) + (m.retira_rut ? ' · ' + esc(insRutFmt(m.retira_rut)) : '') + '</div>' : '') +
+    (m.anulado ? '<div class="ins-mal">⛔ Anulado' + (m.anulado_motivo ? ': ' + esc(m.anulado_motivo) : '') + '</div>' : '') +
+    (pendDev ? '<div class="ins-mal">⏳ Faltan ' + m.pendiente_devolver + ' por devolver' + (m.fecha_compromiso ? ' · compromiso ' + esc(fmtFecha(m.fecha_compromiso)) : '') + '</div>' : '') +
+    (m.pendiente ? '<div class="ins-mal">📵 Pendiente de enviar' + (m.error ? ' · ' + esc(m.error) : '') + '</div>' : '') + '</div>';
+}
+async function insAbrirMovimiento(id) {
+  const m = (INS.movs || []).find(x => x.id === id) || (INS.abiertos || []).find(x => x.id === id); if (!m) return;
+  const T = INS_TIPOS[m.tipo] || { t: m.tipo, c: '#64748B' };
+  const dato = (k, v) => v ? '<div class="fila-dato"><span class="muted">' + k + '</span><b style="text-align:right;">' + v + '</b></div>' : '';
+  let h = '<div class="av-top"><div style="font-size:34px;">' + T.t.split(' ')[0] + '</div><div style="min-width:0;flex:1;"><div class="av-grupo">' + esc(T.t.split(' ').slice(1).join(' ')) + '</div>' +
+    '<h2 class="av-accion">' + esc(m.empresa_nombre || 'Bodega') + '</h2><div class="av-meta">' + esc(insFechaHora(m.fecha)) + (m.creado_por_nombre ? ' · ' + esc(m.creado_por_nombre) : '') + '</div></div>' +
+    '<button class="av-x" data-bt-cerrar="1" aria-label="Cerrar">✕</button></div><div class="av-body">';
+  h += dato('Documento', esc(insDocTxt(m))) + dato('Fecha del documento', m.doc_fecha ? esc(fmtFecha(m.doc_fecha)) : '') +
+    dato('Recurso', esc(m.recurso_txt || '')) + dato('Retira', esc(m.retira_nombre || '') + (m.retira_rol === 'supervisor' ? ' (supervisor)' : '')) + dato('RUT', esc(m.retira_rut ? insRutFmt(m.retira_rut) : '')) +
+    dato('Devolver a más tardar', m.fecha_compromiso ? esc(fmtFecha(m.fecha_compromiso)) : '') + dato('Observación', esc(m.observacion || ''));
+  h += '<b style="font-size:13px;display:block;margin-top:10px;">📦 Insumos</b>' + (m.items || []).map(x => '<div class="hist">' + esc((x.emoji || '') + ' ' + x.nombre + (x.talla ? ' · talla ' + x.talla : '')) + ' <b>×' + x.cantidad + '</b>' +
+    (x.serie ? '<div class="muted">🔢 ' + esc(x.serie) + '</div>' : '') + (x.devuelto ? '<div class="muted">↩️ ' + x.devuelto + ' devuelto(s)</div>' : '') + '</div>').join('');
+  h += '<div id="ins-media"><div class="muted" style="margin-top:8px;">' + ((m.fotos || []).length || m.firma_ruta ? 'Cargando fotos y firma…' : 'Sin fotos ni firma.') + '</div></div>';
+  if (m.tipo === 'prestamo' && !m.anulado && Number(m.pendiente_devolver) > 0) h += '<button class="btn btn-p" data-ins-devolver="' + esc(m.id) + '" style="width:100%;margin-top:10px;">↩️ Registrar devolución</button>';
+  if (m.tipo === 'entrega' && !m.anulado && Number(m.pendiente_devolver) > 0) h += '<button class="btn" data-ins-devolver="' + esc(m.id) + '" style="width:100%;margin-top:10px;">↩️ Devolución de esta entrega</button>';
+  h += '</div>';
+  $('av-sheet').innerHTML = h;
+  $('ov-avance').classList.add('show'); document.body.style.overflow = 'hidden';
+  const rutas = [...(m.fotos || []), m.firma_ruta].filter(Boolean);
+  if (!rutas.length) return;
+  try {
+    const faltan = rutas.filter(r => !INS.urls[r] || INS.urls[r].en < Date.now() - 50 * 60000);
+    if (faltan.length) {
+      const { data, error } = await sb.storage.from(INS_BUCKET).createSignedUrls(faltan, 3600);
+      if (error) throw error;
+      (data || []).forEach(d => { if (d.signedUrl) INS.urls[d.path] = { u: d.signedUrl, en: Date.now() }; });
+    }
+    const u = r => INS.urls[r] ? INS.urls[r].u : '';
+    const box = $('ins-media'); if (!box) return;
+    box.innerHTML = ((m.fotos || []).length ? '<b style="font-size:13px;display:block;margin-top:10px;">📷 Fotos</b><div class="ins-gal">' + m.fotos.map(r => u(r) ? '<img src="' + esc(u(r)) + '" alt="Foto" data-ins-ver="' + esc(u(r)) + '">' : '').join('') + '</div>' : '') +
+      (m.firma_ruta && u(m.firma_ruta) ? '<b style="font-size:13px;display:block;margin-top:10px;">✍️ Firma</b><img class="ins-firma-img" src="' + esc(u(m.firma_ruta)) + '" alt="Firma">' : '');
+  } catch (e) { const box = $('ins-media'); if (box) box.innerHTML = '<div class="muted" style="margin-top:8px;">📵 Las fotos y la firma se ven con señal.</div>'; }
+}
+
+// ── Formulario (entrega, préstamo, devolución, ingreso)
+function insNuevo(tipo, refId) {
+  cerrarAvance();
+  const g = $('ins-guardar'); if (g) g.removeAttribute('id');   // fuerza dibujar el formulario nuevo
+  INS.form = { tipo, id: insUuid(), empresa_id: '', recurso_id: '', ref: refId || '', cant: {}, series: {}, abiertos: {}, rol: 'retira', fotos: [], firmado: false,
+    doc_tipo: tipo === 'ingreso' ? 'guia' : '', doc_numero: '', doc_proveedor: '', doc_fecha: hoyISO() };
+  if (tipo === 'devolucion' && refId) { const m = (INS.abiertos || []).find(x => x.id === refId); if (m) { INS.form.empresa_id = m.empresa_id || ''; } }
+  pintar();
+}
+function insMaxDe(k) {
+  const F = INS.form; if (!F) return 0;
+  if (F.tipo === 'ingreso') return 9999;
+  if (F.tipo === 'devolucion') { const it = insRefItems().find(x => 'IT|' + x.id === k); return it ? it.cantidad - (it.devuelto || 0) : 0; }
+  const [id, t] = k.split('|'); return insDisp(id, t);
+}
+function insRefItems() { const F = INS.form, m = F && (INS.abiertos || []).find(x => x.id === F.ref); return m ? (m.items || []) : []; }
+function insPintarForm() {
+  const F = INS.form, T = INS_TIPOS[F.tipo], conRetira = F.tipo === 'entrega' || F.tipo === 'prestamo';
+  let n = 0;
+  const paso = t => '<div class="ins-paso"><i>' + (++n) + '</i>' + t + '</div>';
+  let h = '<div class="card" style="border-left:5px solid ' + T.c + ';display:flex;align-items:center;gap:8px;"><b style="flex:1;font-size:16px;">' + T.t + '</b><button class="btn btn-mini" data-ins-cancelar="1">✕ Cancelar</button></div>';
+  if (F.tipo === 'devolucion') {
+    const ab = INS.abiertos || [];
+    h += '<div class="card">' + paso('¿Qué se devuelve?') + (ab.length ? '<select id="ins-ref"><option value="">Elige el préstamo o la entrega…</option>' + ab.map(m => '<option value="' + esc(m.id) + '"' + (m.id === F.ref ? ' selected' : '') + '>' +
+      esc((m.tipo === 'prestamo' ? '🔁 ' : '📤 ') + fmtFecha(m.fecha) + ' · ' + (m.empresa_nombre || '') + (m.recurso_txt ? ' · ' + m.recurso_txt : '') + ' · faltan ' + m.pendiente_devolver) + '</option>').join('') + '</select>' :
+      '<div class="muted">No hay préstamos ni entregas por devolver.</div>') + '</div>';
+  } else if (F.tipo !== 'ingreso') {
+    const emps = (INS.empresas || []).map(e => [e.id, e.nombre, (INS.recursos || []).filter(r => rcClave(r.empresa) === rcClave(e.nombre)).length]);
+    h += '<div class="card">' + paso('Empresa (EESS)' + (F.tipo === 'prestamo' ? ' y recurso que recibe' : '')) +
+      '<select id="ins-emp"><option value="">Elige la empresa…</option>' + emps.map(([id, nom, c]) => '<option value="' + esc(id) + '"' + (id === F.empresa_id ? ' selected' : '') + '>' + esc(nom) + ' (' + c + ' recursos)</option>').join('') + '</select>' +
+      '<label>' + (F.tipo === 'prestamo' ? 'Recurso (unidad) que recibe el préstamo' : 'Recurso (opcional)') + '</label><select id="ins-rec"></select>' +
+      (F.tipo === 'prestamo' ? '<label>Devolver a más tardar (opcional)</label><input type="date" id="ins-comp" min="' + hoyISO() + '" value="' + esc(F.comp || '') + '">' : '') + '</div>';
+  }
+  if (F.tipo === 'ingreso') {   // v1.10.0: documento de respaldo del ingreso (guía de despacho o factura)
+    h += '<div class="card">' + paso('Documento de respaldo') +
+      '<div class="ins-rol">' + [['guia', '🧾 Guía de despacho'], ['factura', '🧾 Factura'], ['', 'Sin documento']]
+        .map(([k, t]) => '<button data-ins-doc="' + k + '" class="' + (F.doc_tipo === k ? 'on' : '') + '">' + t + '</button>').join('') + '</div>' +
+      '<div id="ins-doc-datos" style="' + (F.doc_tipo ? '' : 'display:none;') + '">' +
+        '<label id="ins-doc-lbl">N° de ' + (F.doc_tipo === 'factura' ? 'factura' : 'guía') + '</label><input id="ins-docn" inputmode="numeric" autocomplete="off" placeholder="Ej: 123456" value="' + esc(F.doc_numero || '') + '">' +
+        '<label>Proveedor (opcional)</label><input id="ins-docp" autocomplete="organization" placeholder="Empresa que despacha o factura" value="' + esc(F.doc_proveedor || '') + '">' +
+        '<label>Fecha del documento</label><input type="date" id="ins-docf" max="' + hoyISO() + '" value="' + esc(F.doc_fecha || '') + '">' +
+        '<div class="muted" style="margin-top:6px;">📷 Saca una foto de la guía o factura en el paso «Fotos».</div></div></div>';
+  }
+  h += '<div class="card">' + paso(F.tipo === 'devolucion' ? 'Cantidades que vuelven' : F.tipo === 'ingreso' ? 'Insumos que ingresan a bodega' : 'Insumos y tallas') + '<div id="ins-items"></div><div id="ins-resumen" class="muted" style="margin-top:6px;"></div></div>';
+  if (conRetira || F.tipo === 'devolucion') {
+    h += '<div class="card">' + paso(F.tipo === 'devolucion' ? 'Quién devuelve (opcional)' : 'Quién retira') +
+      '<div class="ins-rol"><button data-ins-rol="retira" class="' + (F.rol === 'retira' ? 'on' : '') + '">🙋 Quien retira</button><button data-ins-rol="supervisor" class="' + (F.rol === 'supervisor' ? 'on' : '') + '">👷 Supervisor</button></div>' +
+      '<label>Nombre completo</label><input id="ins-nom" autocomplete="name" placeholder="Nombre y apellido" value="' + esc(F.nom || '') + '">' +
+      '<label>RUT</label><input id="ins-rut" inputmode="text" autocomplete="off" placeholder="12.345.678-9" value="' + esc(F.rut || '') + '"><div id="ins-rut-msg"></div></div>';
+  }
+  h += '<div class="card">' + paso(F.tipo === 'ingreso' ? 'Foto de la guía o factura' + (F.doc_tipo ? '' : ' (opcional)') : 'Fotos (opcional)') +
+    '<div class="fila"><button class="btn" data-ins-foto="camara">📷 Cámara</button><button class="btn" data-ins-foto="galeria">🖼️ Galería</button></div>' +
+    '<input type="file" id="ins-f-cam" accept="image/*" capture="environment" style="display:none;"><input type="file" id="ins-f-gal" accept="image/*" multiple style="display:none;">' +
+    '<div class="ins-fotos" id="ins-fotos"></div><div class="muted">Hasta ' + INS_MAX_FOTOS + ' fotos.</div></div>';
+  if (conRetira || F.tipo === 'devolucion') {
+    h += '<div class="card">' + paso('Firma' + (conRetira ? '' : ' (opcional)')) + '<canvas id="ins-firma" class="ins-firma"></canvas>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;"><span id="ins-firma-msg" class="muted">Firma con el dedo dentro del recuadro</span><button class="btn btn-mini" data-ins-borrar-firma="1">🧽 Borrar</button></div></div>';
+  }
+  h += '<div class="card">' + paso('Observación') + '<textarea id="ins-obs" rows="2" maxlength="500" placeholder="Opcional">' + esc(F.obs || '') + '</textarea></div>';
+  h += '<div id="ins-err" class="aviso err" style="display:none;"></div><div class="ins-pie"><button class="btn" data-ins-cancelar="1" style="flex:1;">Cancelar</button><button class="btn btn-p" id="ins-guardar" style="flex:2;">✅ Guardar</button></div>';
+  $('m-cuerpo').innerHTML = h;
+  insPintarRecursos(); insPintarItems(); insPintarFotos();
+  if ($('ins-firma')) insFirmaMontar();
+}
+function insPintarRecursos() {
+  const F = INS.form, s = $('ins-rec'); if (!s) return;
+  const emp = (INS.empresas || []).find(e => e.id === F.empresa_id);
+  const recs = emp ? (INS.recursos || []).filter(r => rcClave(r.empresa) === rcClave(emp.nombre)).sort((a, b) => rcOrdenTipo(a.tipo_recurso) - rcOrdenTipo(b.tipo_recurso) || String(a.alias || a.codigo_ref).localeCompare(String(b.alias || b.codigo_ref), 'es')) : [];
+  if (!recs.some(r => r.id === F.recurso_id)) F.recurso_id = '';
+  s.disabled = !emp;
+  s.innerHTML = '<option value="">' + (!emp ? 'Primero elige la empresa' : F.tipo === 'prestamo' ? 'Elige el recurso…' : 'Sin recurso (a la empresa)') + '</option>' +
+    recs.map(r => '<option value="' + esc(r.id) + '"' + (r.id === F.recurso_id ? ' selected' : '') + '>' + esc(insRecTxt(r)) + '</option>').join('');
+}
+function insStepper(k, n, max) {
+  return '<div class="ins-st"><button data-ins-m="' + esc(k) + '"' + (n <= 0 ? ' disabled' : '') + '>−</button><span id="insc-' + esc(k) + '">' + n + '</span><button data-ins-p="' + esc(k) + '"' + (n >= max ? ' disabled' : '') + '>+</button></div>';
+}
+function insPintarItems() {
+  const F = INS.form, box = $('ins-items'); if (!box) return;
+  if (F.tipo === 'devolucion') {
+    const items = insRefItems().filter(x => x.cantidad - (x.devuelto || 0) > 0);
+    box.innerHTML = !F.ref ? '<div class="muted">Elige primero qué se devuelve.</div>' : items.map(x => {
+      const k = 'IT|' + x.id, n = F.cant[k] || 0, max = x.cantidad - (x.devuelto || 0);
+      return '<div class="ins-t' + (n ? ' on' : '') + '" style="display:flex;align-items:center;gap:8px;text-align:left;margin-bottom:6px;"><div style="flex:1;min-width:0;"><b style="font-size:14px;">' + esc((x.emoji || '') + ' ' + x.nombre + (x.talla ? ' · ' + x.talla : '')) + '</b>' +
+        '<small>' + (x.serie ? '🔢 ' + esc(x.serie) + ' · ' : '') + 'faltan ' + max + ' de ' + x.cantidad + '</small></div>' + insStepper(k, n, max) + '</div>';
+    }).join('') + (items.length ? '<button class="btn btn-mini" data-ins-todo="1" style="margin-top:4px;">↩️ Devuelve todo</button>' : '');
+    insResumen(); return;
+  }
+  box.innerHTML = (INS.cat || []).map(i => {
+    const tallas = insTallasDe(i), sel = tallas.reduce((s, t) => s + (F.cant[i.id + '|' + t] || 0), 0);
+    const ab = F.abiertos[i.id] || sel > 0;
+    let cuerpo;
+    if (i.usa_talla) {
+      cuerpo = '<div class="ins-tallas">' + tallas.map(t => {
+        const k = i.id + '|' + t, n = F.cant[k] || 0, max = insMaxDe(k);
+        return '<div class="ins-t' + (n ? ' on' : '') + (max <= 0 && !n ? ' sin' : '') + '"><b>' + esc(t) + '</b><small>' + (F.tipo === 'ingreso' ? 'hay ' + insDisp(i.id, t) : max + ' disp.') + '</small>' + insStepper(k, n, max) + '</div>';
+      }).join('') + '</div>';
+    } else {
+      const k = i.id + '|', n = F.cant[k] || 0, max = insMaxDe(k);
+      cuerpo = '<div style="display:flex;align-items:center;gap:10px;"><div class="muted" style="flex:1;">' + (F.tipo === 'ingreso' ? 'Hay ' + insDisp(i.id, '') + ' en bodega' : max + ' disponible(s)') + '</div>' + insStepper(k, n, max) + '</div>' +
+        (i.usa_serie ? '<div class="ins-series" id="insser-' + esc(i.id) + '"></div>' : '');
+    }
+    return '<div class="ins-it' + (ab ? ' ab' : '') + '" data-ins-box="' + esc(i.id) + '"><div class="ins-it-h" data-ins-tg="' + esc(i.id) + '"><span style="font-size:20px;">' + esc(i.emoji || '📦') + '</span><span>' + esc(i.nombre) + '</span>' +
+      '<span class="n' + (sel ? ' on' : '') + '" id="insn-' + esc(i.id) + '">' + sel + '</span></div><div class="ins-it-b">' + cuerpo + '</div></div>';
+  }).join('') || '<div class="muted">Sin insumos en el catálogo.</div>';
+  (INS.cat || []).filter(i => i.usa_serie && !i.usa_talla).forEach(i => insPintarSeries(i.id));
+  insResumen();
+}
+function insPintarSeries(id) {
+  const F = INS.form, box = $('insser-' + id); if (!box) return;
+  const n = F.cant[id + '|'] || 0, ant = F.series[id] || [];
+  box.querySelectorAll('input').forEach((x, j) => { ant[j] = x.value; });
+  F.series[id] = ant.slice(0, n);
+  const lista = F.tipo === 'ingreso' ? [] : (INS.series || []).filter(s => s.insumo_id === id && s.estado === 'disponible').map(s => s.serie);
+  box.innerHTML = !n ? '' : '<div class="muted" style="margin-top:8px;">🔢 Serie / IMEI (opcional)</div>' +
+    (lista.length ? '<datalist id="insdl-' + esc(id) + '">' + lista.map(s => '<option value="' + esc(s) + '">').join('') + '</datalist>' : '') +
+    Array.from({ length: n }, (_, j) => '<input data-ins-serie="' + esc(id) + '" data-j="' + j + '" value="' + esc(F.series[id][j] || '') + '" placeholder="Serie ' + (j + 1) + '"' + (lista.length ? ' list="insdl-' + esc(id) + '"' : '') + '>').join('');
+}
+function insResumen() {
+  const F = INS.form, r = $('ins-resumen'); if (!r) return;
+  const tot = Object.values(F.cant).reduce((s, v) => s + v, 0);
+  r.innerHTML = tot ? '✅ <b>' + tot + '</b> unidad(es) seleccionada(s)' : 'Toca + en cada talla o insumo.';
+}
+function insCambiar(k, d) {
+  const F = INS.form, max = insMaxDe(k), n = Math.max(0, Math.min(max, (F.cant[k] || 0) + d));
+  if (d > 0 && (F.cant[k] || 0) >= max) { toast(F.tipo === 'devolucion' ? 'No quedan más por devolver' : '⚠️ No hay más disponible en bodega'); return; }
+  if (n) F.cant[k] = n; else delete F.cant[k];
+  const sp = $('insc-' + k); if (sp) { sp.textContent = n; const st = sp.parentNode; st.querySelector('[data-ins-m]').disabled = n <= 0; st.querySelector('[data-ins-p]').disabled = n >= max; const t = st.closest('.ins-t'); if (t) t.classList.toggle('on', n > 0); }
+  if (!k.startsWith('IT|')) {
+    const id = k.split('|')[0], i = insInsumo(id), sel = insTallasDe(i).reduce((s, t) => s + (F.cant[id + '|' + t] || 0), 0), b = $('insn-' + id);
+    if (b) { b.textContent = sel; b.classList.toggle('on', sel > 0); }
+    if (i.usa_serie && !i.usa_talla) insPintarSeries(id);
+  }
+  insResumen();
+}
+// Fotos: cámara (capture) o galería (varias); se achican a 1600 px en JPEG (reducirImagen)
+async function insAgregarFotos(files) {
+  const F = INS.form; if (!F) return;
+  for (const f of Array.from(files || [])) {
+    if (F.fotos.length >= INS_MAX_FOTOS) { toast('Máximo ' + INS_MAX_FOTOS + ' fotos'); break; }
+    if (!/^image\//.test(f.type)) continue;
+    try { F.fotos.push(await reducirImagen(f)); } catch (e) { toast('No se pudo leer una foto'); }
+  }
+  insPintarFotos();
+}
+function insPintarFotos() {
+  const F = INS.form, box = $('ins-fotos'); if (!box) return;
+  (F.urlsFotos || []).forEach(u => URL.revokeObjectURL(u));
+  F.urlsFotos = F.fotos.map(f => URL.createObjectURL(f));
+  box.innerHTML = F.urlsFotos.map((u, j) => '<div class="f"><img src="' + u + '" alt="Foto ' + (j + 1) + '"><button data-ins-qfoto="' + j + '" aria-label="Quitar foto">✕</button></div>').join('');
+}
+// Firma dibujada con el dedo (canvas a la resolución de la pantalla, fondo blanco → PNG)
+function insFirmaMontar() {
+  const c = $('ins-firma'), F = INS.form; if (!c) return;
+  const r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1;
+  c.width = Math.max(1, Math.round(r.width * k)); c.height = Math.max(1, Math.round(r.height * k));
+  const x = c.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0);
+  x.fillStyle = '#fff'; x.fillRect(0, 0, r.width, r.height);
+  x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#0F172A';
+  F.firmado = false; insFirmaEstado();
+  let dib = false, ult = null;
+  const pos = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  c.onpointerdown = e => { dib = true; ult = pos(e); try { c.setPointerCapture(e.pointerId); } catch (er) {} x.beginPath(); x.arc(ult[0], ult[1], 1.3, 0, Math.PI * 2); x.fillStyle = '#0F172A'; x.fill(); if (!F.firmado) { F.firmado = true; insFirmaEstado(); } e.preventDefault(); };
+  c.onpointermove = e => { if (!dib) return; const p = pos(e); x.beginPath(); x.moveTo(ult[0], ult[1]); x.lineTo(p[0], p[1]); x.stroke(); ult = p; e.preventDefault(); };
+  c.onpointerup = c.onpointercancel = c.onpointerleave = () => { dib = false; };
+}
+function insFirmaEstado() {
+  const c = $('ins-firma'), m = $('ins-firma-msg'), F = INS.form; if (!c || !m) return;
+  c.classList.toggle('ok', !!F.firmado);
+  m.innerHTML = F.firmado ? '<span class="ins-ok">✅ Firma lista</span>' : 'Firma con el dedo dentro del recuadro';
+}
+const insFirmaBlob = () => new Promise(ok => { const c = $('ins-firma'); if (!c || !INS.form.firmado) return ok(null); c.toBlob(b => ok(b), 'image/png'); });
+
+async function insGuardar() {
+  const F = INS.form, err = m => { const e = $('ins-err'); e.textContent = m; e.style.display = ''; e.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  $('ins-err').style.display = 'none';
+  const conRetira = F.tipo === 'entrega' || F.tipo === 'prestamo';
+  const nom = $('ins-nom') ? $('ins-nom').value.trim() : '', rut = $('ins-rut') ? $('ins-rut').value.trim() : '';
+  const p = { id: F.id, tipo: F.tipo, fecha: new Date().toISOString(), observacion: $('ins-obs').value.trim() || null, origen_app: 'pwa', items: [] };
+  if (F.tipo === 'devolucion') {
+    if (!F.ref) return err('Elige el préstamo o la entrega que se devuelve.');
+    p.referencia_id = F.ref;
+    insRefItems().forEach(x => { const n = F.cant['IT|' + x.id] || 0; if (n) p.items.push({ insumo_id: x.insumo_id, talla: x.talla || '', cantidad: n, serie: x.serie || null, item_ref_id: x.id }); });
+    const ref = (INS.abiertos || []).find(x => x.id === F.ref); if (ref) { p.empresa_txt = ref.empresa_nombre; p.recurso_txt = ref.recurso_txt; }
+  } else {
+    Object.entries(F.cant).forEach(([k, n]) => {
+      const [id, t] = k.split('|'), i = insInsumo(id), series = (F.series[id] || []).map(s => String(s || '').trim().toUpperCase());
+      if (i.usa_serie && !i.usa_talla && series.some(Boolean)) {
+        series.forEach(s => { if (s) p.items.push({ insumo_id: id, talla: '', cantidad: 1, serie: s }); });
+        const sin = n - series.filter(Boolean).length; if (sin > 0) p.items.push({ insumo_id: id, talla: '', cantidad: sin });
+      } else p.items.push({ insumo_id: id, talla: t || '', cantidad: n });
+    });
+  }
+  if (!p.items.length) return err('Agrega al menos un insumo (toca +).');
+  if (F.tipo === 'ingreso' && F.doc_tipo) {   // guía de despacho o factura
+    const n = String(F.doc_numero || '').trim();
+    if (!n) return err('Escribe el número de la ' + (F.doc_tipo === 'factura' ? 'factura' : 'guía de despacho') + ' (o elige «Sin documento»).');
+    if (!F.fotos.length && !confirm('No agregaste la foto de la ' + (F.doc_tipo === 'factura' ? 'factura' : 'guía') + '. ¿Guardar igual?')) return;
+    Object.assign(p, { doc_tipo: F.doc_tipo, doc_numero: n.toUpperCase(), doc_proveedor: String(F.doc_proveedor || '').trim() || null, doc_fecha: F.doc_fecha || null });
+  }
+  const ser = p.items.filter(x => x.serie).map(x => x.insumo_id + x.serie); if (new Set(ser).size !== ser.length) return err('Hay una serie repetida.');
+  if (conRetira) {
+    if (!F.empresa_id) return err('Elige la empresa (EESS).');
+    if (F.tipo === 'prestamo' && !F.recurso_id) return err('Elige el recurso (unidad) que recibe el préstamo.');
+    if (nom.length < 4) return err('Escribe el nombre completo de quien retira.');
+    if (!insRutValido(rut)) return err('El RUT no es válido (revisa el dígito verificador).');
+    if (!F.firmado) return err('Falta la firma: que firme con el dedo en el recuadro.');
+    for (const x of p.items) if (x.cantidad > insDisp(x.insumo_id, x.talla)) return err('No hay suficiente ' + insInsumo(x.insumo_id).nombre + (x.talla ? ' talla ' + x.talla : '') + ' en bodega.');
+    const emp = (INS.empresas || []).find(e => e.id === F.empresa_id), rec = (INS.recursos || []).find(r => r.id === F.recurso_id);
+    Object.assign(p, { empresa_id: F.empresa_id, empresa_txt: emp ? emp.nombre : '', recurso_id: F.recurso_id || null, recurso_txt: rec ? insRecTxt(rec) : null,
+      fecha_compromiso: $('ins-comp') && $('ins-comp').value || null });
+  }
+  if (nom || rut) { if (rut && !insRutValido(rut)) return err('El RUT no es válido (revisa el dígito verificador).'); Object.assign(p, { retira_nombre: nom || null, retira_rut: rut ? insRutFmt(rut) : null, retira_rol: F.rol }); }
+  const btn = $('ins-guardar'); btn.disabled = true; btn.textContent = 'Guardando…';
+  const mov = { p, fotos: F.fotos.slice(), firma: await insFirmaBlob() };
+  try {
+    if (!navigator.onLine) throw new Error('Failed to fetch');
+    await insEnviar(mov);
+    toast('✅ ' + INS_TIPOS[F.tipo].t + ' registrado');
+    INS.form = null; INS.vista = F.tipo === 'ingreso' ? 'inicio' : 'historial'; INS.filtro = '';
+    await insCargar(true);
+  } catch (e) {
+    if (!esSinSenal(e)) { err(e.message || String(e)); btn.disabled = false; btn.textContent = '✅ Guardar'; return; }
+    await colaAgregar({ tipo: 'insumo', creado: new Date().toISOString(), mov, intentos: 0, error: '' });
+    await refrescarPendientes();
+    insAplicarDelta(p);
+    toast('📵 Sin señal: guardado en pendientes (se envía solo)');
+    INS.form = null; INS.vista = 'inicio';
+  }
+  pintar();
+}
+// Sube fotos y firma (upsert: un reintento no duplica) y registra el movimiento (RPC idempotente por id)
+async function insEnviar(mov) {
+  const p = Object.assign({}, mov.p), rutas = [];
+  delete p.empresa_txt; delete p.recurso_txt;
+  const subir = async (ruta, blob, tipo) => {
+    const { error } = await sb.storage.from(INS_BUCKET).upload(ruta, blob, { contentType: tipo, upsert: true });
+    if (error) throw new Error(esSinSenal(error) ? 'Failed to fetch' : 'No se pudo subir ' + (tipo === 'image/png' ? 'la firma' : 'una foto') + ': ' + error.message);
+  };
+  for (let j = 0; j < (mov.fotos || []).length; j++) { const ruta = p.id + '/foto-' + (j + 1) + '.jpg'; await subir(ruta, mov.fotos[j], 'image/jpeg'); rutas.push(ruta); }
+  if (mov.firma) { p.firma_ruta = p.id + '/firma.png'; await subir(p.firma_ruta, mov.firma, 'image/png'); }
+  p.fotos = rutas;
+  const r = await sb.rpc('ins_registrar', { p });
+  if (r.error) throw r.error;
+  return r.data;
+}
+// Tarjeta del pendiente en «Mi perfil › Pendientes de enviar»
+function insPendienteHtml(it) {
+  const p = (it.mov && it.mov.p) || {};
+  return '<div class="pend-item"><div><b>📦 ' + esc((INS_TIPOS[p.tipo] || { t: p.tipo }).t) + '</b>' + (p.empresa_txt ? ' · ' + esc(p.empresa_txt) : '') + ' · ' + esc(insFechaHora(p.fecha)) + '</div>' +
+    '<div class="muted">' + esc(insItemsTxt(p.items)) + '</div>' +
+    (it.error ? '<div class="pend-err">Último intento: ' + esc(it.error) + '</div>' : '') +
+    '<div class="pend-acc"><button class="av-btn" data-desc="' + it.id + '">Descartar</button></div></div>';
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  $('m-cuerpo').addEventListener('click', e => {
+    if (S.sec !== 'insumos') return;
+    const t = e.target;
+    const v = t.closest('[data-insv]'); if (v) { INS.vista = v.dataset.insv; return pintarInsumos(); }
+    const f = t.closest('[data-insf]'); if (f) { INS.filtro = f.dataset.insf; return insPintarHistorial(); }
+    if (t.closest('[data-ins-recargar]')) { e.preventDefault(); $('ins-cuerpo').innerHTML = '<div class="vacio">Actualizando…</div>'; return insCargar(true).then(pintarInsumos); }
+    const nv = t.closest('[data-ins-nuevo]'); if (nv) return insNuevo(nv.dataset.insNuevo);
+    const mv = t.closest('[data-ins-mov]'); if (mv) return insAbrirMovimiento(mv.dataset.insMov);
+    if (!INS.form) return;
+    if (t.closest('[data-ins-cancelar]')) { if (Object.keys(INS.form.cant).length && !confirm('¿Descartar este registro?')) return; INS.form = null; return pintar(); }
+    const tg = t.closest('[data-ins-tg]'); if (tg) { const id = tg.dataset.insTg; INS.form.abiertos[id] = !tg.parentNode.classList.contains('ab'); tg.parentNode.classList.toggle('ab'); return; }
+    const mm = t.closest('[data-ins-m]'); if (mm) return insCambiar(mm.dataset.insM, -1);
+    const pp = t.closest('[data-ins-p]'); if (pp) return insCambiar(pp.dataset.insP, 1);
+    if (t.closest('[data-ins-todo]')) { insRefItems().forEach(x => { const max = x.cantidad - (x.devuelto || 0); if (max > 0) INS.form.cant['IT|' + x.id] = max; }); return insPintarItems(); }
+    const dc = t.closest('[data-ins-doc]');
+    if (dc) {   // guía de despacho / factura / sin documento
+      INS.form.doc_tipo = dc.dataset.insDoc;
+      document.querySelectorAll('[data-ins-doc]').forEach(b => b.classList.toggle('on', b === dc));
+      $('ins-doc-datos').style.display = INS.form.doc_tipo ? '' : 'none';
+      $('ins-doc-lbl').textContent = 'N° de ' + (INS.form.doc_tipo === 'factura' ? 'factura' : 'guía');
+      return;
+    }
+    const rl = t.closest('[data-ins-rol]'); if (rl) { INS.form.rol = rl.dataset.insRol; document.querySelectorAll('[data-ins-rol]').forEach(b => b.classList.toggle('on', b === rl)); return; }
+    const fo = t.closest('[data-ins-foto]'); if (fo) return $(fo.dataset.insFoto === 'camara' ? 'ins-f-cam' : 'ins-f-gal').click();
+    const qf = t.closest('[data-ins-qfoto]'); if (qf) { INS.form.fotos.splice(Number(qf.dataset.insQfoto), 1); return insPintarFotos(); }
+    if (t.closest('[data-ins-borrar-firma]')) return insFirmaMontar();
+    if (t.closest('#ins-guardar')) return insGuardar();
+  });
+  $('m-cuerpo').addEventListener('change', e => {
+    if (S.sec !== 'insumos' || !INS.form) return;
+    const t = e.target;
+    if (t.id === 'ins-emp') { INS.form.empresa_id = t.value; return insPintarRecursos(); }
+    if (t.id === 'ins-rec') { INS.form.recurso_id = t.value; return; }
+    if (t.id === 'ins-ref') { INS.form.ref = t.value; INS.form.cant = {}; return insPintarItems(); }
+    if (t.id === 'ins-f-cam' || t.id === 'ins-f-gal') { insAgregarFotos(t.files).then(() => { t.value = ''; }); return; }
+  });
+  $('m-cuerpo').addEventListener('input', e => {
+    if (S.sec !== 'insumos' || !INS.form) return;
+    const t = e.target;
+    if (t.dataset.insSerie) { const id = t.dataset.insSerie; (INS.form.series[id] = INS.form.series[id] || [])[Number(t.dataset.j)] = t.value; return; }
+    const campo = { 'ins-nom': 'nom', 'ins-rut': 'rut', 'ins-obs': 'obs', 'ins-comp': 'comp', 'ins-docn': 'doc_numero', 'ins-docp': 'doc_proveedor', 'ins-docf': 'doc_fecha' }[t.id];
+    if (campo) INS.form[campo] = t.value;
+    if (t.id === 'ins-rut') {
+      const m = $('ins-rut-msg'), v = t.value.trim();
+      m.innerHTML = !v ? '' : insRutValido(v) ? '<span class="ins-ok">✅ RUT válido · ' + esc(insRutFmt(v)) + '</span>' : (insRutLimpio(v).length >= 8 ? '<span class="ins-mal">❌ RUT no válido</span>' : '');
+    }
+  });
+  $('m-cuerpo').addEventListener('focusout', e => { if (e.target.id === 'ins-rut' && insRutValido(e.target.value)) e.target.value = insRutFmt(e.target.value); });
+  $('av-sheet').addEventListener('click', e => {
+    const d = e.target.closest('[data-ins-devolver]'); if (d) { S.sec = 'insumos'; return insNuevo('devolucion', d.dataset.insDevolver); }
+    const im = e.target.closest('[data-ins-ver]'); if (im) window.open(im.dataset.insVer, '_blank', 'noopener');
+  });
+  window.addEventListener('resize', () => { if (S.sec === 'insumos' && INS.form && $('ins-firma') && !INS.form.firmado) insFirmaMontar(); });
 });
 </script>
 </body>

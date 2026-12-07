@@ -157,6 +157,8 @@ const MENU_MODULOS = [
   { id: 'tab-gestion', grupo: '🌲 Planificador CMPC', nombre: 'Gestión de Recursos', ver: () => puedeGestionRecursos_(), nivel: () => esSSO_() ? 'ver' : 'editar',
     nota: () => esSSO_() ? 'Todas las áreas, con personas (consulta)' : '' },
   { id: 'tab-descargas', grupo: '🌲 Planificador CMPC', nombre: 'Descargas geográficas (KML / GeoJSON)', ver: () => puedeDescargasGeo_(), nivel: () => 'ver' },
+  // 📦 Insumos · entregas a las EESS (07-12-2026, SQL 216, js/46): solo el Administrador (no al simular); se registra en la App Prevención
+  { id: 'tab-insumos', grupo: '🌲 Planificador CMPC', nombre: 'Insumos: stock, entregas y préstamos a las EESS (con fotos y firma)', ver: () => puedeInsumos_(), nivel: () => 'editar' },
   { id: 'tab-agricultores', grupo: '🌾 Agricultores', nombre: 'Gestión Asociación Malleco (Tablero de seguimiento)', ver: () => puedeAgricultores_(),
     nivel: () => agrPuedeRegistrar_() ? 'editar' : 'ver', nota: () => esAsociacion_() ? 'Registra; meta solo escuelas' : (esAdminPerfil_() ? '' : 'Área Victoria') },
   // 📋 PPA (06-11-2026, SQL 160; js/38): 1ª etapa solo Administrador, para revisar y validar

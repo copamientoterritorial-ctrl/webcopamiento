@@ -233,6 +233,8 @@ function mostrarVista_(vista, modoMapa) {
   if (audP) audP.classList.toggle('show', vista === 'auditoria');
   const monP = document.getElementById('monitorapp-panel');
   if (monP) monP.classList.toggle('show', /^monitor/.test(vista));
+  const insP = document.getElementById('insumos-panel');   // 📦 Insumos (SQL 216, js/46)
+  if (insP) insP.classList.toggle('show', vista === 'insumos');
   document.body.classList.toggle('modo-dashboard', !esMapa);
   actualizarBotonLogoMunicipal_();
   const esVisor = esMapa && state.modoMapa === 'visor';
@@ -272,6 +274,7 @@ function mostrarVista_(vista, modoMapa) {
   else if (/^ppa/.test(vista)) abrirPpa_(vista);
   else if (vista === 'auditoria') abrirAuditoriaControl_();
   else if (/^monitor/.test(vista)) abrirMonitorApp_(vista);
+  else if (vista === 'insumos') abrirInsumos_();
   else setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 60);
 
   // Mostrar/ocultar controles del mapa según la vista activa

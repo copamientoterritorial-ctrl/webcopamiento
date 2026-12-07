@@ -1,7 +1,8 @@
 {
-  "version": "1.9.4",
-  "fecha": "2026-11-26",
+  "version": "1.10.0",
+  "fecha": "2026-12-07",
   "notas": [
+    "📦 Nuevo menú Insumos (solo Administrador): stock de ropa y botas por talla y de GPS, entregas y préstamos a las EESS con fotos, firma y RUT de quien retira, y devoluciones. El ingreso de stock se registra con su guía de despacho o factura (número, proveedor, fecha y foto).",
     "🗺️ Mapa ampliado: ya no lo tapa el encabezado, botón «← Volver» (también sirve el «atrás» del teléfono) e íconos nuevos.",
     "🗺️ Mapas: un dedo mueve la pantalla y dos dedos el mapa; ⛶ ampliar a pantalla completa y 🔎 buscar coordenadas en 6 casillas.",
     "📡 Bitácora: la ubicación en vivo de los recursos se actualiza cada 20 s.",

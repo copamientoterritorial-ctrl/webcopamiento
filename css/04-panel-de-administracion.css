@@ -725,6 +725,58 @@ body.es-sso #gr-nuevo, body.es-sso #gr-subir, body.es-sso #gr-empresas{display:n
 /* 🔎 Auditoría y control del sistema (29-11-2026, js/44, SQL 206) — solo Administrador */
 #auditoria-panel{position:absolute;top:60px;left:0;right:0;bottom:0;z-index:350;background:var(--bg-light);display:none;flex-direction:column;color:var(--text-primary);}
 #auditoria-panel.show{display:flex;}
+/* 📦 Insumos · entregas a las EESS (07-12-2026, js/46, SQL 216) — solo Administrador */
+#insumos-panel{position:absolute;top:60px;left:0;right:0;bottom:0;z-index:350;background:var(--bg-light);display:none;flex-direction:column;color:var(--text-primary);}
+#insumos-panel.show{display:flex;}
+#insw-cuerpo{padding:10px 14px 16px;}
+.insw-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;}
+.insw-tabs button{border:1px solid var(--border);background:var(--white);border-radius:999px;padding:7px 14px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;color:var(--text-primary);}
+.insw-tabs button.on{background:#2563EB;border-color:#2563EB;color:#fff;}
+.insw-bd{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:#D97706;color:#fff;font-size:11px;}
+.insw-aviso{background:#FEF3C7;color:#92400E;border-radius:8px;padding:8px 12px;margin:6px 0;font-size:13px;font-weight:600;}
+.insw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;}
+.insw-card{background:var(--white);border:1px solid var(--border);border-radius:12px;padding:10px 12px;}
+.insw-card-h{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+.insw-tot{margin-left:auto;background:#DCFCE7;color:#166534;border-radius:999px;padding:2px 10px;font-weight:800;font-size:12px;}
+.insw-tot.cero{background:#FEE2E2;color:#991B1B;}
+.insw-chip{background:#E2E8F0;border-radius:999px;padding:1px 8px;font-size:11px;}
+.insw-tabla{width:100%;border-collapse:collapse;font-size:12.5px;}
+.insw-tabla th{background:#F1F5F9;text-align:left;padding:5px 7px;font-size:11.5px;color:var(--text-secondary);position:sticky;top:0;}
+.insw-tabla td{padding:5px 7px;border-top:1px solid var(--border);vertical-align:top;}
+.insw-tabla td.ok{color:#166534;font-weight:800;}
+.insw-tabla td.cero{color:#94A3B8;}
+.insw-tabla tr.tot td{font-weight:800;background:#F8FAFC;}
+.insw-tabla tr.clic{cursor:pointer;}
+.insw-tabla tr.clic:hover td{background:#EFF6FF;}
+.insw-tabla tr.venc td{background:#FEF2F2;}
+.insw-tabla tr.anul td{opacity:.5;text-decoration:line-through;}
+.insw-ancha{min-width:900px;}
+.insw-scroll{overflow:auto;background:var(--white);border:1px solid var(--border);border-radius:10px;}
+.insw-nota{font-size:11.5px;color:var(--text-secondary);}
+.insw-tipo{display:inline-block;border-radius:999px;padding:1px 8px;font-weight:700;font-size:11.5px;color:var(--c);background:color-mix(in srgb,var(--c) 12%,#fff);white-space:nowrap;}
+.insw-filtros{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;}
+.insw-filtros select,.insw-filtros input{padding:6px 8px;border:1px solid var(--border);border-radius:8px;font:inherit;font-size:13px;}
+.insw-filtros label{font-size:12.5px;display:flex;align-items:center;gap:4px;}
+.insw-tallas{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:6px;margin-top:6px;}
+.insw-tallas label{display:flex;flex-direction:column;align-items:center;border:1px solid var(--border);border-radius:8px;padding:4px;font-size:12px;font-weight:700;}
+.insw-tallas label.on{border-color:#2563EB;background:#EFF6FF;}
+.insw-tallas small{font-weight:500;color:var(--text-secondary);font-size:10.5px;}
+.insw-tallas input{width:100%;margin-top:3px;padding:3px;border:1px solid var(--border);border-radius:6px;text-align:center;font:inherit;}
+.insw-azul{background:#2563EB !important;color:#fff !important;border-color:#2563EB !important;}
+.insw-rojo{background:#FEE2E2 !important;color:#991B1B !important;border-color:#FCA5A5 !important;}
+.insw-modal{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:5000;display:none;align-items:center;justify-content:center;padding:16px;}
+.insw-modal.show{display:flex;}
+.insw-modal-c{background:var(--white);color:var(--text-primary);border-radius:14px;width:min(720px,100%);max-height:90vh;overflow:auto;padding:14px 16px;box-shadow:0 10px 40px rgba(2,6,23,.35);}
+.insw-modal-h{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding-left:10px;margin-bottom:10px;}
+.insw-dato{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px;}
+.insw-dato span{color:var(--text-secondary);}
+.insw-gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px;margin:6px 0 10px;}
+.insw-gal img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid var(--border);}
+.insw-firma{max-width:100%;max-height:180px;border:1px solid var(--border);border-radius:8px;background:#fff;margin-top:6px;}
+.insw-form{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;}
+.insw-form label{display:flex;flex-direction:column;font-size:12px;font-weight:700;color:var(--text-secondary);gap:3px;}
+.insw-form label.chk{flex-direction:row;align-items:center;gap:6px;color:var(--text-primary);}
+.insw-form input,.insw-form select{padding:7px 9px;border:1px solid var(--border);border-radius:8px;font:inherit;font-size:13px;color:var(--text-primary);}
 /* 🛰️ Monitor de rutas del municipio (03-12-2026, js/45) */
 #monitorapp-panel{position:absolute;top:60px;left:0;right:0;bottom:0;z-index:350;background:var(--bg-light);display:none;flex-direction:column;color:var(--text-primary);}
 #monitorapp-panel.show{display:flex;}
@@ -859,6 +911,72 @@ path.mon-ruta-libre{cursor:pointer;}
 .mon-full .mon-met{right:58px;max-width:none;top:12px;}
 .mon-full .mon-met-g{height:230px;width:100%;}
 @media (max-width:700px){.mon-met-g{width:calc(100vw - 140px);}}
+/* Monitor en vivo (04-12-2026): reporte = 📍 pincho con globo alto (ícono del levantamiento) sobre un tallo; la punta marca el lugar exacto */
+.leaflet-marker-icon.mon-pin{pointer-events:none;}   /* solo el globo recibe clics: lo transparente no tapa al 🚓 de abajo */
+.leaflet-marker-icon.mon-pin .mon-pin-g{pointer-events:auto;}
+.mon-pin-g{position:absolute;left:52px;top:2px;width:42px;height:42px;box-sizing:border-box;display:grid;place-items:center;background:#fff;
+  border:3px solid var(--c);border-radius:50% 50% 50% 6px;box-shadow:0 0 0 3px var(--p,transparent),0 3px 8px rgba(15,23,42,.45);cursor:pointer;}
+.mon-pin-g b{font-size:20px;line-height:1;font-weight:400;}
+.mon-pin-tallo{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;}
+.mon-pin-g.urg{background:#FEE2E2;border-color:#DC2626;}
+.mon-pin-g.nuevo{animation:monPinPulso 1.8s infinite;}
+@keyframes monPinPulso{0%{box-shadow:0 0 0 3px var(--p,transparent),0 0 0 3px color-mix(in srgb,var(--c) 55%,transparent);}
+  100%{box-shadow:0 0 0 3px var(--p,transparent),0 0 0 16px transparent;}}
+.mon-pin-urg{position:absolute;right:-7px;top:-7px;width:16px;height:16px;border-radius:50%;background:#DC2626;color:#fff;
+  font:800 11px/16px system-ui,sans-serif;text-align:center;font-style:normal;border:2px solid #fff;}
+.mon-pin-foto{position:absolute;right:-9px;bottom:-5px;font-size:11px;font-style:normal;background:#fff;border-radius:6px;padding:0 1px;
+  box-shadow:0 1px 3px rgba(0,0,0,.35);}
+@media (prefers-reduced-motion: reduce){.mon-pin-g.nuevo{animation:none;}}
+/* Monitor en vivo (04-12-2026): 💬 globo del patrullero, 🛣️ rutas una por una y 📷 fotos de los reportes (js/45) */
+.mon-globo{background:transparent;border:0;box-shadow:none;padding:0;}
+.mon-globo::before{display:none;}
+.mon-globo-b{position:relative;display:block;text-align:center;white-space:nowrap;background:#fff;color:#0F172A;border:2px solid var(--c);border-radius:10px;
+  padding:3px 9px;box-shadow:0 2px 8px rgba(15,23,42,.28);font-size:12px;line-height:1.2;}
+.mon-globo-b small{display:block;font-size:10.5px;font-weight:600;color:#475569;}
+.mon-globo-b::after{content:'';position:absolute;left:50%;bottom:-8px;margin-left:-7px;border:7px solid transparent;border-bottom:0;border-top:7px solid var(--c);}
+.mon-nav a.mon-nav-globos.off{filter:grayscale(1);opacity:.5;}
+.mon-rutas-l{background:var(--white);border:1px solid var(--border);border-radius:10px;padding:6px 8px;margin-top:6px;}
+.mon-rutas-l>summary{cursor:pointer;margin:0;padding:2px 0;}
+.mon-rutas-acc{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 2px;}
+.mon-rutas-acc .turnos-btn{font-size:11.5px;padding:4px 8px;}
+.mon-ruta-f{display:flex;align-items:center;gap:7px;padding:5px 4px;border-top:1px solid var(--border);cursor:pointer;}
+.mon-ruta-f input{width:16px;height:16px;flex:0 0 auto;accent-color:var(--c);cursor:pointer;}
+.mon-ruta-f .mon-u-t{flex:1 1 auto;}
+.mon-ruta-f.off .mon-u-t,.mon-ruta-f.off .mon-ruta-n{opacity:.45;}
+.mon-ruta-n{flex:0 0 auto;font-size:11px;font-weight:800;color:#fff;background:var(--c);border-radius:8px;padding:1px 6px;}
+.mon-ruta-n.libre{background:#fff;color:var(--c);border:2px dashed var(--c);padding:0 5px;}
+.mon-ruta-f button{all:unset;cursor:pointer;flex:0 0 auto;font-size:13px;padding:3px 5px;border-radius:6px;}
+.mon-ruta-f button:hover{background:#F1F5F9;}
+.mon-btn-fotos{font-size:11.5px;padding:3px 8px;margin-left:4px;}
+.mon-rep .mon-u-t{flex:1 1 auto;}
+.mon-rep-foto{flex:0 0 auto;width:52px;height:52px;border-radius:8px;object-fit:cover;border:1px solid var(--border);cursor:zoom-in;background:#F1F5F9;}
+.mon-rep-foto.sin{display:grid;place-items:center;font-size:20px;}
+.mon-rep-foto:hover{outline:2px solid #2563EB;}
+.mon-pop-rep{font-size:12.5px;}
+.mon-pop-rep small{color:#475569;}
+.mon-pop-foto{display:block;width:100%;height:160px;object-fit:cover;border-radius:8px;margin:6px 0;cursor:zoom-in;background:#F1F5F9;}
+.mon-pop-foto.carg{display:grid;place-items:center;color:#64748B;font-size:12px;cursor:default;}
+.mon-fotos-modal{position:fixed;inset:0;z-index:6000;background:rgba(15,23,42,.82);display:grid;place-items:center;padding:16px;}
+.mon-fotos-caja{display:flex;flex-direction:column;gap:8px;width:min(1000px,100%);max-height:100%;background:#0F172A;color:#E2E8F0;border-radius:14px;padding:10px 12px;box-shadow:0 12px 40px rgba(0,0,0,.5);}
+.mon-fotos-top{display:flex;justify-content:space-between;align-items:center;font-size:13.5px;}
+.mon-fotos-top button{all:unset;cursor:pointer;font-size:18px;padding:2px 8px;border-radius:8px;color:#CBD5E1;}
+.mon-fotos-top button:hover{background:rgba(255,255,255,.1);}
+.mon-fotos-main{display:flex;align-items:center;gap:8px;min-height:0;}
+.mon-fotos-img{flex:1 1 auto;display:grid;place-items:center;height:min(62vh,620px);background:#020617;border-radius:10px;overflow:hidden;}
+.mon-fotos-img img{max-width:100%;max-height:100%;object-fit:contain;}
+.mon-fotos-msg{color:#94A3B8;font-size:14px;}
+.mon-fotos-nav{all:unset;cursor:pointer;flex:0 0 auto;width:40px;height:64px;display:grid;place-items:center;font-size:34px;color:#fff;border-radius:10px;background:rgba(255,255,255,.08);}
+.mon-fotos-nav:hover:not([disabled]){background:rgba(255,255,255,.18);}
+.mon-fotos-nav[disabled]{opacity:.25;cursor:default;}
+.mon-fotos-info{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;font-size:13px;flex-wrap:wrap;}
+.mon-fotos-info small{color:#94A3B8;}
+.mon-fotos-urg{background:#DC2626;color:#fff;font-size:11px;font-weight:800;border-radius:6px;padding:1px 6px;}
+.mon-fotos-acc{display:flex;gap:6px;flex-wrap:wrap;}
+.mon-fotos-tira{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;}
+.mon-fotos-tira button{all:unset;cursor:pointer;flex:0 0 auto;width:64px;height:64px;border-radius:8px;overflow:hidden;background:#1E293B;display:grid;place-items:center;border:2px solid transparent;opacity:.7;}
+.mon-fotos-tira button.sel{border-color:#38BDF8;opacity:1;}
+.mon-fotos-tira button:hover{opacity:1;}
+.mon-fotos-tira img{width:100%;height:100%;object-fit:cover;}
 .mon-pat{display:flex;flex-direction:column;gap:12px;}
 .mon-tel{font-family:ui-monospace,Consolas,monospace;font-weight:700;}
 .mon-tag{color:#B45309;}

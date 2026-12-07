@@ -674,6 +674,23 @@
     <div class="gr-cuerpo" id="aud-cuerpo" style="overflow:auto;"><div class="tb-vacio">Cargando…</div></div>
   </div>
 
+  <!-- 📦 Insumos · entregas a las EESS (07-12-2026, SQL 216, js/46): SOLO Administrador. Stock por insumo y talla, entregas y
+       préstamos registrados en la App Prevención (fotos, firma, RUT), devoluciones, ingreso / ajuste de stock y catálogo. -->
+  <div id="insumos-panel">
+    <div class="pat-toolbar">
+      <div class="pat-toolbar-left">
+        <strong>📦 Insumos · entregas a las EESS</strong>
+        <span class="turnos-estado">Solo Administrador</span>
+      </div>
+      <div class="pat-toolbar-right" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="turnos-estado" id="insw-estado">—</span>
+        <button class="turnos-btn" id="insw-recargar" title="Volver a leer los datos">🔄 Actualizar</button>
+        <button class="turnos-btn" id="insw-excel" title="Descargar stock, movimientos y préstamos a Excel">⬇️ Descargar Excel</button>
+      </div>
+    </div>
+    <div class="gr-cuerpo" id="insw-cuerpo" style="overflow:auto;"><div class="tb-vacio">Cargando…</div></div>
+  </div>
+
   <!-- 🛰️ Monitor de rutas del municipio (Prevención ▾, 03-12-2026, SQL 210, js/45): GRD (sus comunas) y Administrador.
        Asignación gráfica de rutas por periodo crítico, solicitudes de acceso de la App de Patrullaje y seguimiento en línea. -->
   <div id="monitorapp-panel"></div>
@@ -1036,6 +1053,7 @@
             <button class="vista-subitem" data-vista="tablero" id="tab-tablero"><span class="vs-ico">📊</span><span><b>Tablero de Recursos</b><small>Resumen, activación por quincena y descarga</small></span></button>
             <button class="vista-subitem" data-vista="gestion" id="tab-gestion" style="display:none;"><span class="vs-ico">🗂️</span><span><b>Gestión de Recursos</b><small>Datos y contacto de cada recurso · carga masiva</small></span></button>
             <button class="vista-subitem" data-vista="descargas" id="tab-descargas" style="display:none;"><span class="vs-ico">🗺️</span><span><b>Descargas geográficas</b><small>Recursos, rutas y entidades en KML y GeoJSON</small></span></button>
+            <button class="vista-subitem" data-vista="insumos" id="tab-insumos" style="display:none;"><span class="vs-ico">📦</span><span><b>Insumos (entregas a EESS)</b><small>Stock por talla, entregas, préstamos con fotos y firma · solo Administrador</small></span></button>
           </div>
         </div>
         <!-- 📋 Bitácora ▾ (Reportabilidad, 22-11-2026, js/42): App Bitácora — aperturas, actividades, mapa e indicadores -->
@@ -2516,5 +2534,6 @@
 <script src="js/42-bitacora-reportabilidad.js"></script>
 <script src="js/44-auditoria-control.js"></script>
 <script src="js/45-monitor-rutas-municipio.js"></script>
+<script src="js/46-insumos.js"></script>
 </body>
 </html>
