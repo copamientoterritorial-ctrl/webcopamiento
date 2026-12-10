@@ -520,6 +520,29 @@ body.tema-oscuro .ppa-metas td.ppa-bloq{background:repeating-linear-gradient(135
 .ppa-edicion select,.ppa-edicion input[type=date],.ppa-edicion input[type=number],.ppa-edicion textarea{font:inherit;font-size:11.5px;padding:3px 4px;border:1px solid var(--border);border-radius:6px;background:var(--white);color:var(--text-primary);max-width:190px;}
 .ppa-edicion textarea{width:240px;max-width:none;resize:vertical;}
 .ppa-edicion td.ppa-cambio select,.ppa-edicion td.ppa-cambio input,.ppa-edicion td.ppa-cambio textarea{border-color:#D97706;background:#FEF3C7;}
+/* 🗑️ Eliminar y ➕ Agregar acciones del PPA (solo Administrador, SQL 217) */
+.turnos-btn.ppa-btn-del{border-color:#FCA5A5;color:#B91C1C;background:#FEF2F2;}
+.turnos-btn.ppa-btn-del:disabled{opacity:.5;}
+.ppa-tabla tr.ppa-del-conav td{background:color-mix(in srgb,#DC2626 8%,transparent);}
+.ppa-del-aviso{margin-top:10px;background:#FEF2F2;border-color:#FCA5A5;color:#7F1D1D;}
+.ppa-del-aviso label{display:flex;align-items:center;gap:6px;margin-top:8px;font-weight:600;}
+.ppa-nform{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;}
+.ppa-nform label{display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:700;color:var(--text-secondary);}
+.ppa-nform label.ancho{grid-column:1/-1;}
+.ppa-nform select,.ppa-nform input,.ppa-nform textarea{font:inherit;font-size:12.5px;font-weight:500;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--white);color:var(--text-primary);width:100%;box-sizing:border-box;}
+.ppa-nform textarea{resize:vertical;}
+.ppa-nmetas{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;}
+.ppa-nmes{border:1px solid var(--border);border-radius:10px;padding:5px 6px;text-align:center;background:var(--white);}
+.ppa-nmes b{display:block;font-size:11.5px;margin-bottom:3px;}
+.ppa-nmes div{display:flex;gap:4px;justify-content:center;}
+.ppa-nmes label{display:flex;flex-direction:column;font-size:10px;font-weight:700;color:var(--text-tertiary);}
+.ppa-nmes input{width:42px;padding:3px 4px;border:1px solid var(--border);border-radius:6px;font:inherit;font-size:12.5px;text-align:center;background:var(--white);color:var(--text-primary);}
+.ppa-nmes.pasado{background:var(--bg-light);opacity:.75;}
+.ppa-nmes.actual{border-color:#2563EB;box-shadow:0 0 0 1px #2563EB inset;}
+.ppa-nresumen{margin-top:8px;font-size:12px;padding:7px 10px;border-radius:9px;background:var(--bg-light);color:var(--text-secondary);}
+.ppa-nresumen.ok{background:color-mix(in srgb,#16A34A 10%,transparent);color:#166534;}
+.ppa-nresumen.mal{background:color-mix(in srgb,#DC2626 10%,transparent);color:#991B1B;}
+.ppa-nform-pie{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px;}
 .ppa-reglas{font-size:12px;color:var(--text-secondary);padding-left:18px;margin:10px 0;}
 @media (max-width:700px){ .ppa-grid2{grid-template-columns:1fr;} .ppa-filtros .admin-search{max-width:100%;flex:1 1 140px;} }
 

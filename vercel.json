@@ -19,6 +19,10 @@
         {
           "key": "X-Frame-Options",
           "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://api.copamientoterritorial.cl https://dgcnshdmmnjvucdkzpqb.supabase.co https://server.arcgisonline.com https://tile.openstreetmap.org https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://archivos.meteochile.gob.cl; connect-src 'self' data: blob: https://api.copamientoterritorial.cl wss://api.copamientoterritorial.cl https://dgcnshdmmnjvucdkzpqb.supabase.co https://api.open-meteo.com https://tilesapicdn.windfinder.com https://geocode.arcgis.com https://server.arcgisonline.com https://tile.openstreetmap.org https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; frame-src https://embed.windy.com https://www.windfinder.com https://archivos.meteochile.gob.cl; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
         }
       ]
     }

@@ -1881,11 +1881,13 @@ const AUD_CAPACIDADES = [
   ['📅 Turnos', 'Calendario de turnos de recursos', 'turnos', 'editar', ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['📅 Turnos', 'Calendario de turnos de recursos: ver (solo consulta)', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['📋 Bitácora', 'App Bitácora: ver la ubicación en vivo y el recorrido del día de los recursos (SQL 195)', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
+  ['📋 Bitácora', 'Eliminar una apertura (web y App Bitácora; la cuenta del recurso, solo la suya abierta y sin actividades) (SQL 219)', null, null, ['si (también con actividades)', 'Sin actividades, sus áreas', 'Sin actividades, sus áreas', 'Sin actividades, sus áreas', 'no', 'no', 'no']],
   ['📋 PPA', 'Ver el PPA: Detalle, Metas (consulta) y 🧩 Avance por sector, con fotos y ubicación de las acciones', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['📋 PPA', 'Tablero de Avance (el del Seguimiento: indicadores, área / sector, grupos y mapa de acciones)', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['📋 PPA', 'Resumen y Tablero de Gestión del PPA', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['📋 PPA', 'Subir / descargar el Excel del PPA y editar metas por fecha', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['📋 PPA', 'Editar directamente las acciones del PPA (área, sector, acción, grupo, causa, plazo, meta…)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
+  ['📋 PPA', 'Agregar acciones al PPA de un área (id AC### correlativo, con sus metas por fecha) y eliminar acciones sin registros asociados (con respaldo)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['📋 PPA', 'Registrar avances del PPA (SOLO desde la PWA; la web no los registra)', null, null, ['PWA', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', 'Planificador gráfico / Tablero de recursos (solo el Admin ve todas las áreas)', 'planificador_grafico', 'ver', ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'Sus áreas (consulta)', 'no']],
   ['🌲 Planificador CMPC', 'Mover / ubicar recursos en el mapa', 'planificador_grafico', 'editar', ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
@@ -1914,6 +1916,7 @@ const AUD_CAPACIDADES = [
   ['🚓 Prevención', 'Bosques recreativos: crear o eliminar bosques', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['📈 Seguimiento', 'Tablero de Seguimiento (comunas, recursos, turnos, personas por área)', null, null, ['Ambas subgerencias', 'Su subgerencia', 'no', 'no', 'no', 'no', 'no']],
   ['📈 Seguimiento', '🖥️ Uso del sistema por área: % de usuarios que ingresan, sesiones, tiempo y cambios (SQL 197)', null, null, ['Ambas subgerencias', 'Su subgerencia', 'no', 'no', 'no', 'no', 'no']],
+  ['📈 Seguimiento', '🧑‍🤝‍🧑 Turnos de gestores: quién está de turno cada día del mes por área (solo consulta; se programa en 👥 Turnos de Gestores)', null, null, ['Ambas subgerencias', 'Su subgerencia', 'no', 'no', 'no', 'no', 'no']],
   ['🌾 Agricultores', 'Tablero Gestión Asociación Malleco (ver)', null, null, ['si', 'Si tiene el área Victoria', 'Área Victoria', 'Área Victoria', 'no', 'no', 'si']],
   ['🌾 Agricultores', 'Registrar actividades, agricultores y planificación (web y app de terreno)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'si']],
   ['🌾 Agricultores', 'Modificar o eliminar registros y planificaciones (SQL 154)', null, null, ['Todos', 'no', 'no', 'no', 'no', 'no', 'Solo los que creó']],
@@ -2681,33 +2684,44 @@ async function adminSeccionAppAcciones_(c) {
   const { data } = await supabaseClient.from('app_tipos_accion').select('*').order('por_defecto', { ascending: false });
   const tipos = data || [];
 
+  // Auditoría 03 · X3 (08-12-2026): app_tipos_accion la escriben también Jefes / GRT / Subgerentes (SQL 122) → ícono escapado,
+  // color validado y SIN onclick en línea (dentro de un atributo onclick ningún escape protege).
   c.innerHTML = adminHead_('⚠️ Acciones de Peligro',
     'Tipos de reporte disponibles en la app móvil',
-    '<button class="admin-btn primary" onclick="abrirModalAccionApp_()">+ Nueva acción</button>'
+    '<button class="admin-btn primary" data-acc-nueva>+ Nueva acción</button>'
   ) +
   '<div class="admin-table-wrap"><table class="admin-table"><thead><tr>' +
   '<th>Acción</th><th>Ícono</th><th>Color</th><th>Estado</th><th>Tipo</th><th></th>' +
   '</tr></thead><tbody>' +
   tipos.map(t => '<tr>' +
     '<td><b>' + escapeHtml_(t.nombre) + '</b></td>' +
-    '<td style="font-size:20px;text-align:center;">' + t.icono + '</td>' +
-    '<td><span style="display:inline-block;width:22px;height:22px;border-radius:6px;background:' + t.color + ';vertical-align:middle;"></span></td>' +
+    '<td style="font-size:20px;text-align:center;">' + escapeHtml_(t.icono) + '</td>' +
+    '<td><span style="display:inline-block;width:22px;height:22px;border-radius:6px;background:' + colorSeguro_(t.color) + ';vertical-align:middle;"></span></td>' +
     '<td><span class="rol-badge" style="background:' + (t.activo ? '#DCFCE7' : '#F1F5F9') + ';color:' + (t.activo ? '#166534' : '#64748B') + '">' +
       (t.activo ? 'Activa' : 'Inactiva') + '</span></td>' +
     '<td>' + (t.por_defecto ? '⭐ Por defecto' : 'Personalizada') + '</td>' +
     '<td style="display:flex;gap:6px;">' +
-      '<button class="admin-btn sm" onclick="abrirModalAccionApp_(\'' + t.id + '\',\'' + escapeHtml_(t.nombre) + '\',\'' + t.icono + '\',\'' + t.color + '\')">✏️</button>' +
-      (t.por_defecto ? '' : '<button class="admin-btn sm danger" onclick="toggleAccionApp_(\''+t.id+'\','+!t.activo+')">' + (t.activo?'🔒':'🔓') + '</button>') +
+      '<button class="admin-btn sm" data-acc-editar="' + escapeHtml_(t.id) + '">✏️</button>' +
+      (t.por_defecto ? '' : '<button class="admin-btn sm danger" data-acc-toggle="' + escapeHtml_(t.id) + '">' + (t.activo?'🔒':'🔓') + '</button>') +
     '</td>' +
     '</tr>'
   ).join('') +
   '</tbody></table></div>';
+  c.querySelector('[data-acc-nueva]').addEventListener('click', () => abrirModalAccionApp_());
+  c.querySelectorAll('[data-acc-editar]').forEach(b => b.addEventListener('click', () => {
+    const t = tipos.find(x => String(x.id) === b.dataset.accEditar);
+    if (t) abrirModalAccionApp_(t.id, t.nombre, t.icono, t.color);
+  }));
+  c.querySelectorAll('[data-acc-toggle]').forEach(b => b.addEventListener('click', () => {
+    const t = tipos.find(x => String(x.id) === b.dataset.accToggle);
+    if (t) toggleAccionApp_(t.id, !t.activo);
+  }));
 }
 
 function abrirModalAccionApp_(id, nombre, icono, color) {
   const esEdicion = !!id;
   const icoSel = icono || '⚠️';
-  const colSel = color || '#EF4444';
+  const colSel = colorSeguro_(color, '#EF4444');
 
   const modal = document.createElement('div');
   modal.className = 'modal-overlay show';
@@ -2718,21 +2732,25 @@ function abrirModalAccionApp_(id, nombre, icono, color) {
       '<input type="text" id="accion-nombre" class="admin-input" value="' + escapeHtml_(nombre || '') + '" placeholder="Ej: Árbol Caído"></div>' +
     '<div class="form-group"><label>Ícono</label>' +
       '<div style="display:grid;grid-template-columns:repeat(10,1fr);gap:6px;" id="accion-ico-grid">' +
-        APP_ICONOS.map(i => '<button style="font-size:20px;padding:6px;border-radius:8px;border:2px solid ' + (i===icoSel?'#2563EB':'#E2E8F0') + ';background:' + (i===icoSel?'#EFF4FF':'#fff') + ';cursor:pointer;" onclick="selAccionIco(this,\''+i+'\')">' + i + '</button>').join('') +
+        APP_ICONOS.map(i => '<button style="font-size:20px;padding:6px;border-radius:8px;border:2px solid ' + (i===icoSel?'#2563EB':'#E2E8F0') + ';background:' + (i===icoSel?'#EFF4FF':'#fff') + ';cursor:pointer;" data-ico="' + i + '">' + i + '</button>').join('') +
       '</div></div>' +
     '<div class="form-group"><label>Color</label>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;" id="accion-col-grid">' +
-        APP_COLORES.map(col => '<button style="width:32px;height:32px;border-radius:50%;background:'+col+';border:3px solid '+(col===colSel?'#1E293B':'transparent')+';cursor:pointer;" onclick="selAccionCol(this,\''+col+'\')"></button>').join('') +
+        APP_COLORES.map(col => '<button style="width:32px;height:32px;border-radius:50%;background:'+col+';border:3px solid '+(col===colSel?'#1E293B':'transparent')+';cursor:pointer;" data-col="' + col + '"></button>').join('') +
       '</div></div>' +
-    '<input type="hidden" id="accion-ico-val" value="' + icoSel + '">' +
+    '<input type="hidden" id="accion-ico-val" value="' + escapeHtml_(icoSel) + '">' +
     '<input type="hidden" id="accion-col-val" value="' + colSel + '">' +
     '<p class="form-error" id="accion-error" style="min-height:16px;color:var(--red);font-size:12px;"></p>' +
     '<div style="display:flex;gap:10px;margin-top:12px;">' +
-      '<button class="popup-btn" onclick="this.closest(\'.modal-overlay\').remove()">Cancelar</button>' +
-      '<button class="popup-btn primary" onclick="guardarAccionApp_(\'' + (id||'') + '\')">Guardar</button>' +
+      '<button class="popup-btn" data-acc-cancelar>Cancelar</button>' +
+      '<button class="popup-btn primary" data-acc-guardar>Guardar</button>' +
     '</div></div>';
 
   document.body.appendChild(modal);
+  modal.querySelectorAll('#accion-ico-grid button').forEach(b => b.addEventListener('click', () => selAccionIco(b, b.dataset.ico)));
+  modal.querySelectorAll('#accion-col-grid button').forEach(b => b.addEventListener('click', () => selAccionCol(b, b.dataset.col)));
+  modal.querySelector('[data-acc-cancelar]').addEventListener('click', () => modal.remove());
+  modal.querySelector('[data-acc-guardar]').addEventListener('click', () => guardarAccionApp_(id || ''));
   modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
 }
 

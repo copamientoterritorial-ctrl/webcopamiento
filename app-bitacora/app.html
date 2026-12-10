@@ -1064,7 +1064,7 @@
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'sig-bitacora-app', detectSessionInUrl: false } });
-const APP_VERSION = '1.7.2';
+const APP_VERSION = '1.7.3';
 const DOMINIO_CUENTAS = 'recursos.copamientoterritorial.cl';   // = Edge Function admin-cuentas-recurso y js/41 de la web
 const DIAS_CARGA = 14;   // aperturas que se descargan hacia atrás
 
@@ -1406,6 +1406,18 @@ function puedeEditar(r, j, fecha) {
   const f = j ? j.fecha_operativa : (fecha || S.fecha);
   if (f < sumarDias(hoyISO(), -(Number(S.ctx && S.ctx.dias_atras_recurso) || 0)) || f > hoyISO()) return false;
   return !cerradaDe(j);
+}
+// Eliminar apertura (v1.7.3, SQL 219): el Administrador siempre; quien puede corregirla, solo si no tiene actividades
+// (las del servidor y las que esperan envío en la cola). Lo valida también bit_eliminar_jornada.
+function nActividadesJornada(j) {
+  if (!j) return 0;
+  return Math.max(Number(j.actividades_n) || 0, actividadesDe(j.id).length);
+}
+function puedeEliminarJornada(r, j) {
+  if (!r || !j) return false;
+  if (S.ctx && S.ctx.rol === 'admin') return true;
+  if (S.sinActividades && Number(j.actividades_n) !== 0) return false;   // sin el índice de actividades no se sabe
+  return puedeEditar(r, j) && nActividadesJornada(j) === 0;
 }
 // Una fila «como la de la vista» armada con lo que está en la cola (aún no enviado)
 function filaDesdePayload(p, base) {
@@ -2780,7 +2792,7 @@ function abrirRecurso(rid, fecha) {
   if (puede) html += '<button class="btn btn-p" data-editar="1">✏️ Corregir</button>';
   if (j.en_servicio && !cerrada && (r.puede_gestionar || r.propio)) html += '<button class="btn" data-cerrarj="1">🔒 Cerrar jornada</button>';
   if (r.puede_gestionar && j.cierre_en) html += '<button class="btn" data-reabrir="1">🔓 Reabrir</button>';
-  if (S.ctx.rol === 'admin') html += '<button class="btn btn-rojo" data-eliminar="1">🗑️ Eliminar</button>';
+  if (puedeEliminarJornada(r, j)) html += '<button class="btn btn-rojo" data-eliminar="1">🗑️ Eliminar</button>';
   if (!puede && !r.puede_gestionar && r.propio && cerrada) html += '<div class="muted" style="width:100%;">La jornada está cerrada. Para corregirla, pídelo a tu Jefe de Área.</div>';
   html += '<button class="btn" data-cal="' + esc(r.id) + '">📅 Turnos</button><button class="btn" data-cerrar="1">Cerrar</button></div>';
   abrirHoja(html);
@@ -3547,7 +3559,10 @@ async function confirmarCierre(btn) {
 }
 async function accionSimple(tipo) {
   const { j } = S.hoja;
-  const txt = tipo === 'eliminar' ? '¿Eliminar esta apertura? Queda respaldada en la auditoría, pero desaparece de la Bitácora.' : '¿Reabrir la jornada? El recurso podrá volver a corregirla hasta el cierre automático.';
+  const nAct = tipo === 'eliminar' ? nActividadesJornada(j) : 0;
+  const txt = tipo === 'eliminar'
+    ? '¿Eliminar esta apertura?' + (nAct ? ' También se eliminarán sus ' + nAct + ' actividad(es) y sus fotos.' : '') + ' Queda respaldada en la auditoría, pero desaparece de la Bitácora.'
+    : '¿Reabrir la jornada? El recurso podrá volver a corregirla hasta el cierre automático.';
   if (!confirm(txt)) return;
   try {
     const res = await ejecutar(tipo, j.id, { p_id: j.id });
@@ -3561,7 +3576,11 @@ async function enviar(tipo, payload) {
   if (tipo === 'guardar') r = await sb.rpc('bit_guardar_jornada', { p: payload });
   else if (tipo === 'cerrar') r = await sb.rpc('bit_cerrar_jornada', payload);
   else if (tipo === 'reabrir') r = await sb.rpc('bit_reabrir_jornada', payload);
-  else if (tipo === 'eliminar') r = await sb.rpc('bit_eliminar_jornada', payload);
+  else if (tipo === 'eliminar') {
+    r = await sb.rpc('bit_eliminar_jornada', payload);
+    // SQL 219: devuelve las fotos de las actividades borradas (solo Admin puede borrar con actividades); el archivo, si falla, lo limpia el Administrador
+    if (!r.error && r.data && (r.data.fotos || []).length) { try { await sb.storage.from(BUCKET_FOTOS).remove(r.data.fotos); } catch (e) { /* queda en el bucket */ } }
+  }
   else if (tipo === 'actividad') r = await sb.rpc('bit_guardar_actividad', { p: payload });
   else if (tipo === 'favorito') r = await sb.rpc('bit_favorito', payload);
   else if (tipo === 'patrullaje') r = await sb.rpc('bit_guardar_patrullaje', { p: payload });   // v1.7.0 (SQL 200)
@@ -3587,8 +3606,13 @@ function aplicarRespuesta(tipo, jid, fila) {
     cacheSet('actividades', { lista: S.actividades, desde: S.actDesde, sin: S.sinActividades });
     return;
   }
-  if (tipo === 'eliminar') S.jornadas = S.jornadas.filter(x => x.id !== jid);
-  else if (fila && fila.id) {
+  if (tipo === 'eliminar') {
+    S.jornadas = S.jornadas.filter(x => x.id !== jid);
+    if (S.actividades.some(a => a.jornada_id === jid)) {   // el servidor las borró en cascada (Admin)
+      S.actividades = S.actividades.filter(a => a.jornada_id !== jid);
+      cacheSet('actividades', { lista: S.actividades, desde: S.actDesde, sin: S.sinActividades });
+    }
+  } else if (fila && fila.id) {
     S.jornadas = S.jornadas.filter(x => x.id !== jid && x.id !== fila.id && !(x.recurso_id === fila.recurso_id && x.fecha_operativa === fila.fecha_operativa));
     S.jornadas.push(fila);
   }

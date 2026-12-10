@@ -1110,6 +1110,25 @@ path.mon-ruta-libre{cursor:pointer;}
 #dg-mapa{position:absolute;inset:0;}
 .dg-estado{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:500;background:#0F172A;color:#fff;border-radius:8px;padding:5px 12px;font-size:12px;font-weight:600;}
 .dg-estado:empty{display:none;}
+/* 🚓 Rutas SIGEI por área (js/34, dgSigeiPintar_): panel flotante a la derecha del mapa */
+.dg-sigei{display:none;position:absolute;top:10px;right:10px;bottom:10px;z-index:550;width:min(430px,calc(100% - 20px));overflow:auto;
+  background:var(--white);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(15,23,42,.18);padding:12px;font-size:12px;color:var(--text-primary);}
+.dg-sigei.activo{display:flex;flex-direction:column;gap:9px;}
+.dg-sigei-cab{display:flex;align-items:center;gap:8px;}
+.dg-sigei-cab b{flex:1;font-size:13.5px;}
+.dg-sigei-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
+.dg-sigei-kpis span{background:var(--bg-light);border-radius:8px;padding:6px 4px;text-align:center;color:var(--text-secondary);font-size:11px;}
+.dg-sigei-kpis b{display:block;font-size:15px;color:var(--text-primary);font-variant-numeric:tabular-nums;}
+.dg-sigei-btns{display:grid;grid-template-columns:2fr 1fr;gap:6px;}
+.dg-sigei-btns button{width:100%;justify-content:center;}
+.dg-sigei-graf{position:relative;flex-shrink:0;}
+.dg-sigei-tabla{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;}
+.dg-sigei-tabla th{text-align:right;font-size:10.5px;color:var(--text-secondary);font-weight:700;padding:5px 6px;border-bottom:1px solid var(--border);}
+.dg-sigei-tabla td{text-align:right;padding:5px 6px;border-bottom:1px solid #F1F5F9;}
+.dg-sigei-tabla th:first-child,.dg-sigei-tabla td:first-child{text-align:left;}
+.dg-sigei-tabla tbody tr[data-sg-area]{cursor:pointer;}
+.dg-sigei-tabla tbody tr[data-sg-area]:hover,.dg-sigei-tabla tbody tr.activo{background:#FEF2F2;}
+.dg-sigei-total td{font-weight:800;border-top:2px solid var(--border);border-bottom:none;}
 @media (max-width:800px){.dg-cuerpo{flex-direction:column;} .dg-lado{width:auto;} .dg-mapa-caja{min-height:360px;}}
 #turnosgestor-panel{position:absolute;top:60px;left:0;right:0;bottom:0;z-index:350;background:var(--bg-light);display:none;flex-direction:column;color:var(--text-primary);}
 #turnosgestor-panel.show{display:flex;}
@@ -1154,6 +1173,10 @@ path.mon-ruta-libre{cursor:pointer;}
 .bt-ficha-cab h3{margin:2px 0 4px;font-size:19px;}
 .bt-ficha-cab small{color:var(--text-secondary);font-weight:600;}
 .bt-ficha-x{border:none;background:var(--bg-light);border-radius:8px;width:32px;height:32px;cursor:pointer;font-size:15px;}
+.bt-ficha-pie{display:flex;justify-content:flex-end;margin-top:14px;padding-top:10px;border-top:1px solid var(--border, #E2E8F0);}
+.bt-btn-eliminar{color:#B91C1C;border-color:#FCA5A5;}
+.bt-btn-eliminar:hover{background:#FEF2F2;}
+.bt-btn-eliminar:disabled{opacity:.6;cursor:wait;}
 .bt-ficha-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px 14px;margin-bottom:10px;}
 .bt-ficha-dato span{display:block;font-size:10.5px;font-weight:800;color:var(--text-tertiary);text-transform:uppercase;letter-spacing:.03em;}
 .bt-ficha-dato b{font-weight:600;}
@@ -1212,6 +1235,30 @@ path.mon-ruta-libre{cursor:pointer;}
 .tg-ley{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);margin:10px 0 0;}
 .tg-ley span{display:inline-flex;align-items:center;gap:5px;}
 .tg-ley i{width:12px;height:12px;border-radius:4px;display:inline-block;}
+/* 📈 Seguimiento › 🧑‍🤝‍🧑 Turnos de gestores (08-12-2026 v2, js/07 renderSgGestores_): fechas sáb / dom / feriado arriba, una fila por área */
+.sg-gt-wrap{overflow:auto;max-height:72vh;border:1px solid var(--border);border-radius:12px;background:var(--white);}
+.sg-gt-tabla{border-collapse:separate;border-spacing:0;font-size:12.5px;}
+.sg-gt-tabla th,.sg-gt-tabla td{border-bottom:1px solid var(--border);border-right:1px solid var(--border);padding:6px 8px;vertical-align:middle;}
+.sg-gt-tabla thead th{position:sticky;z-index:2;background:#EEF2FF;color:#3730A3;font-weight:800;text-align:center;white-space:nowrap;}
+.sg-gt-tabla thead tr:first-child th{top:0;height:32px;font-size:12px;}
+.sg-gt-tabla thead tr:nth-child(2) th{top:32px;font-size:12px;}
+.sg-gt-tabla th.par{background:#E0E7FF;}
+.sg-gt-tabla th.fer{background:#FEF3C7;color:#92400E;}
+.sg-gt-tabla th.sg-gt-fecha small{display:block;font-size:10px;font-weight:600;white-space:normal;max-width:130px;margin:0 auto;}
+.sg-gt-tabla th.hoy{box-shadow:inset 0 -3px 0 #2563EB;color:#1D4ED8;}
+.sg-gt-tabla th.pasado{opacity:.7;}
+.sg-gt-tabla .sg-gt-acol{position:sticky;left:0;z-index:1;background:var(--white);text-align:left;min-width:190px;max-width:230px;border-left:5px solid #16A34A;}
+.sg-gt-tabla thead th.sg-gt-acol{z-index:3;background:#EEF2FF;border-left-color:#EEF2FF;}
+.sg-gt-tabla .sg-gt-acol b{display:block;font-size:13px;}
+.sg-gt-tabla .sg-gt-acol small{font-size:11px;color:#15803D;font-weight:600;}
+.sg-gt-tabla .sg-gt-acol.mal{border-left-color:#DC2626;}
+.sg-gt-tabla .sg-gt-acol.mal small{color:#DC2626;}
+.sg-gt-tabla td.sg-gt-ok{min-width:130px;background:#F0FDF4;}
+.sg-gt-tabla td.sg-gt-ok.par{background:#ECFDF5;}
+.sg-gt-per{background:#DCFCE7;border:1px solid #86EFAC;border-radius:8px;padding:3px 7px;margin:2px 0;font-weight:700;color:#14532D;line-height:1.25;}
+.sg-gt-per small{display:block;font-weight:500;font-size:10.5px;color:#166534;}
+.sg-gt-tabla td.sg-gt-sin{min-width:130px;background:#FEE2E2;color:#B91C1C;font-weight:800;text-align:center;}
+.sg-gt-tabla td.pasado{opacity:.75;}
 /* Rutas SIGEI por gestor: leyenda sobre el mapa */
 .pat-leyenda{position:absolute;left:12px;bottom:12px;z-index:500;background:var(--white);border:1px solid var(--border);border-radius:12px;padding:8px 12px;font-size:12px;max-height:45%;overflow:auto;box-shadow:0 2px 8px rgba(15,23,42,.15);}
 .pat-leyenda b{display:block;margin-bottom:4px;}

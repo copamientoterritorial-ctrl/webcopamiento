@@ -272,16 +272,48 @@ function btFichaApertura_(id) {
       acts.map(a => { const k = btClasif_(a); return '<tr><td>' + btHora_(a.inicio) + '–' + btHora_(a.fin) + '</td><td><span class="bt-chip" style="--c:' + k.color + '">' + escapeHtml_(k.nombre) + '</span> ' +
         escapeHtml_((a.grupo || '') + ' › ' + (a.actividad || '')) + '</td><td>' + escapeHtml_(a.fundo_nombre || '') + '</td><td>' + ((a.fotos || []).length || '') + '</td></tr>'; }).join('') + '</table>' : '') +
     (j.observacion ? '<p><b>Observación:</b> ' + escapeHtml_(j.observacion) + '</p>' : '') +
-    (j.cierre_observacion ? '<p><b>Observación de cierre:</b> ' + escapeHtml_(j.cierre_observacion) + '</p>' : '');
+    (j.cierre_observacion ? '<p><b>Observación de cierre:</b> ' + escapeHtml_(j.cierre_observacion) + '</p>' : '') +
+    (btPuedeEliminar_(j, acts.length) ? '<div class="bt-ficha-pie"><button class="turnos-btn bt-btn-eliminar" data-bt-eliminar title="Eliminar esta apertura">🗑️ Eliminar apertura</button></div>' : '');
   document.getElementById('bt-ficha-modal')?.remove();
   const m = document.createElement('div');
   m.id = 'bt-ficha-modal'; m.className = 'bt-ficha-fondo';
   m.innerHTML = '<div class="bt-ficha" role="dialog" aria-modal="true">' + h + '</div>';
   const cerrar = () => { m.remove(); document.removeEventListener('keydown', tecla); };
   const tecla = ev => { if (ev.key === 'Escape') cerrar(); };
-  m.addEventListener('click', ev => { if (ev.target === m || ev.target.closest('[data-bt-cerrar]')) cerrar(); });
+  m.addEventListener('click', ev => {
+    if (ev.target === m || ev.target.closest('[data-bt-cerrar]')) { cerrar(); return; }
+    const be = ev.target.closest('[data-bt-eliminar]'); if (be) btEliminarApertura_(j, acts, be, cerrar);
+  });
   document.addEventListener('keydown', tecla);
   document.body.appendChild(m);
+}
+
+/** 🗑️ Eliminar apertura (10-12-2026, SQL 219): el Administrador siempre (borra también actividades y fotos); el Jefe de Área /
+ *  Subgerente / GRT solo si la apertura no tiene actividades. El Supervisor de empresa solo consulta. Lo valida bit_eliminar_jornada. */
+function btPuedeEliminar_(j, nActs) {
+  if (!j || (typeof esSupervisor_ === 'function' && esSupervisor_())) return false;
+  if (typeof esAdminPerfil_ === 'function' && esAdminPerfil_()) return true;
+  return esAdminOJefe_() && !(Number(j.actividades_n) || 0) && !nActs;
+}
+async function btEliminarApertura_(j, acts, btn, cerrar) {
+  const n = Math.max(Number(j.actividades_n) || 0, acts.length);
+  const txt = '¿Eliminar la apertura de ' + (j.clave_radial || j.codigo_ref || 'este recurso') + ' del ' + btFecha_(j.fecha_operativa) + '?' +
+    (n ? '\n\nTambién se eliminarán sus ' + n + ' actividad(es) y sus fotos.' : '') + '\n\nQueda respaldada en la auditoría, pero desaparece de la Bitácora.';
+  if (!confirm(txt)) return;
+  btn.disabled = true;
+  try {
+    const { data, error } = await supabaseClient.rpc('bit_eliminar_jornada', { p_id: j.id });
+    if (error) throw error;
+    const fotos = (data && Array.isArray(data.fotos)) ? data.fotos : [];
+    if (fotos.length) { try { await supabaseClient.storage.from('bit-fotos').remove(fotos); } catch (e) { /* el archivo queda en el bucket */ } }
+    const s = state.bt;
+    s.filas = s.filas.filter(x => x.id !== j.id); s.acts = s.acts.filter(a => a.jornada_id !== j.id);
+    cerrar(); renderBitacoraWeb_();
+    if (typeof mostrarToast_ === 'function') mostrarToast_('🗑️ Apertura eliminada');
+  } catch (e) {
+    btn.disabled = false;
+    alert('No se pudo eliminar: ' + ((e && e.message) || e));
+  }
 }
 
 // ── 🧩 Actividades ──────────────────────────────────────────────────────────────────────────────────────

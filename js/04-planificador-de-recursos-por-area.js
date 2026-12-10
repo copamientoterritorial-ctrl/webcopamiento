@@ -118,6 +118,7 @@ function plSetBasemap_(id) {
   plBaseLayer_ = L.tileLayer(b.url, b.options).addTo(plMap);
   plBaseLayer_.bringToBack();
   if (b.overlayUrl) plBaseOverlay_ = L.tileLayer(b.overlayUrl, Object.assign({ pane: 'overlayPane', opacity: 0.85 }, b.overlayOptions || {})).addTo(plMap);
+  localidadesEnMapa_(plMap, !!b.localidades, b.locOmitir);   // 🏘️ nombres de localidades y comunidades (js/01)
   state.pl.base = b.id;
   try { localStorage.setItem('pl_base2', b.id); } catch (e) {}
 }

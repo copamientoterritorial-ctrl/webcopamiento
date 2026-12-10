@@ -807,8 +807,8 @@ function renderTabInterno_(tab) {
       const grupo = document.createElement('div'); grupo.className = 'periodo-group';
       grupo.innerHTML =
         '<div class="periodo-head">' +
-        '<div class="ph-left"><div><div class="ph-name">' + escapeHtml_(p.nombre_plan) + ' <span class="periodo-badge ' + p.estado_periodo + '">' + p.estado_periodo + '</span></div>' +
-        '<div class="ph-fechas">' + (p.fecha_inicio || '—') + ' → ' + (p.fecha_fin || 'indefinido') + ' · Creado por ' + p.creador_nombre + '</div></div></div>' +
+        '<div class="ph-left"><div><div class="ph-name">' + escapeHtml_(p.nombre_plan) + ' <span class="periodo-badge ' + escapeHtml_(p.estado_periodo) + '">' + escapeHtml_(p.estado_periodo) + '</span></div>' +
+        '<div class="ph-fechas">' + escapeHtml_(p.fecha_inicio || '—') + ' → ' + escapeHtml_(p.fecha_fin || 'indefinido') + ' · Creado por ' + escapeHtml_(p.creador_nombre) + '</div></div></div>' +
         '<button class="icon-btn btn-etiq-periodo' + (state.mostrarEtiquetasPeriodo && state.mostrarEtiquetasPeriodo[p.id] ? ' active' : '') + '" data-pid="' + p.id + '" title="Mostrar/ocultar etiquetas" style="width:24px;height:24px;font-size:11px;flex-shrink:0;">🏷️</button>' +
         '<div class="toggle ' + ((periodoLayers[p.id] && map.hasLayer(periodoLayers[p.id])) ? 'on' : '') + '" data-periodo="' + p.id + '"></div>' +
         '</div>' +

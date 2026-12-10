@@ -87,7 +87,7 @@ function crearControlCapasPlanificador_() {
       b.id = 'pl-base-circ'; b.type = 'button';
       L.DomEvent.disableClickPropagation(b);
       b.addEventListener('click', () => {
-        plSetBasemap_(state.pl.base === 'sat_sobrio' ? 'sobrio' : 'sat_sobrio');
+        plSetBasemap_(siguienteBase_(state.pl.base).id);   // Mapa → Satélite → Localidades (js/01)
         renderBaseCirculoPlanificador_();
       });
       return b;
@@ -178,11 +178,10 @@ function plDibujarEtiquetas_() {
 const PL_CAPAS_POR_AREA = ['fundosArauco', 'redVial', 'redVialCmpc', 'comites', 'alertaVerde', 'alertaAmarilla', 'alertaRoja', 'incendios'];
 function renderBaseCirculoPlanificador_() {
   const b = document.getElementById('pl-base-circ'); if (!b) return;
-  const otro = plBasemaps_().find(x => x.id !== state.pl.base) || plBasemaps_()[0];
-  const tile = u => u.replace('{z}/{y}/{x}', '10/629/305');
-  b.style.backgroundImage = (otro.overlayUrl ? 'url("' + tile(otro.overlayUrl) + '"), ' : '') + 'url("' + tile(otro.url) + '")';
-  b.title = 'Cambiar a ' + (otro.id === 'sat_sobrio' ? 'satélite' : 'mapa');
-  b.innerHTML = '<span>' + (otro.id === 'sat_sobrio' ? 'Satélite' : 'Mapa') + '</span>';
+  const otro = siguienteBase_(state.pl.base);
+  b.style.backgroundImage = fondoVistaPreviaBase_(otro);
+  b.title = 'Cambiar a ' + otro.nombre.toLowerCase();
+  b.innerHTML = '<span>' + escapeHtml_(otro.corto) + '</span>';
 }
 
 function renderControlCapasPlanificador_() {

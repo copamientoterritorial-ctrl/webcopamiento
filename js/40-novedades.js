@@ -6,6 +6,58 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-10-bitacora-eliminar-apertura', fecha: '10-12-2026', titulo: 'Bitácora: eliminar una apertura',
+    items: [
+      { ico: '🗑️', t: 'Eliminar apertura desde la ficha', perfiles: ['admin'],
+        d: 'En 📋 Bitácora › Aperturas, abre la ficha de una apertura y usa <b>🗑️ Eliminar apertura</b>. Si tiene actividades, también se ' +
+           'eliminan sus actividades y fotos (queda respaldo en la auditoría).' },
+      { ico: '🗑️', t: 'Eliminar apertura sin actividades', perfiles: ['subgerente', 'grt', 'jefe'],
+        d: 'En 📋 Bitácora › Aperturas, la ficha de una apertura <b>sin actividades</b> muestra <b>🗑️ Eliminar apertura</b> (útil si se abrió ' +
+           'por error). En la App Bitácora, la cuenta del recurso también puede eliminar su apertura mientras no registre actividades.' },
+    ],
+  },
+  {
+    id: '2026-12-09-mapa-base-localidades', fecha: '09-12-2026', titulo: 'Mapa base con localidades y comunidades',
+    items: [
+      { ico: '🏘️', t: 'Nuevo mapa base «Localidades»',
+        d: 'El círculo de cambio de mapa (arriba a la derecha del mapa, y abajo a la derecha en el Planificador gráfico) ahora pasa por ' +
+           '<b>Mapa → Satélite → Localidades</b>. «Localidades» es un mapa topográfico claro con los nombres de <b>localidades, caseríos y ' +
+           'comunidades</b> (en café cursiva las comunidades y reducciones), de OpenStreetMap. Mientras más te acercas, más nombres aparecen. ' +
+           'El sistema recuerda el último mapa base que elegiste.' },
+    ],
+  },
+  {
+    id: '2026-12-08-seguridad-claves-recursos', fecha: '08-12-2026', titulo: 'Seguridad: claves de las cuentas de recursos',
+    items: [
+      { ico: '🔐', t: 'Claves al azar y «🔄 Renovar claves»', perfiles: ['admin'],
+        d: 'En Administración › <b>🔑 Usuarios Recursos</b> ya no hay clave por defecto: cada cuenta nueva recibe una <b>clave al azar de 10 caracteres</b>. ' +
+           'La clave por defecto anterior se podía adivinar, así que usa <b>🔄 Renovar claves</b> (por área, con los filtros) para dar una clave nueva a las ' +
+           'cuentas existentes. Se descarga un Excel con las claves nuevas: guárdalo en un lugar seguro y entrégalas a cada recurso.' },
+    ],
+  },
+  {
+    id: '2026-12-08-seguimiento-turnos-gestores', fecha: '08-12-2026', titulo: 'Seguimiento: turnos de los gestores',
+    items: [
+      { ico: '🧑‍🤝‍🧑', t: 'Quién está de turno cada día del mes', perfiles: ['admin', 'subgerente'],
+        d: 'En <b>📈 Seguimiento › 🧑‍🤝‍🧑 Turnos de gestores</b> ves, mes a mes (◀ ▶), arriba las fechas de cada <b>fin de semana y feriado</b> y, por área, ' +
+           'el <b>nombre de quien está de turno</b> según <b>👥 Turnos de Gestores</b>. Una fecha sin nadie de turno se marca en <b>rojo</b>: el área debe ' +
+           'actualizar su calendario. Filtra por área (y por subgerencia, el Administrador) y descarga la tabla con <b>⬇️ Excel</b>.' },
+    ],
+  },
+  {
+    id: '2026-12-08-ppa-agregar-eliminar-acciones', fecha: '08-12-2026', titulo: 'PPA: agregar y eliminar acciones',
+    items: [
+      { ico: '➕', t: 'Agregar acciones al PPA de un área', perfiles: ['admin'],
+        d: 'En <b>📋 PPA › 📄 Detalle</b>, el botón <b>➕ Agregar acción</b> abre un formulario con listas: área, sector, acción general, grupo / plan, causa, ' +
+           'descripción, frecuencia, plazo y meta. El <b>id AC###</b> se asigna solo, siguiendo el correlativo. En el mismo formulario se ingresan las ' +
+           '<b>metas por fecha</b> según la frecuencia (Mensual: una por mes · Quincenal: Q1 y Q2), con «Rellenar» para repetir una meta en varios meses.' },
+      { ico: '🗑️', t: 'Eliminar acciones del PPA', perfiles: ['admin'],
+        d: 'En <b>✏️ Editar datos / 🗑️ Eliminar</b> marca las acciones y presiona <b>🗑️ Eliminar marcadas</b> (o 🗑️ en la fila, o en la ficha de la acción). ' +
+           'Se muestra el id, el área y la descripción antes de confirmar. La acción y sus metas dejan de contar en los tableros; en la base queda un respaldo. ' +
+           'Una acción con registros asociados (avances registrados desde la App) <b>no se puede eliminar</b>.' },
+    ],
+  },
+  {
     id: '2026-12-07-insumos-entregas-eess', fecha: '07-12-2026', titulo: 'Insumos: stock y entregas a las EESS',
     items: [
       { ico: '📱', t: 'Entregas desde la App Prevención', perfiles: ['admin'],
@@ -262,7 +314,7 @@ const NOVEDADES = [
     id: '2026-11-21-usuarios-recursos', fecha: '21-11-2026', titulo: 'Usuarios Recursos y Modo SSO',
     items: [
       { ico: '🔑', t: 'Usuarios Recursos (App Bitácora)', perfiles: ['admin'],
-        d: 'En Administración › <b>🔑 Usuarios Recursos</b> creas la cuenta de cada recurso de prevención: usuario = inicial del nombre + apellido del líder / ⭐ titular (Alex Medina → <code>amedina</code>) y clave por defecto <code>bmp.2627</code> en las BMP (cada tipo con su sigla), ' +
+        d: 'En Administración › <b>🔑 Usuarios Recursos</b> creas la cuenta de cada recurso de prevención: usuario = inicial del nombre + apellido del líder / ⭐ titular (Alex Medina → <code>amedina</code>) y una clave al azar, ' +
            'una por una o <b>todas las faltantes</b> de un área (baja un Excel con usuarios y claves). Cambias claves y activas / desactivas cuentas. Estas cuentas solo entran a la App Bitácora.' },
       { ico: '🦺', t: 'Modo SSO y perfil SSO sin comunas', perfiles: ['admin'],
         d: 'En tu menú de usuario › «Ver como…» está el <b>🦺 Modo SSO</b> para revisar lo que ve ese perfil. Al crear un usuario SSO ya no se piden comunas.' },

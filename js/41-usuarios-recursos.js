@@ -1,7 +1,8 @@
 /* ============ 🔑 USUARIOS RECURSOS — cuentas de la App Bitácora (Administración, solo Admin, 21-11-2026, SQL 186) ============
  * Cada recurso de prevención de la bitácora (BMP, Brigada Disuasiva, Vigía Camioneta, Vigía Motorizado) puede tener UNA cuenta propia
- * para ingresar a la App Bitácora (/app-bitacora/app.html) con su USUARIO (el del líder / titular, p. ej. amedina) y la CLAVE (por defecto
- * <tipo>.2627, BMP → bmp.2627).
+ * para ingresar a la App Bitácora (/app-bitacora/app.html) con su USUARIO (el del líder / titular, p. ej. amedina) y una CLAVE AL AZAR
+ * (10 caracteres, la genera la Edge Function con crypto.getRandomValues). Seguridad (08-12-2026): ya NO hay clave por defecto: la anterior
+ * (sigla del tipo y la temporada) estaba escrita en este archivo público y se podía adivinar. «🔄 Renovar claves» cambia las de las cuentas existentes.
  *   · Listado: RPC bit_cuentas_recursos() (solo Admin).
  *   · Crear / cambiar clave / activar / desactivar / eliminar: Edge Function «admin-cuentas-recurso» (Auth necesita la llave de servicio).
  *   · Las cuentas de recurso NO entran a la web del copamiento ni aparecen en Administración › Usuarios.
@@ -10,9 +11,9 @@ const UR_DOMINIO = 'recursos.copamientoterritorial.cl';   // = DOMINIO de la Edg
 const UR_APP_URL = 'https://www.copamientoterritorial.cl/app-bitacora/app.html';
 state.ur = state.ur || { filas: [], area: '', tipo: '', estado: '', q: '', lideres: {} };
 // 22-11-2026: USUARIO = líder del recurso (el ⭐ titular de 👥 Personas o, si no hay, el Jefe de Brigada): inicial del primer nombre +
-// primer apellido (Alex Medina → amedina; Juan Carlos Pérez González → jperez). CLAVE por defecto = <tipo>.2627 (BMP → bmp.2627).
-const UR_TEMPORADA = '2627';
-function urClaveDefecto_(r) { return String(r.tipo_codigo || 'rec').toLowerCase() + '.' + UR_TEMPORADA; }
+// primer apellido (Alex Medina → amedina; Juan Carlos Pérez González → jperez). CLAVE = al azar (la Edge Function, si no se manda una).
+const UR_CLAVE_MIN = 10;   // clave escrita a mano: mínimo 10, con letras y números, sin el patrón antiguo (= claveAceptable de la Edge Function)
+const urClaveOk_ = k => k.length >= UR_CLAVE_MIN && !/\.\d{4}$/.test(k) && /[A-Za-z]/.test(k) && /\d/.test(k);
 /** Líder del recurso: titular; si no, la persona con cargo «Jefe…» (Jefe de Brigada). */
 function urLider_(r) {
   const ps = state.ur.lideres[r.recurso_id] || [];
@@ -104,6 +105,7 @@ function urRender_(c) {
   const sinCuentaTodas = vis.filter(r => urEstado_(r) === 'sin');
   const sinCuentaVis = sinCuentaTodas.filter(r => urUsuarioSugerido_(r));   // el lote solo crea las que tienen líder / titular
   const sinLider = sinCuentaTodas.length - sinCuentaVis.length;
+  const conCuentaVis = vis.filter(r => r.es_cuenta_recurso && r.usuario_id);   // para «🔄 Renovar claves»
   const opt = (v, t, sel) => '<option value="' + escapeHtml_(v) + '"' + (sel ? ' selected' : '') + '>' + escapeHtml_(t) + '</option>';
   const tabla = vis.map(r => {
     const e = urEstado_(r), est = UR_ESTADOS[e];
@@ -135,10 +137,11 @@ function urRender_(c) {
       '<select id="ur-tipo" class="admin-search" style="max-width:220px;">' + opt('', 'Todos los tipos', !s.tipo) + tipos.map(([k, t]) => opt(k, t || k, s.tipo === k)).join('') + '</select>' +
       '<select id="ur-estado" class="admin-search" style="max-width:200px;">' + opt('', 'Todos los estados', !s.estado) + Object.keys(UR_ESTADOS).map(k => opt(k, UR_ESTADOS[k].t, s.estado === k)).join('') + '</select>' +
       '<input id="ur-q" class="admin-search" placeholder="Buscar clave, código, usuario, empresa…" value="' + escapeHtml_(s.q || '') + '" style="max-width:280px;">' +
-      '<button class="btn-primary" id="ur-lote"' + (sinCuentaVis.length ? '' : ' disabled') + ' title="Crea la cuenta de cada recurso sin cuenta de la lista filtrada: usuario del líder / titular y clave por defecto (BMP → bmp.' + UR_TEMPORADA + '); baja un Excel con usuarios y claves">➕ Crear cuentas faltantes (' + sinCuentaVis.length + ')</button>' +
+      '<button class="btn-primary" id="ur-lote"' + (sinCuentaVis.length ? '' : ' disabled') + ' title="Crea la cuenta de cada recurso sin cuenta de la lista filtrada: usuario del líder / titular y clave al azar; baja un Excel con usuarios y claves">➕ Crear cuentas faltantes (' + sinCuentaVis.length + ')</button>' +
+      '<button class="btn-secondary" id="ur-renovar"' + (conCuentaVis.length ? '' : ' disabled') + ' title="Asigna una clave nueva al azar a cada cuenta de la lista filtrada; la anterior deja de servir. Baja un Excel con las claves nuevas">🔄 Renovar claves (' + conCuentaVis.length + ')</button>' +
     '</div>' +
     '<div style="font-size:12px;color:var(--text-tertiary);margin-bottom:6px;">👤 Usuario = líder del recurso (⭐ titular de 👥 Personas o Jefe de Brigada): inicial del primer nombre + primer apellido (Alex Medina → <code>amedina</code>). ' +
-      '🔑 Clave por defecto = tipo + «.' + UR_TEMPORADA + '» (BMP → <code>bmp.' + UR_TEMPORADA + '</code>).' +
+      '🔑 Clave = al azar (10 caracteres), se ve solo al crearla o renovarla.' +
       (sinLider ? ' <b style="color:#DC2626;">' + sinLider + ' recurso(s) sin titular</b>: regístralo en Gestión de Recursos › 👥 Personas o crea su cuenta a mano.' : '') + '</div>' +
     '<div style="font-size:12px;color:var(--text-tertiary);margin-bottom:6px;">' + vis.length + ' de ' + filas.length + ' recurso(s)</div>' +
     '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Recurso</th><th>Tipo</th><th>Líder / titular</th><th>Área</th><th>Usuario</th><th>Estado</th><th>Último ingreso</th><th>Aperturas</th><th></th></tr></thead><tbody>' +
@@ -155,6 +158,7 @@ function urRender_(c) {
   });
   c.querySelector('#ur-excel').addEventListener('click', () => urExcel_(vis));
   c.querySelector('#ur-lote').addEventListener('click', () => urCrearLote_(c, sinCuentaVis));
+  c.querySelector('#ur-renovar').addEventListener('click', () => urRenovarLote_(c, conCuentaVis));
   c.querySelectorAll('[data-ur-crear]').forEach(b => b.addEventListener('click', () => urModalCrear_(c, filas.find(r => r.recurso_id === b.dataset.urCrear))));
   c.querySelectorAll('[data-ur-clave]').forEach(b => b.addEventListener('click', () => urModalClave_(c, filas.find(r => r.usuario_id === b.dataset.urClave))));
   c.querySelectorAll('[data-ur-estado]').forEach(b => b.addEventListener('click', async () => {
@@ -194,8 +198,8 @@ function urModalCrear_(c, r) {
       : '<div class="gr-aviso">⚠️ Sin titular ni Jefe de Brigada en 👥 Personas: escribe el usuario a mano (inicial del nombre + apellido del líder).</div>'; })() +
     '<div class="form-group"><label>Usuario</label><input id="ur-u" value="' + escapeHtml_(urU_(urUsuarioSugerido_(r))) + '" autocomplete="off" placeholder="AMEDINA" style="text-transform:uppercase;">' +
       '<small style="color:var(--text-tertiary);">Inicial del primer nombre + primer apellido del líder. Si ya existe, se agrega un número (AMEDINA2). Se muestra en mayúsculas; el recurso puede escribirlo en mayúsculas o minúsculas.</small></div>' +
-    '<div class="form-group"><label>Clave</label><input id="ur-k" type="text" autocomplete="new-password" value="' + escapeHtml_(urClaveDefecto_(r)) + '">' +
-      '<small style="color:var(--text-tertiary);">Por defecto ' + escapeHtml_(urClaveDefecto_(r)) + '. Mínimo 6 caracteres.</small></div>' +
+    '<div class="form-group"><label>Clave</label><input id="ur-k" type="text" autocomplete="new-password" value="" placeholder="Vacía = se genera una al azar (recomendado)">' +
+      '<small style="color:var(--text-tertiary);">Déjala vacía para una clave al azar. Si la escribes: mínimo ' + UR_CLAVE_MIN + ' caracteres, con letras y números.</small></div>' +
     '<div class="gr-aviso" id="ur-err" style="display:none;"></div>' +
     '<div class="modal-actions" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">' +
       '<button class="btn-secondary" id="ur-cancelar">Cancelar</button><button class="btn-primary" id="ur-ok">Crear cuenta</button></div></div>';
@@ -206,10 +210,10 @@ function urModalCrear_(c, r) {
     const err = ov.querySelector('#ur-err'), btn = ov.querySelector('#ur-ok');
     const falla = m => { err.textContent = '⚠️ ' + m; err.style.display = ''; };
     if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(usuario)) return falla('Usuario no válido: 3 a 40 letras, números, punto, guion o guion bajo.');
-    if (clave && clave.length < 6) return falla('La clave debe tener al menos 6 caracteres.');
+    if (clave && !urClaveOk_(clave)) return falla('La clave debe tener al menos ' + UR_CLAVE_MIN + ' caracteres, con letras y números (o déjala vacía).');
     btn.disabled = true; btn.textContent = 'Creando…';
     try {
-      const d = await urInvocar_({ action: 'crear', recurso_id: r.recurso_id, usuario, clave: clave || urClaveDefecto_(r), numerar: true });
+      const d = await urInvocar_({ action: 'crear', recurso_id: r.recurso_id, usuario, clave: clave || undefined, numerar: true });
       urMostrarCredenciales_([d.cuenta], 'Cuenta creada');
       adminSeccionUsuariosRecursos_(c);
     } catch (e) { btn.disabled = false; btn.textContent = 'Crear cuenta'; falla(e.message); }
@@ -221,8 +225,8 @@ function urModalClave_(c, r) {
   ov.innerHTML = '<div class="modal-card" style="max-width:420px;">' +
     '<h3>🔑 Clave nueva · ' + escapeHtml_(urU_(r.usuario)) + '</h3>' +
     '<p class="coords">' + escapeHtml_(r.clave_radial || r.codigo_ref || '') + ' · la clave anterior deja de servir.</p>' +
-    '<div class="form-group"><label>Clave nueva</label><input id="ur-k" type="text" autocomplete="new-password" value="' + escapeHtml_(urClaveDefecto_(r)) + '" placeholder="Vacía = se genera una al azar">' +
-      '<small style="color:var(--text-tertiary);">Por defecto ' + escapeHtml_(urClaveDefecto_(r)) + '; bórrala para generar una al azar.</small></div>' +
+    '<div class="form-group"><label>Clave nueva</label><input id="ur-k" type="text" autocomplete="new-password" value="" placeholder="Vacía = se genera una al azar (recomendado)">' +
+      '<small style="color:var(--text-tertiary);">Déjala vacía para una clave al azar. Si la escribes: mínimo ' + UR_CLAVE_MIN + ' caracteres, con letras y números.</small></div>' +
     '<div class="gr-aviso" id="ur-err" style="display:none;"></div>' +
     '<div class="modal-actions" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">' +
       '<button class="btn-secondary" id="ur-cancelar">Cancelar</button><button class="btn-primary" id="ur-ok">Asignar clave</button></div></div>';
@@ -230,7 +234,7 @@ function urModalClave_(c, r) {
   ov.querySelector('#ur-cancelar').addEventListener('click', () => ov.classList.remove('show'));
   ov.querySelector('#ur-ok').addEventListener('click', async () => {
     const clave = ov.querySelector('#ur-k').value.trim(), err = ov.querySelector('#ur-err'), btn = ov.querySelector('#ur-ok');
-    if (clave && clave.length < 6) { err.textContent = '⚠️ La clave debe tener al menos 6 caracteres.'; err.style.display = ''; return; }
+    if (clave && !urClaveOk_(clave)) { err.textContent = '⚠️ La clave debe tener al menos ' + UR_CLAVE_MIN + ' caracteres, con letras y números (o déjala vacía).'; err.style.display = ''; return; }
     btn.disabled = true; btn.textContent = 'Guardando…';
     try {
       const d = await urInvocar_({ action: 'clave', usuario_id: r.usuario_id, clave: clave || undefined });
@@ -240,16 +244,40 @@ function urModalClave_(c, r) {
   });
 }
 
-/** Crea las cuentas de los recursos sin cuenta (y con líder) de la lista filtrada, en grupos de 20: usuario del líder y clave por defecto. */
+/** Seguridad (08-12-2026): clave nueva AL AZAR para cada cuenta de recurso de la lista (acción 'clave' sin clave → la genera la Edge Function).
+ *  De a una (la función no tiene acción por lote), con progreso; al final Excel con las claves nuevas. Pensado para dejar sin efecto
+ *  la clave por defecto antigua, que era adivinable. */
+async function urRenovarLote_(c, lista) {
+  if (!lista.length) return;
+  if (!confirm('¿Asignar una clave NUEVA al azar a ' + lista.length + ' cuenta(s)?\n\n· La clave anterior deja de servir al instante: quien tenga la app abierta deberá ingresar con la nueva.\n· Al terminar se descarga un Excel con los usuarios y las claves nuevas: guárdalo en un lugar seguro y entrégalas a cada recurso.\n\nLos datos ya registrados no se pierden.')) return;
+  const btn = c.querySelector('#ur-renovar'); btn.disabled = true;
+  const cuentas = [], errores = [];
+  for (let i = 0; i < lista.length; i++) {
+    const r = lista[i];
+    btn.textContent = '⏳ Renovando ' + (i + 1) + ' / ' + lista.length + '…';
+    try {
+      const d = await urInvocar_({ action: 'clave', usuario_id: r.usuario_id });
+      cuentas.push({ recurso_id: r.recurso_id, recurso: r.clave_radial || r.codigo_ref, usuario: d.usuario || r.usuario, clave: d.clave });
+    } catch (e) {
+      errores.push((r.clave_radial || r.codigo_ref || r.usuario) + ': ' + e.message);
+      if (/Edge Function/.test(e.message)) break;
+    }
+  }
+  if (cuentas.length) urExcelCredenciales_(cuentas);
+  urMostrarCredenciales_(cuentas, cuentas.length + ' clave(s) renovada(s)', errores);
+  adminSeccionUsuariosRecursos_(c);
+}
+
+/** Crea las cuentas de los recursos sin cuenta (y con líder) de la lista filtrada, en grupos de 20: usuario del líder y clave al azar. */
 async function urCrearLote_(c, lista) {
   if (!lista.length) return;
-  if (!confirm('¿Crear ' + lista.length + ' cuenta(s)?\n\n· Usuario: inicial del nombre + apellido del líder / titular (si se repite, se agrega un número).\n· Clave: la por defecto de cada tipo (BMP → bmp.' + UR_TEMPORADA + ').\n\nAl terminar se descarga un Excel con los usuarios y claves.')) return;
+  if (!confirm('¿Crear ' + lista.length + ' cuenta(s)?\n\n· Usuario: inicial del nombre + apellido del líder / titular (si se repite, se agrega un número).\n· Clave: al azar, distinta para cada cuenta.\n\nAl terminar se descarga un Excel con los usuarios y claves.')) return;
   const btn = c.querySelector('#ur-lote'); btn.disabled = true;
   const cuentas = [], errores = [];
   for (let i = 0; i < lista.length; i += 20) {
     btn.textContent = '⏳ Creando ' + Math.min(i + 20, lista.length) + ' / ' + lista.length + '…';
     try {
-      const d = await urInvocar_({ action: 'crear_lote', items: lista.slice(i, i + 20).map(r => ({ recurso_id: r.recurso_id, usuario: urUsuarioSugerido_(r), clave: urClaveDefecto_(r) })) });
+      const d = await urInvocar_({ action: 'crear_lote', items: lista.slice(i, i + 20).map(r => ({ recurso_id: r.recurso_id, usuario: urUsuarioSugerido_(r) })) });
       cuentas.push(...(d.cuentas || [])); errores.push(...(d.errores || []));
     } catch (e) { errores.push(...lista.slice(i, i + 20).map(r => ({ recurso_id: r.recurso_id, error: e.message }))); if (/Edge Function/.test(e.message)) break; }
   }

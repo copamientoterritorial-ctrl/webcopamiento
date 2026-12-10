@@ -84,17 +84,133 @@ let state = {
 /* Mapas base (21-10-2026): solo los 2 sobrios del visor de Agricultores, más livianos y sin tanto detalle. Se alternan con el
  * círculo de abajo a la izquierda (crearCirculoMapaBase_). Los usa también el Planificador gráfico (PL_BASES_SOBRIAS, js/04). */
 const BASEMAPS = [
-  { id:'sobrio', nombre:'Mapa sobrio (gris claro)', color:'#E5E7EB',
+  { id:'sobrio', corto:'Mapa', nombre:'Mapa sobrio (gris claro)', color:'#E5E7EB',
     url:'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
     options:{ attribution:'Tiles &copy; Esri', maxZoom:19, maxNativeZoom:16 },
     overlayUrl:'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
     overlayOptions:{ maxZoom:19, maxNativeZoom:16, opacity:1 } },
-  { id:'sat_sobrio', nombre:'Satélite con nombres', color:'#3A4A2E',
+  { id:'sat_sobrio', corto:'Satélite', nombre:'Satélite con nombres', color:'#3A4A2E',
     url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     options:{ attribution:'Imágenes &copy; Esri', maxZoom:19, maxNativeZoom:18 },
     overlayUrl:'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
     overlayOptions:{ maxZoom:19, maxNativeZoom:18, opacity:1 } },
+  // 09-12-2026: topográfico claro (como mapcarta.com) + nombres de localidades y comunidades de OpenStreetMap (capaLocalidades_)
+  { id:'localidades', corto:'Localidades', nombre:'Localidades y comunidades', color:'#DCE8D2',
+    url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+    options:{ attribution:'Tiles &copy; Esri', maxZoom:19, maxNativeZoom:17 },
+    localidades:true, locOmitir:'ct' },   // ciudades y pueblos ya vienen escritos en el mapa topográfico
 ];
+
+/* ============ 🏘️ LOCALIDADES Y COMUNIDADES (OpenStreetMap, 09-12-2026) ============
+ * Nombres de ~16.000 localidades, caseríos y comunidades (los mismos de mapcarta.com) desde `datos/localidades_osm.js`
+ * (generado por _material_apoyo/localidades_osm/generar_localidades.ps1; formato [lon, lat, nombre, tipo]). Se cargan una vez,
+ * solo al elegir el mapa base «Localidades». Se dibujan solo las de la vista, según el zoom (LOC_ZMIN), por prioridad del tipo
+ * (LOC_ORDEN) y sin que se tapen entre sí (máx. LOC_MAX). Sirve para cualquier mapa Leaflet: `new CapaLocalidades_()`. */
+// Zoom desde el que se ve cada tipo (09-12-2026: bajado para que se vean ya con la comuna completa en pantalla, zoom 9–10)
+const LOC_ZMIN = { c: 6, t: 7, v: 8, m: 9, h: 9, l: 9.5, s: 11, f: 11.5, i: 12.5, n: 13 };
+const LOC_ORDEN = 'ctvmhlsfin';
+const LOC_FS = { c: 14, t: 13, v: 12, s: 11, m: 11, h: 11, l: 11, f: 10, n: 10, i: 10 };
+const LOC_MAX = 450;
+const LOC_ATRIB = 'Localidades &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+let locDatos_ = null, locPromesa_ = null;
+function localidadesCargar_() {
+  if (locDatos_) return Promise.resolve(locDatos_);
+  if (!locPromesa_) {
+    // Se carga como <script> (define window.LOCALIDADES_OSM) y no con fetch: así funciona también abriendo index.html como archivo
+    // (file://), donde el navegador bloquea fetch de archivos locales (09-12-2026).
+    locPromesa_ = new Promise((ok, mal) => {
+      if (window.LOCALIDADES_OSM) return ok(window.LOCALIDADES_OSM);
+      const s = document.createElement('script');
+      s.src = 'datos/localidades_osm.js'; s.async = true;
+      s.onload = () => window.LOCALIDADES_OSM ? ok(window.LOCALIDADES_OSM) : mal(new Error('archivo sin datos'));
+      s.onerror = () => { s.remove(); mal(new Error('no se encontró datos/localidades_osm.js')); };
+      document.head.appendChild(s);
+    })
+      .then(j => (locDatos_ = Array.isArray(j && j.l) ? j.l : []))
+      .catch(e => {
+        console.warn('[localidades] no se pudieron cargar:', e); locPromesa_ = null;
+        if (typeof mostrarToast_ === 'function') mostrarToast_('No se pudieron cargar los nombres de localidades (falta datos/localidades_osm.js).', 'error');
+        return [];
+      });
+  }
+  return locPromesa_;
+}
+const CapaLocalidades_ = L.Layer.extend({
+  initialize(omitir) { this._omitir = omitir || ''; },   // tipos que NO se dibujan (p. ej. 'ct' si el mapa base ya los nombra)
+  onAdd(m) {
+    this._m = m;
+    if (!m.getPane('localidadesPane')) {
+      const p = m.createPane('localidadesPane');
+      p.style.zIndex = 450; p.style.pointerEvents = 'none';   // sobre polígonos y rutas (400), bajo los íconos (600)
+    }
+    this._g = L.layerGroup().addTo(m);
+    m.on('moveend', this._pintar, this);
+    if (m.attributionControl) m.attributionControl.addAttribution(LOC_ATRIB);
+    localidadesCargar_().then(() => { if (this._m) this._pintar(); });
+  },
+  onRemove(m) {
+    m.off('moveend', this._pintar, this);
+    if (this._g) m.removeLayer(this._g);
+    if (m.attributionControl) m.attributionControl.removeAttribution(LOC_ATRIB);
+    this._m = null; this._g = null;
+  },
+  _pintar() {
+    const m = this._m; if (!m || !this._g || !locDatos_) return;
+    const z = m.getZoom(), b = m.getBounds().pad(0.05);
+    const s = b.getSouth(), n = b.getNorth(), w = b.getWest(), e = b.getEast();
+    const cand = [];
+    for (const r of locDatos_) {
+      if (z < (LOC_ZMIN[r[3]] || 99) || this._omitir.includes(r[3]) || r[1] < s || r[1] > n || r[0] < w || r[0] > e) continue;
+      cand.push(r);
+    }
+    cand.sort((a, c) => LOC_ORDEN.indexOf(a[3]) - LOC_ORDEN.indexOf(c[3]));
+    // Sin traslapes: cada etiqueta ocupa una caja; se revisan solo las cajas de las celdas vecinas.
+    const CELDA = 64, grid = new Map(), elegidas = [];
+    for (const r of cand) {
+      if (elegidas.length >= LOC_MAX) break;
+      const p = m.latLngToContainerPoint([r[1], r[0]]), fs = LOC_FS[r[3]] || 11;
+      const lin = localidadLineas_(r[2]);
+      const an = Math.max(...lin.map(x => x.length)) * fs * 0.56 + 8, al = lin.length * (fs + 2) + 4;
+      const caja = [p.x - an / 2, p.y - al / 2, p.x + an / 2, p.y + al / 2];
+      const x0 = Math.floor(caja[0] / CELDA), x1 = Math.floor(caja[2] / CELDA), y0 = Math.floor(caja[1] / CELDA), y1 = Math.floor(caja[3] / CELDA);
+      let choca = false;
+      for (let gx = x0; gx <= x1 && !choca; gx++) for (let gy = y0; gy <= y1 && !choca; gy++) {
+        const l = grid.get(gx + ',' + gy);
+        if (l) choca = l.some(o => !(caja[2] < o[0] || caja[0] > o[2] || caja[3] < o[1] || caja[1] > o[3]));
+      }
+      if (choca) continue;
+      for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+        const k = gx + ',' + gy; (grid.get(k) || grid.set(k, []).get(k)).push(caja);
+      }
+      elegidas.push([r, lin]);
+    }
+    this._g.clearLayers();
+    elegidas.forEach(([r, lin]) => L.marker([r[1], r[0]], { pane: 'localidadesPane', interactive: false, keyboard: false,
+      icon: L.divIcon({ className: 'loc-etq loc-' + r[3], iconSize: [0, 0], html: '<span>' + lin.map(escapeHtml_).join('<br>') + '</span>' }) }).addTo(this._g)); // xss-ok: r[3] es un tipo de LOC_ZMIN (los otros no pasan el filtro); lin escapado
+  },
+});
+/** Nombre largo en 2 líneas, como mapcarta: «Comunidad Juan Colipí» → «Comunidad» / «Juan Colipí»; otros > 16 letras, partidos al medio. */
+function localidadLineas_(nombre) {
+  const t = String(nombre || '');
+  if (t.length <= 16 || t.indexOf(' ') < 0) return [t];
+  const pre = t.match(/^(Comunidad|Reducción|Reduccion|Lof|Cacique)\s+(.+)$/i);
+  if (pre) return [pre[1], pre[2]];
+  const medio = t.length / 2; let corte = -1;
+  for (let i = 0; i < t.length; i++) if (t[i] === ' ' && (corte < 0 || Math.abs(i - medio) < Math.abs(corte - medio))) corte = i;
+  return [t.slice(0, corte), t.slice(corte + 1)];
+}
+/** Enciende / apaga las etiquetas de localidades en un mapa (una capa por mapa, guardada en m._locCapa). */
+function localidadesEnMapa_(m, on, omitir) {
+  if (!m) return;
+  if (on && m._locCapa && m._locCapa._omitir !== (omitir || '')) { if (m.hasLayer(m._locCapa)) m.removeLayer(m._locCapa); m._locCapa = null; }
+  if (on) { if (!m._locCapa) m._locCapa = new CapaLocalidades_(omitir); if (!m.hasLayer(m._locCapa)) m._locCapa.addTo(m); }
+  else if (m._locCapa && m.hasLayer(m._locCapa)) m.removeLayer(m._locCapa);
+}
+/** Mapa base que sigue a `actual` en el círculo de cambio de mapa (Mapa → Satélite → Localidades → Mapa). */
+function siguienteBase_(actual) {
+  const i = BASEMAPS.findIndex(x => x.id === actual);
+  return BASEMAPS[(i + 1) % BASEMAPS.length] || BASEMAPS[0];
+}
 /** Vista previa (mosaico de La Araucanía) de un mapa base, para los círculos de cambio de mapa. */
 function fondoVistaPreviaBase_(b) {
   const tile = u => u.replace('{z}/{y}/{x}', '10/629/305');
@@ -109,7 +225,7 @@ function crearCirculoMapaBase_() {
       const b = L.DomUtil.create('button', 'pl-base-circ base-circ-principal');
       b.id = 'base-circ'; b.type = 'button';
       L.DomEvent.disableClickPropagation(b);
-      b.addEventListener('click', () => setBasemap(state.activeBasemapId === 'sat_sobrio' ? 'sobrio' : 'sat_sobrio'));
+      b.addEventListener('click', () => setBasemap(siguienteBase_(state.activeBasemapId).id));
       return b;
     },
   });
@@ -117,10 +233,10 @@ function crearCirculoMapaBase_() {
 }
 function renderCirculoMapaBase_() {
   const c = document.getElementById('base-circ'); if (!c) return;
-  const otro = BASEMAPS.find(x => x.id !== state.activeBasemapId) || BASEMAPS[0];
+  const otro = siguienteBase_(state.activeBasemapId);
   c.style.backgroundImage = fondoVistaPreviaBase_(otro);
-  c.title = 'Cambiar a ' + (otro.id === 'sat_sobrio' ? 'satélite' : 'mapa');
-  c.innerHTML = '<span>' + (otro.id === 'sat_sobrio' ? 'Satélite' : 'Mapa') + '</span>';
+  c.title = 'Cambiar a ' + otro.nombre.toLowerCase();
+  c.innerHTML = '<span>' + escapeHtml_(otro.corto) + '</span>';
 }
 
 /* ============ MAPA ============ */
@@ -267,7 +383,9 @@ function setBasemap(basemapId) {
     window.currentBaseOverlay = L.tileLayer(cfg.overlayUrl, cfg.overlayOptions || cfg.options).addTo(map);
     window.currentBaseOverlay.bringToFront();
   }
+  localidadesEnMapa_(map, !!cfg.localidades, cfg.locOmitir);
   state.activeBasemapId = cfg.id;
+  try { localStorage.setItem('mapa_base', cfg.id); } catch (e) {}
   renderBasemapPanel();
   renderCirculoMapaBase_();
 }
@@ -314,7 +432,9 @@ const periodoFeatureLayers = {}; // { [periodoId]: [{layer, nombre}] } — para 
 /* ============ ARRANQUE ============ */
 window.addEventListener('load', async () => {
   crearCirculoMapaBase_();
-  setBasemap('sobrio');
+  let baseGuardada = 'sobrio';
+  try { baseGuardada = localStorage.getItem('mapa_base') || 'sobrio'; } catch (e) {}
+  setBasemap(baseGuardada);
   bindEvents();
 
   const { data: { session } } = await supabaseClient.auth.getSession();
@@ -929,3 +1049,51 @@ function fijarValoresSel_(id, valores) {
   pintarSel_(sel);
   sel.dispatchEvent(new Event('change', { bubbles: true }));
 }
+
+/* ── Seguridad del navegador (auditoría 03 · X1, 08-12-2026) ─────────────────────────────────────────────────────────────
+ * Reglas: todo valor que no sea una constante del código va con escapeHtml_ (js/29) al armar HTML; los colores dentro de
+ * style="…" van con colorSeguro_; nada de onclick= / onerror= en línea (addEventListener + data-*).
+ * colorSeguro_: un color dentro de style="…" NO se escapa: se VALIDA. escapeHtml_ evita salir del atributo, pero no evita
+ * «red;background-image:url(…)». Acepta #RGB y #RRGGBB; cualquier otra cosa → el respaldo. */
+function colorSeguro_(c, respaldo) {
+  const s = String(c == null ? '' : c).trim();
+  return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s) ? s : (respaldo || '#64748B');
+}
+
+/* firmaArchivo_: el tipo REAL de un archivo por sus primeros bytes (el nombre, la extensión y file.type los decide quien sube).
+ * Devuelve { mime, ext } o null si no es un tipo conocido. */
+async function firmaArchivo_(archivo) {
+  const b = new Uint8Array(await archivo.slice(0, 16).arrayBuffer());
+  const hay = (pos, bytes) => bytes.every((x, i) => b[pos + i] === x);
+  const txt = (pos, s) => hay(pos, Array.from(s, ch => ch.charCodeAt(0)));
+  if (hay(0, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) return { mime: 'image/png', ext: 'png' };
+  if (hay(0, [0xFF, 0xD8, 0xFF])) return { mime: 'image/jpeg', ext: 'jpg' };
+  if (txt(0, 'RIFF') && txt(8, 'WEBP')) return { mime: 'image/webp', ext: 'webp' };
+  if (txt(0, '%PDF-')) return { mime: 'application/pdf', ext: 'pdf' };
+  if (txt(4, 'ftyp') && ['heic', 'heix', 'mif1', 'heif'].some(m => txt(8, m))) return { mime: 'image/heic', ext: 'heic' };
+  if (hay(0, [0x50, 0x4B, 0x03, 0x04])) return { mime: 'application/zip', ext: 'zip' };   // xlsx, kmz
+  return null;
+}
+
+/* Respaldo de imágenes que no cargan, SIN onerror en línea (la CSP lo bloquea y un dato concatenado ahí se ejecuta):
+ *   <img … data-al-fallar="ocultar">                     → se oculta
+ *   <img … data-al-fallar="quitar">                      → se elimina
+ *   <img … data-al-fallar="punto" data-color="#RRGGBB">  → el contenedor queda con un punto de ese color
+ *   <img … data-al-fallar="sfdot" data-color="#RRGGBB">  → la imagen se reemplaza por <span class="sf-dot">
+ * «error» no burbujea: se escucha en fase de captura. */
+document.addEventListener('error', ev => {
+  const im = ev.target;
+  if (!(im instanceof HTMLImageElement) || !im.dataset.alFallar) return;
+  const color = colorSeguro_(im.dataset.color);
+  const modo = im.dataset.alFallar;
+  if (modo === 'ocultar') im.style.display = 'none';
+  else if (modo === 'quitar') im.remove();
+  else if (modo === 'punto' && im.parentElement) {
+    const d = document.createElement('div');
+    d.style.cssText = 'width:10px;height:10px;border-radius:50%;background:' + color;
+    im.parentElement.replaceChildren(d);
+  } else if (modo === 'sfdot') {
+    const s = document.createElement('span'); s.className = 'sf-dot'; s.style.background = color;
+    im.replaceWith(s);
+  }
+}, true);

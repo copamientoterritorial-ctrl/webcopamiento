@@ -915,7 +915,7 @@ async function actualizarPosicionesApp_() {
             box-shadow:0 0 0 4px rgba(37,99,235,0.3);"></div>
           <div style="position:absolute;top:-22px;left:50%;transform:translateX(-50%);
             background:#1E293B;color:#fff;padding:2px 6px;border-radius:6px;
-            font-size:9px;font-weight:700;white-space:nowrap;">📱 ${p.usuario_nombre||'App'}</div>
+            font-size:9px;font-weight:700;white-space:nowrap;">📱 ${escapeHtml_(p.usuario_nombre||'App')}</div>
         </div>`,
         iconSize: [20,20], iconAnchor: [10,10]
       });
@@ -923,9 +923,10 @@ async function actualizarPosicionesApp_() {
       L.marker([p.lat, p.lng], { icon: ico })
         .addTo(appGpsLayer_)
         .bindPopup(
-          `<b>📱 ${p.usuario_nombre || 'Patrullero'}</b><br>` +
-          `${p.institucion || ''}<br>` +
-          `${p.velocidad ? p.velocidad + ' km/h' : 'Detenido'}<br>` +
+          // Auditoría 03 (08-12-2026): el nombre del patrullero lo escribe él mismo al solicitar acceso sin sesión (SQL 210) → escapado.
+          `<b>📱 ${escapeHtml_(p.usuario_nombre || 'Patrullero')}</b><br>` +
+          `${escapeHtml_(p.institucion || '')}<br>` +
+          `${p.velocidad ? Number(p.velocidad) + ' km/h' : 'Detenido'}<br>` +
           `<small>Hace ${min} min · ${p.en_patrullaje ? '🟢 En patrullaje' : '⏸️ Pausado'}</small>`
         );
     });

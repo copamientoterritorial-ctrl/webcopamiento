@@ -55,7 +55,7 @@ function renderResumenGeneralList_() {
   filtrados.forEach(c => {
     const card = document.createElement('div'); card.className = 'comuna-resumen-card';
     card.innerHTML =
-      '<div class="crc-top"><div><div class="crc-nombre">' + c.comuna + '</div><div class="crc-region">' + c.region + '</div></div></div>' +
+      '<div class="crc-top"><div><div class="crc-nombre">' + escapeHtml_(c.comuna) + '</div><div class="crc-region">' + escapeHtml_(c.region) + '</div></div></div>' +
       '<div class="crc-stats">' +
       '<span><b>' + c.activos + '</b> activo(s)</span>' +
       '<span><b>' + c.cerrados + '</b> histórico(s)</span>' +
@@ -80,7 +80,7 @@ async function abrirPlanComuna_(comunaId) {
     .from('copamiento_recursos').select('id, id_periodo').eq('comuna_id', comunaId);
 
   if (error) {
-    document.getElementById('plan-comuna-body').innerHTML = '<div class="layer-empty-msg">Error: ' + error.message + '</div>';
+    document.getElementById('plan-comuna-body').innerHTML = '<div class="layer-empty-msg">Error: ' + escapeHtml_(error.message) + '</div>';
     return;
   }
 
@@ -105,8 +105,8 @@ async function abrirPlanComuna_(comunaId) {
     const grupo = document.createElement('div'); grupo.className = 'periodo-group';
     grupo.innerHTML =
       '<div class="periodo-head"><div class="ph-left"><div>' +
-      '<div class="ph-name">' + escapeHtml_(p.nombre_plan) + ' <span class="periodo-badge ' + p.estado_periodo + '">' + p.estado_periodo + '</span></div>' +
-      '<div class="ph-fechas">' + (p.fecha_inicio || '—') + ' → ' + (p.fecha_fin || 'indefinido') + ' · Creado por ' + autor + '</div>' +
+      '<div class="ph-name">' + escapeHtml_(p.nombre_plan) + ' <span class="periodo-badge ' + escapeHtml_(p.estado_periodo) + '">' + escapeHtml_(p.estado_periodo) + '</span></div>' +
+      '<div class="ph-fechas">' + escapeHtml_(p.fecha_inicio || '—') + ' → ' + escapeHtml_(p.fecha_fin || 'indefinido') + ' · Creado por ' + escapeHtml_(autor) + '</div>' +
       '</div></div></div>' +
       (p.conclusion ? '<div class="periodo-body" style="border-top:1px solid #F1F5F9;"><span class="periodo-count" style="display:block;margin-bottom:2px;font-weight:700;">Conclusión:</span><span class="periodo-count">' + escapeHtml_(p.conclusion) + '</span></div>' : '') +
       '<div class="periodo-body"><span class="periodo-count">' + cantidad + ' recurso(s)</span>' +
@@ -182,10 +182,11 @@ function renderUsuariosPanelList_() {
         ? ('🗺️ ' + ((u.area_ids || []).join(', ') || 'Sin zonas asignadas'))
         : (u.comuna_ids.map(nombreComuna_).join(', ') || 'Sin comunas asignadas');
     card.innerHTML =
-      '<div class="uc-top"><div class="uc-name">' + u.nombre_completo + '</div>' +
-      '<span class="uc-badge perfil-' + (u.perfil === 'Administrador' || u.perfil === 'GRD' || u.perfil === 'Visor' ? u.perfil : 'Visor') + '">' + u.perfil + '</span></div>' +
-      '<div class="uc-email">' + u.email + (u.estado === 'inactivo' ? ' <span class="uc-badge estado-inactivo">Inactivo</span>' : '') + '</div>' +
-      '<div class="uc-comunas">📍 ' + comunasTexto + '</div>' +
+      // Auditoría 03 · X4 (08-12-2026): nombre_completo lo escribe el propio usuario (Mi perfil) → siempre escapado.
+      '<div class="uc-top"><div class="uc-name">' + escapeHtml_(u.nombre_completo) + '</div>' +
+      '<span class="uc-badge perfil-' + (u.perfil === 'Administrador' || u.perfil === 'GRD' || u.perfil === 'Visor' ? u.perfil : 'Visor') + '">' + escapeHtml_(u.perfil) + '</span></div>' +
+      '<div class="uc-email">' + escapeHtml_(u.email) + (u.estado === 'inactivo' ? ' <span class="uc-badge estado-inactivo">Inactivo</span>' : '') + '</div>' +
+      '<div class="uc-comunas">📍 ' + escapeHtml_(comunasTexto) + '</div>' +
       '<div class="uc-actions">' +
       '<button class="popup-btn" data-accion="editar">Editar</button>' +
       '<button class="popup-btn" data-accion="clave">Resetear clave</button>' +

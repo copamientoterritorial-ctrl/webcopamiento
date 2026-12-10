@@ -354,3 +354,13 @@ body.modo-area-trabajo #comuna-select, body.modo-area-trabajo #comuna-badge, bod
 }
 .toggle.on::after{transform:rotate(45deg) scale(1);}
 
+/* 🏘️ Mapa base «Localidades»: nombres de localidades y comunidades de OpenStreetMap (CapaLocalidades_, js/01, 09-12-2026) */
+.loc-etq{background:none;border:0;}
+.loc-etq span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;text-align:center;line-height:1.15;font:500 11px/1.1 Inter,system-ui,sans-serif;color:#3F3F46;
+  text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 4px #fff;pointer-events:none;}
+.loc-c span{font-size:14px;font-weight:700;color:#18181B;}
+.loc-t span{font-size:13px;font-weight:700;color:#27272A;}
+.loc-v span{font-size:12px;font-weight:600;color:#27272A;}
+.loc-m span{font-style:italic;font-weight:600;color:#7C2D12;}
+.loc-s span,.loc-n span{font-size:10px;color:#6B7280;}
+.loc-f span,.loc-i span{font-size:10px;font-style:italic;color:#52525B;}

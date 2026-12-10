@@ -78,7 +78,7 @@ async function abrirSeguimiento_() {
       const c = e.target.closest('[data-sg-f]'); if (!c) return;
       const [k, v] = c.dataset.sgF.split('|');
       if (k === 'pRecargar') { state.sg.personas = null; renderSeguimiento_(); return; }
-      state.sg[k] = state.sg[k] === v && k !== 'area' && k !== 'rArea' && k !== 'tPer' && k !== 'ppaArea' && k !== 'uDias' ? '' : v;
+      state.sg[k] = state.sg[k] === v && k !== 'area' && k !== 'rArea' && k !== 'tPer' && k !== 'ppaArea' && k !== 'uDias' && k !== 'gMes' ? '' : v;
       renderSeguimiento_();
     });
     cuerpo.addEventListener('input', e => { if (e.target.id === 'sg-q') { clearTimeout(state.sg.tq); state.sg.tq = setTimeout(() => { state.sg.q = e.target.value; renderSeguimiento_(true); }, 200); } });
@@ -103,6 +103,7 @@ async function cargarSeguimiento_(forzar) {
   state.sg.turnos = {};   // los calendarios se vuelven a leer al abrir la vista Turnos
   state.sg.personas = null;   // y las personas, al abrir la vista Personas
   if (forzar) state.sg.ppaRecargar = true;   // y el PPA, al abrir la vista 📋 PPA
+  if (forzar) state.sg.gt = null;   // y los turnos de los gestores, al abrir su vista
   est.textContent = 'Calculando…';
   if (!state.sg.datos) cuerpo.innerHTML = '<div class="tb-vacio">Reuniendo comunas, copamiento y recursos de la subgerencia…</div>';
   try {
@@ -294,6 +295,7 @@ function renderSeguimiento_(soloLista) {
   else if (state.sg.vista === 'personas') renderSgPersonas_();
   else if (state.sg.vista === 'ppa') renderSgPpa_();
   else if (state.sg.vista === 'uso') renderSgUso_();
+  else if (state.sg.vista === 'gestores') renderSgGestores_();
   else renderSgComunas_(soloLista);
 }
 
@@ -573,6 +575,138 @@ async function renderSgUso_() {
     '</div>' +
     '<div class="sg-tu-lista">' + html + '</div>';
   S.ultimoUso = { dias, areas, usuarios: enSubg };
+}
+
+/* ── 🧑‍🤝‍🧑 Turnos de gestores (08-12-2026, sin SQL; usa SQL 134 / 157 / 185) ──
+ * Resumen del MES de las personas de turno según 👥 Turnos de Gestores (Planificador CMPC ▾, js/12). 08-12-2026 (v2, pedido del usuario:
+ * «más simple de leer»): barra superior SOLO con las fechas que se programan —sábados, domingos y feriados (tabla feriados)—, agrupadas
+ * por fin de semana / feriado; una fila por ÁREA con el nombre de quien está de turno (estado 'turno' en gestor_turnos; ⭐ = Jefe de Área).
+ * Fecha sin nadie de turno = celda ROJA «Sin turno» (el calendario debe estar al día). Sin áreas no vigentes (area_homologacion.vigente =
+ * false: Maule Chillán, SQL 179). Mes: state.sg.gMes ('AAAA-MM', ◀ ▶), área: state.sg.gArea; la subgerencia la da el filtro del Seguimiento.
+ * Solo lectura: los turnos se programan en 👥 Turnos de Gestores. Caché por mes en state.sg.gt (🔄 Actualizar la vacía). */
+function sgGtMesInicial_() {
+  const h = new Date(), m = h.getMonth();
+  // Fuera de la temporada de turnos (abril → octubre) se parte en noviembre, su primer mes
+  return (m >= 3 && m <= 9) ? h.getFullYear() + '-11' : h.getFullYear() + '-' + String(m + 1).padStart(2, '0');
+}
+function sgGtMover_(mes, d) {
+  const [y, m] = mes.split('-').map(Number), x = new Date(y, m - 1 + d, 1);
+  return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0');
+}
+function sgGtMesTxt_(mes) { const [y, m] = mes.split('-').map(Number); return TG_MES_NOMBRE[m - 1] + ' ' + y; }
+async function cargarSgGestores_(forzar) {
+  const S = state.sg, mes = S.gMes;
+  S.gt = S.gt || {};
+  if (S.gt[mes] && !forzar) return S.gt[mes];
+  const [y, m] = mes.split('-').map(Number), n = new Date(y, m, 0).getDate();
+  const ini = mes + '-01', fin = mes + '-' + String(n).padStart(2, '0');
+  await cargarGestoresRutas_(!!forzar);   // catálogo de gestores (js/11, SQL 128 / 157)
+  if (state.gest.sinSql) throw new Error('Falta ejecutar el SQL 128 (catálogo de gestores).');
+  const leerTurnos = async () => {
+    const out = [];
+    for (let d = 0; ; d += 1000) {
+      const { data, error } = await supabaseClient.from('gestor_turnos').select('gestor_id, fecha, estado, horario, observacion')
+        .gte('fecha', ini).lte('fecha', fin).order('fecha').range(d, d + 999);
+      if (error) throw new Error(/gestor_turnos/.test(error.message) && /does not exist|schema cache|PGRST205/i.test(error.message) ? 'Falta ejecutar el SQL 134 (turnos de gestores).' : error.message);
+      out.push(...(data || [])); if (!data || data.length < 1000) break;
+    }
+    return out;
+  };
+  const [fe, filas, ah] = await Promise.all([supabaseClient.from('feriados').select('fecha, nombre').gte('fecha', ini).lte('fecha', fin), leerTurnos(),
+    supabaseClient.from('area_homologacion').select('area, vigente')]);
+  const feriados = {}; if (!fe.error) (fe.data || []).forEach(x => { feriados[String(x.fecha).slice(0, 10)] = x.nombre; });
+  // Áreas cerradas (SQL 179: Maule Chillán) no se muestran; se excluye también por nombre por si falta la columna vigente
+  const noVigentes = new Set(['MAULECHILLAN']);
+  if (!ah.error) (ah.data || []).forEach(x => { if (x.vigente === false || String(x.vigente).toLowerCase() === 'false') noVigentes.add(SG_KEY(x.area)); });
+  const turnos = {}; filas.forEach(t => { turnos[t.gestor_id + '|' + String(t.fecha).slice(0, 10)] = t; });
+  const dias = [];
+  for (let d = 1; d <= n; d++) {
+    const f = mes + '-' + String(d).padStart(2, '0'), dow = new Date(y, m - 1, d).getDay();
+    dias.push({ f, d, dow, fer: feriados[f] || '', prog: dow === 0 || dow === 6 || !!feriados[f] });
+  }
+  return (S.gt[mes] = { mes, dias, turnos, noVigentes, sinFeriados: !!fe.error });
+}
+/** Áreas del Seguimiento con sus gestores y los días de turno de cada uno en el mes G. */
+function sgGtAreas_(G) {
+  const D = state.sg.datos;
+  const gestores = (state.gest.lista || []).filter(g => g.activo !== false);
+  const orden = (a, b) => (a.rol === 'Jefe de Área' ? 0 : 1) - (b.rol === 'Jefe de Área' ? 0 : 1) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es');
+  const prog = G.dias.filter(x => x.prog);
+  return Object.values(D.areas).filter(a => !(G.noVigentes && G.noVigentes.has(a.k))).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).map(a => {
+    const gs = gestores.filter(g => tgAreasDe_(g).some(x => SG_KEY(x) === a.k)).sort(orden).map(g => {
+      const dt = G.dias.filter(x => { const t = G.turnos[g.id + '|' + x.f]; return t && t.estado === 'turno'; }).map(x => x.f);
+      return { g, dt, set: new Set(dt) };
+    });
+    // Por día: quiénes están de turno en el área (con su turno, para horario / nota)
+    const deTurno = {}; G.dias.forEach(x => { deTurno[x.f] = gs.filter(o => o.set.has(x.f)).map(o => ({ g: o.g, t: G.turnos[o.g.id + '|' + x.f] })); });
+    const porDia = {}; G.dias.forEach(x => { porDia[x.f] = deTurno[x.f].length; });
+    const cub = prog.filter(x => porDia[x.f] > 0).length;
+    return { a, gs, deTurno, porDia, prog: prog.length, cub, sinCob: prog.filter(x => !porDia[x.f]).map(x => x.f),
+      pct: prog.length ? Math.round(cub * 100 / prog.length) : null, diasTurno: gs.reduce((s, o) => s + o.dt.length, 0) };
+  });
+}
+async function renderSgGestores_() {
+  const S = state.sg, cuerpo = document.getElementById('sg-cuerpo');
+  if (!S.gMes) S.gMes = sgGtMesInicial_();
+  let G;
+  try {
+    if (!(S.gt && S.gt[S.gMes]) || S.gRecargar) cuerpo.innerHTML = '<div class="tb-vacio">Leyendo los turnos de los gestores (' + escapeHtml_(sgGtMesTxt_(S.gMes)) + ')…</div>';
+    G = await cargarSgGestores_(S.gRecargar); S.gRecargar = false;
+  } catch (e) { cuerpo.innerHTML = '<div class="tb-vacio">No se pudieron leer los turnos de los gestores: ' + escapeHtml_(e.message || String(e)) + '</div>'; return; }
+  if (S.vista !== 'gestores' || G.mes !== S.gMes) return;
+  const todas = sgGtAreas_(G);
+  if (S.gArea && !todas.some(x => x.a.k === S.gArea)) S.gArea = '';
+  const areas = S.gArea ? todas.filter(x => x.a.k === S.gArea) : todas;
+  const hoy = tbHoyISO_(), mesHoy = hoy.slice(0, 7);
+  const chip = (k, v, t, on) => '<button class="sg-chip' + (on ? ' on' : '') + '" data-sg-f="' + k + '|' + escapeHtml_(String(v)) + '">' + t + '</button>';
+  const progT = areas.reduce((s, x) => s + x.prog, 0), cubT = areas.reduce((s, x) => s + x.cub, 0);
+  const alDia = areas.filter(x => x.prog && x.cub === x.prog).length;
+  const DIA_TXT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  const MES_C = TG_MES_NOMBRE[Number(S.gMes.slice(5, 7)) - 1].slice(0, 3).toLowerCase();
+  // Barra superior: solo sábados, domingos y feriados, agrupados en bloques de fechas seguidas (fin de semana / feriado)
+  const prog = G.dias.filter(x => x.prog), bloques = [];
+  prog.forEach(x => { const u = bloques[bloques.length - 1]; if (u && x.d === u.dias[u.dias.length - 1].d + 1) u.dias.push(x); else bloques.push({ dias: [x] }); });
+  const nomBloque = b => {
+    const fer = b.dias.some(x => x.fer), finde = b.dias.some(x => !x.fer);
+    const r = b.dias.length > 1 ? b.dias[0].d + '–' + b.dias[b.dias.length - 1].d : String(b.dias[0].d);
+    return (fer && finde ? '🎉 Fin de semana largo ' : fer ? '🎉 Feriado ' : 'Fin de semana ') + r + ' ' + MES_C;
+  };
+  const cab1 = '<tr><th class="sg-gt-acol" rowspan="2">Área</th>' + bloques.map((b, i) => '<th colspan="' + b.dias.length + '" class="sg-gt-bloque' + (i % 2 ? ' par' : '') +
+      (b.dias.some(x => x.fer) ? ' fer' : '') + '">' + escapeHtml_(nomBloque(b)) + '</th>').join('') + '</tr>';
+  const cab2 = '<tr>' + bloques.map((b, i) => b.dias.map(x => '<th class="sg-gt-fecha' + (i % 2 ? ' par' : '') + (x.fer ? ' fer' : '') + (x.f === hoy ? ' hoy' : '') + (x.f < hoy ? ' pasado' : '') + '"' +
+      (x.fer ? ' title="' + escapeHtml_(x.fer) + '"' : '') + '>' + DIA_TXT[x.dow] + ' ' + x.d + (x.fer ? '<small>' + escapeHtml_(x.fer) + '</small>' : '') + '</th>').join('')).join('') + '</tr>';
+  const filas = areas.map(x => {
+    const falta = x.prog - x.cub;
+    return '<tr><td class="sg-gt-acol' + (falta ? ' mal' : '') + '"><b>' + escapeHtml_(aTitulo_(x.a.nombre)) + '</b><small>' +
+        (!x.gs.length ? '⚠️ Sin gestores en el sistema' : falta ? '⚠️ ' + falta + ' de ' + x.prog + ' fecha(s) sin turno' : '✅ Calendario al día') + '</small></td>' +
+      bloques.map((b, i) => b.dias.map(d => {
+        const lista = x.deTurno[d.f] || [];
+        if (!lista.length) return '<td class="sg-gt-sin' + (d.f < hoy ? ' pasado' : '') + '" title="' + escapeHtml_(aTitulo_(x.a.nombre) + ' · ' + DIA_TXT[d.dow] + ' ' + d.d + ': nadie de turno') + '">Sin turno</td>';
+        return '<td class="sg-gt-ok' + (i % 2 ? ' par' : '') + (d.f < hoy ? ' pasado' : '') + '">' + lista.map(o =>
+          '<div class="sg-gt-per" title="' + escapeHtml_((o.g.nombre || '') + (o.g.rol ? ' · ' + o.g.rol : '') + (o.g.telefono ? ' · ' + o.g.telefono : '') +
+            (o.t && o.t.horario ? ' · ' + o.t.horario : '') + (o.t && o.t.observacion ? ' · ' + o.t.observacion : '')) + '">' +
+            (o.g.rol === 'Jefe de Área' ? '⭐ ' : '') + escapeHtml_(o.g.nombre || '—') + (o.t && o.t.horario ? '<small>' + escapeHtml_(o.t.horario) + '</small>' : '') + '</div>').join('') + '</td>';
+      }).join('')).join('') + '</tr>';
+  }).join('');
+  cuerpo.innerHTML =
+    '<div class="sg-chips"><span class="tit">Mes</span>' + chip('gMes', sgGtMover_(S.gMes, -1), '◀') +
+      '<b style="min-width:120px;text-align:center;">' + escapeHtml_(sgGtMesTxt_(S.gMes)) + '</b>' + chip('gMes', sgGtMover_(S.gMes, 1), '▶') +
+      (S.gMes !== mesHoy ? chip('gMes', mesHoy, '📅 Este mes') : '') +
+      '<button class="sg-chip" data-sg-f="gRecargar|1" style="margin-left:auto;">🔄 Volver a leer</button></div>' +
+    '<div class="sg-chips"><span class="tit">Área</span>' + chip('gArea', '', 'Todas (' + todas.length + ')', !S.gArea) +
+      todas.map(x => chip('gArea', x.a.k, escapeHtml_(aTitulo_(x.a.nombre)) + ' (' + x.gs.length + ')', S.gArea === x.a.k)).join('') + '</div>' +
+    (G.sinFeriados ? '<div class="gr-aviso">⚠️ No se pudieron leer los feriados (SQL 185): solo se muestran los fines de semana.</div>' : '') +
+    '<div class="sg-resumen">' +
+      '<div style="--c:' + (alDia === areas.length ? '#16A34A' : '#DC2626') + '"><b>' + alDia + ' / ' + areas.length + '</b><span>áreas con el turno de ' + escapeHtml_(sgGtMesTxt_(S.gMes)) + ' al día</span></div>' +
+      '<div style="--c:' + (progT - cubT ? '#DC2626' : '#16A34A') + '"><b>' + (progT - cubT) + '</b><span>fechas sin turno (sumando todas las áreas)</span></div>' +
+    '</div>' +
+    (!areas.length ? '<div class="tb-vacio">La subgerencia no tiene áreas.</div>'
+      : !bloques.length ? '<div class="tb-vacio">El mes no tiene fines de semana ni feriados.</div>'
+      : '<div class="sg-gt-wrap"><table class="sg-gt-tabla"><thead>' + cab1 + cab2 + '</thead><tbody>' + filas + '</tbody></table></div>') +
+    '<div class="tg-ley"><span><i style="background:#DCFCE7;border:1px solid #86EFAC;"></i>Persona de turno (⭐ = Jefe de Área)</span>' +
+      '<span><i style="background:#FEE2E2;border:1px solid #FCA5A5;"></i>Sin turno: el área debe actualizar su calendario en 👥 Turnos de Gestores</span>' +
+      '<span>🎉 = feriado · pasa el mouse sobre un nombre para ver teléfono y horario</span></div>';
+  S.ultimoGestores = { G, areas, bloques };
 }
 
 /* ── 📋 Vista PPA (16-11-2026): KPI del Plan de Prevención por Área ──
@@ -1636,6 +1770,25 @@ async function descargarSeguimiento_() {
         'Sesiones': u.sesiones, 'Días con uso': u.dias_activos, 'Minutos de uso': Math.round(Number(u.minutos || 0)), 'Cambios guardados': u.cambios,
         'Último ingreso': u.ultimo_acceso ? new Date(u.ultimo_acceso).toLocaleString('es-CL') : 'Nunca',
       }))), 'Uso por usuario');
+    }
+    // 🧑‍🤝‍🧑 Turnos de gestores del mes (si ya se abrió la vista): área × fechas sáb / dom / feriado con quién está de turno, y el detalle
+    const GG = state.sg.ultimoGestores;
+    if (GG) {
+      const G = GG.G, mesTxt = sgGtMesTxt_(G.mes);
+      const DIA_X = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+      const colDia = x => DIA_X[x.dow] + ' ' + String(x.d).padStart(2, '0') + '-' + G.mes.slice(5, 7) + (x.fer ? ' 🎉' : '');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(GG.areas.map(x => {
+        const fila = { 'Mes': mesTxt, 'Área': aTitulo_(x.a.nombre) };
+        G.dias.filter(d => d.prog).forEach(d => { const l = x.deTurno[d.f] || []; fila[colDia(d)] = l.length ? l.map(o => o.g.nombre + (o.t && o.t.horario ? ' (' + o.t.horario + ')' : '')).join(' / ') : 'SIN TURNO'; });
+        fila['Fechas sin turno'] = x.prog - x.cub;
+        return fila;
+      })), 'Turnos gestores');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(GG.areas.flatMap(x => x.gs.flatMap(o => G.dias.filter(d => G.turnos[o.g.id + '|' + d.f]).map(d => {
+        const t = G.turnos[o.g.id + '|' + d.f];
+        return { 'Fecha': d.f, 'Día': ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][d.dow], 'Feriado': d.fer, 'Área': aTitulo_(x.a.nombre),
+          'Código': o.g.codigo || '', 'Gestor': o.g.nombre || '', 'Rol': o.g.rol || '', 'Teléfono': o.g.telefono || '',
+          'Estado': (TG_ESTADOS[t.estado] || { t: t.estado }).t, 'Horario': t.horario || '', 'Observación': t.observacion || '' };
+      })))), 'Turnos gestores detalle');
     }
     XLSX.writeFile(wb, 'seguimiento_subgerencia_' + tbHoyISO_() + '.xlsx');
     mostrarToast_('✅ Seguimiento descargado.');

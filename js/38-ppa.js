@@ -27,7 +27,8 @@ const PPA_MESES_CORTOS = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 
 state.ppa = { sub: 'ppadetalle', cargado: false, periodo: null, acciones: [], metas: [], avances: [], areas: [], sectores: [],
               cat: { ag: [], gp: [] }, f: { subg: '', area: '', sector: '', grupo: '', ag: '', causa: '', frec: '', estado: '', q: '' },
               vistaAvance: 'quincena', cambios: new Map(), charts: [], listeners: false, sinSql: false,
-              editar: false, edits: new Map() };   // ✏️ edición directa de las acciones (solo Admin)
+              editar: false, edits: new Map(),     // ✏️ edición directa de las acciones (solo Admin)
+              selDel: new Set(), nueva: null };    // 🗑️ marcadas para eliminar · ➕ formulario de acción nueva (SQL 217, solo Admin)
 
 /** Administrador (todo) + Jefes de Área, Gestores (GRT) y Subgerentes (consulta de sus áreas; 16-11-2026). */
 function puedePpa_() { return !!(state.perfil && (state.perfil.perfil === 'Administrador' || esJefeAreaPerfil_(state.perfil.perfil))); }
@@ -232,6 +233,14 @@ function ppaIniciarListeners_() {
   const panel = document.getElementById('ppa-panel');
   panel.addEventListener('change', e => {
     if (e.target.dataset && e.target.dataset.ppaEd) { ppaCambioEdicion_(e.target); return; }   // ✏️ edición directa
+    if (e.target.dataset && e.target.dataset.ppaSel) {   // 🗑️ marcar para eliminar
+      if (e.target.checked) S.selDel.add(e.target.dataset.ppaSel); else S.selDel.delete(e.target.dataset.ppaSel);
+      ppaSelActualizar_(); return;
+    }
+    if (e.target.id === 'ppa-sel-todas') {
+      panel.querySelectorAll('[data-ppa-sel]').forEach(c => { c.checked = e.target.checked; if (c.checked) S.selDel.add(c.dataset.ppaSel); else S.selDel.delete(c.dataset.ppaSel); });
+      ppaSelActualizar_(); return;
+    }
     const m = /^ppa-f-(\w+)$/.exec(e.target.id || '');
     if (!m || m[1] === 'q') return;
     S.f[m[1]] = e.target.value;
@@ -253,8 +262,11 @@ function ppaIniciarListeners_() {
     if (bid === 'ppa-ed-descartar') { if (confirm('¿Descartar los ' + S.edits.size + ' cambio(s) sin guardar?')) { S.edits.clear(); ppaRenderCuerpo_(); } return; }
     if (bid === 'ppa-ed-salir') {
       if (S.edits.size && !confirm('Hay ' + S.edits.size + ' acción(es) con cambios sin guardar. ¿Salir y descartarlos?')) return;
-      S.edits.clear(); S.editar = false; ppaRenderCuerpo_(); return;
+      S.edits.clear(); S.selDel.clear(); S.editar = false; ppaRenderCuerpo_(); return;
     }
+    if (bid === 'ppa-add') { ppaAbrirNueva_(); return; }                       // ➕ Agregar acción (SQL 217)
+    if (bid === 'ppa-del-sel') { ppaPedirEliminar_([...S.selDel]); return; }   // 🗑️ Eliminar las marcadas
+    const del = e.target.closest('[data-ppa-del]'); if (del) { ppaPedirEliminar_([del.dataset.ppaDel]); return; }
     const fila = e.target.closest('[data-ppa-id]'); if (fila && !e.target.closest('input,button,select,textarea')) { ppaAbrirFicha_(fila.dataset.ppaId); return; }
     const av = e.target.closest('[data-ppa-vav]'); if (av) { S.vistaAvance = av.dataset.ppaVav; ppaRenderCuerpo_(); return; }
     const cp = e.target.closest('[data-ppa-cumpl]'); if (cp) { S.cumplPor = cp.dataset.ppaCumpl; ppaRenderCuerpo_(); return; }
@@ -461,8 +473,11 @@ function ppaHtmlDetalle_(lista) {
       ? '<b>✏️ Editando las acciones</b> · cambia los datos en la tabla y guarda. ' +
         '<button class="turnos-btn gr-btn-guardar" id="ppa-ed-guardar"' + (S.edits.size ? '' : ' disabled') + '>💾 Guardar cambios (' + S.edits.size + ')</button>' +
         '<button class="turnos-btn" id="ppa-ed-descartar"' + (S.edits.size ? '' : ' disabled') + '>Descartar</button>' +
-        '<button class="turnos-btn" id="ppa-ed-salir">👁️ Terminar edición</button>'
-      : '<button class="turnos-btn" id="ppa-ed-on" title="Solo Administrador: editar área, sector, acción, acción general, grupo, causa, frecuencia, plazo, meta general y si está activa">✏️ Editar datos</button>' +
+        '<button class="turnos-btn" id="ppa-ed-salir">👁️ Terminar edición</button>' +
+        '<span class="ppa-sep"></span><button class="turnos-btn ppa-btn-del" id="ppa-del-sel" title="Marca las acciones en la primera columna. Borrado permanente (queda respaldo en la base)"' + (S.selDel.size ? '' : ' disabled') + '>🗑️ Eliminar marcadas (' + S.selDel.size + ')</button>' +
+        '<button class="turnos-btn" id="ppa-add">➕ Agregar acción</button>'
+      : '<button class="turnos-btn" id="ppa-ed-on" title="Solo Administrador: editar área, sector, acción, acción general, grupo, causa, frecuencia, plazo, meta general y si está activa; y eliminar acciones">✏️ Editar datos / 🗑️ Eliminar</button>' +
+        '<button class="turnos-btn" id="ppa-add" title="Solo Administrador: agrega una acción al PPA de un área; el id AC### se asigna solo (correlativo)">➕ Agregar acción</button>' +
         '<span style="color:var(--text-tertiary);">Clic en una acción: su ficha con metas y avances. Los avances llegan solo desde la App (PWA).</span>') + '</div>' : '';
   if (!lista.length) return barra + '<div class="tb-vacio">No hay acciones con estos filtros.</div>';
   if (S.editar && ppaEsAdmin_()) return barra + ppaHtmlDetalleEdicion_(lista);
@@ -508,12 +523,13 @@ function ppaHtmlDetalleEdicion_(lista) {
   const cel = (a, campo, html) => { const e = S.edits.get(a.id_ppa); return '<td class="' + (e && campo in e ? 'ppa-cambio' : '') + '">' + html + '</td>'; };
   const d = (a, campo) => 'data-ppa-ed="' + a.id_ppa + '|' + campo + '"';
   return (lista.length > MAX ? '<div class="gr-aviso" style="margin-bottom:8px;">En edición se muestran ' + MAX + ' de ' + lista.length + ' acciones: filtra por área o sector para editar el resto.</div>' : '') +
-    '<div class="ppa-tabla-wrap"><table class="tb-tabla ppa-tabla ppa-edicion"><thead><tr><th>ID</th><th>Área</th><th>Sector</th><th>Acción</th><th>Acción general</th><th>Grupo</th>' +
-    '<th>Causa</th><th>Frecuencia</th><th>Plazo</th><th>Meta gral.</th><th>Activa</th></tr></thead><tbody>' +
+    '<div class="ppa-tabla-wrap"><table class="tb-tabla ppa-tabla ppa-edicion"><thead><tr><th title="Marcar para eliminar"><input type="checkbox" id="ppa-sel-todas" title="Marcar todas las que se ven"' +
+      (ver.length && ver.every(a => S.selDel.has(a.id_ppa)) ? ' checked' : '') + '></th><th>ID</th><th>Área</th><th>Sector</th><th>Acción</th><th>Acción general</th><th>Grupo</th>' +
+    '<th>Causa</th><th>Frecuencia</th><th>Plazo</th><th>Meta gral.</th><th>Activa</th><th></th></tr></thead><tbody>' +
     ver.map(a => {
       const idA = ppaValEd_(a, 'id_area');
       const sectores = S.sectores.filter(s => s.id_area === Number(idA)).sort((x, y) => x.id_sector - y.id_sector).map(s => [s.id_sector, s.id_sector + ' · ' + s.sector]);
-      return '<tr><td><b>' + a.id_ppa + '</b></td>' +
+      return '<tr><td><input type="checkbox" data-ppa-sel="' + a.id_ppa + '"' + (S.selDel.has(a.id_ppa) ? ' checked' : '') + ' title="Marcar ' + a.id_ppa + ' para eliminar"></td><td><b>' + a.id_ppa + '</b></td>' +
         cel(a, 'id_area', '<select ' + d(a, 'id_area') + '>' + opts(areas, idA) + '</select>') +
         cel(a, 'id_sector', '<select ' + d(a, 'id_sector') + '>' + opts(sectores, ppaValEd_(a, 'id_sector'), 'Toda el área') + '</select>') +
         cel(a, 'accion', '<textarea rows="2" ' + d(a, 'accion') + '>' + escapeHtml_(ppaValEd_(a, 'accion') || '') + '</textarea>') +
@@ -523,7 +539,8 @@ function ppaHtmlDetalleEdicion_(lista) {
         cel(a, 'frecuencia', '<select ' + d(a, 'frecuencia') + '>' + opts([['Quincenal', 'Quincenal'], ['Mensual', 'Mensual'], ['Semanal', 'Semanal']], ppaValEd_(a, 'frecuencia'), '—') + '</select>') +
         cel(a, 'plazo', '<input type="date" ' + d(a, 'plazo') + ' value="' + (ppaValEd_(a, 'plazo') || '') + '">') +
         cel(a, 'meta_general', '<input type="number" min="0" step="1" style="width:64px;" ' + d(a, 'meta_general') + ' value="' + (ppaValEd_(a, 'meta_general') ?? '') + '">') +
-        cel(a, 'activo', '<input type="checkbox" ' + d(a, 'activo') + (ppaValEd_(a, 'activo') !== false ? ' checked' : '') + '>') + '</tr>';
+        cel(a, 'activo', '<input type="checkbox" ' + d(a, 'activo') + (ppaValEd_(a, 'activo') !== false ? ' checked' : '') + '>') +
+        '<td><button class="gr-del" data-ppa-del="' + a.id_ppa + '" title="Eliminar la acción ' + a.id_ppa + ' (pide confirmación)">🗑️</button></td></tr>';
     }).join('') + '</tbody></table></div>';
 }
 async function ppaCambioEdicion_(el) {
@@ -563,12 +580,216 @@ async function ppaGuardarEdicion_() {
   ppaRender_();
 }
 
-/** Ficha de una acción: datos, metas y avances por quincena / mes y lista de avances (estos llegan solo desde la PWA). */
-function ppaAbrirFicha_(id) {
-  const S = state.ppa, a = S.porId.get(id); if (!a) return;
+/* ── 🗑️ Eliminar y ➕ Agregar acciones (solo Administrador; SQL 217, 08-12-2026) ──────────────
+ * Eliminar: RPC ppa_eliminar_acciones(ids). Borrado permanente con respaldo en la base (ppa_eliminadas: acción + metas).
+ *   REGLA (usuario, 08-12-2026): una acción con registros asociados (avances) NO se puede eliminar; ni la web la envía ni la base lo permite.
+ *   Se llega desde ✏️ Editar datos (casillas + «🗑️ Eliminar marcadas», o 🗑️ de la fila) y desde la ficha de la acción.
+ * Agregar: RPC ppa_agregar_accion(p). El id AC### lo asigna la base (correlativo: siguiente al mayor, sin reutilizar eliminados).
+ *   El formulario pide área, sector, acción general, grupo, causa, descripción, frecuencia, plazo, meta general y las metas por fecha
+ *   según la frecuencia (Mensual → una por mes · Quincenal / Semanal → Q1 y Q2). Queda guardado en state.ppa.nueva si se cierra sin guardar. */
+function ppaModal_() {
   let ov = document.getElementById('ppa-modal');
   if (!ov) { ov = document.createElement('div'); ov.id = 'ppa-modal'; ov.className = 'modal-overlay'; ov.style.position = 'fixed'; document.body.appendChild(ov);
     ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-ppa-cerrar]')) ov.classList.remove('show'); }); }
+  return ov;
+}
+function ppaFalta217_(error) {
+  const t = ((error && error.message) || '') + ' ' + ((error && error.code) || '');
+  return /PGRST202|schema cache|could not find the function|does not exist/i.test(t);
+}
+const PPA_MSG_217 = '⚠️ Falta ejecutar en Supabase el SQL 217 (eliminar / agregar acciones del PPA).';
+function ppaSelActualizar_() {
+  const S = state.ppa, b = document.getElementById('ppa-del-sel');
+  if (b) { b.disabled = !S.selDel.size; b.textContent = '🗑️ Eliminar marcadas (' + S.selDel.size + ')'; }
+}
+/** Tras eliminar o agregar: vuelve a leer el PPA (lo usan también 📈 Seguimiento › PPA y el Tablero de Avance) y re-dibuja. */
+async function ppaTrasCambio_() {
+  try { await cargarPpa_(); } catch (e) { return; }
+  if (state.sg) state.sg.ppaAvCache = {};
+  ppaRender_();
+}
+function ppaPedirEliminar_(ids) {
+  if (!ppaEsAdmin_()) return;
+  const S = state.ppa, acc = [...new Set(ids)].map(id => S.porId.get(id)).filter(Boolean);
+  if (!acc.length) { mostrarToast_('Marca al menos una acción para eliminar.'); return; }
+  const nAv = id => (S.avPorId.get(id) || []).length;
+  const conAv = acc.filter(a => nAv(a.id_ppa) > 0), sinAv = acc.filter(a => !nAv(a.id_ppa));
+  const ov = ppaModal_();
+  ov.innerHTML = '<div class="modal-card" style="width:min(940px,96vw);">' +
+    '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;"><div><h3>🗑️ Eliminar ' + acc.length + ' acción(es) del PPA</h3>' +
+      '<p class="coords" style="margin-bottom:10px;">Borrado <b>permanente</b>: se quitan la acción y sus metas, y deja de contar en todos los tableros y en la App. ' +
+      'En la base queda un respaldo (tabla ppa_eliminadas). El id no se vuelve a usar.</p></div><button class="turnos-btn" data-ppa-cerrar>✕</button></div>' +
+    '<div class="ppa-tabla-wrap" style="max-height:44vh;"><table class="tb-tabla ppa-tabla"><thead><tr><th>ID</th><th>Área / Sector</th><th>Acción</th><th>Grupo / plan</th><th>Frec.</th>' +
+      '<th>Meta período</th><th>Avances</th></tr></thead><tbody>' +
+      acc.map(a => { const n = nAv(a.id_ppa);
+        return '<tr' + (n ? ' class="ppa-del-conav"' : '') + '><td><b>' + a.id_ppa + '</b></td><td>' + escapeHtml_(a.area_nombre || a.area || '') + '<small>' + escapeHtml_(a.sector || 'Toda el área') + '</small></td>' +
+          '<td class="ppa-acc">' + escapeHtml_(a.accion) + '</td><td>' + escapeHtml_(a.grupo || '—') + '</td><td>' + escapeHtml_(a.frecuencia || '—') + '</td>' +
+          '<td class="cel">' + ppaNum_(ppaMetaPeriodo_(a.id_ppa)) + '</td><td class="cel">' + (n ? '⚠️ ' + n + ' (' + ppaNum_(ppaAvanceTotal_(a.id_ppa)) + ')' : '0') + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' +
+    (conAv.length ? '<div class="gr-aviso ppa-del-aviso">⛔ <b>' + conAv.length + ' acción(es) tienen registros asociados</b> (avances registrados desde la App): ' + conAv.map(a => a.id_ppa).join(', ') + '. ' +
+      '<b>No se pueden eliminar.</b>' + (sinAv.length ? ' Solo se eliminarán las ' + sinAv.length + ' sin registros.' : '') +
+      ' Si la acción ya no corresponde, desmarca «Activa» en ✏️ Editar datos.</div>' : '') +
+    '<div class="ppa-nform-pie"><button class="turnos-btn" data-ppa-cerrar>Cancelar</button>' +
+      '<button class="turnos-btn ppa-btn-del" id="ppa-del-ok"></button></div></div>';
+  ov.classList.add('show');
+  const ok = ov.querySelector('#ppa-del-ok');
+  const pintar = () => { ok.disabled = !sinAv.length; ok.textContent = '🗑️ Eliminar definitivamente (' + sinAv.length + ')'; };
+  pintar();
+  ok.onclick = async () => {
+    const envia = sinAv.map(a => a.id_ppa);   // las que tienen registros asociados nunca se envían (y la base igual las rechaza)
+    if (!envia.length) return;
+    ok.disabled = true; ok.textContent = 'Eliminando…';
+    const { data, error } = await supabaseClient.rpc('ppa_eliminar_acciones', { p_ids: envia });
+    if (error) { mostrarToast_(ppaFalta217_(error) ? PPA_MSG_217 : 'No se pudo eliminar: ' + error.message); pintar(); return; }
+    const el = (data && data.eliminadas) || [], bl = (data && data.bloqueadas) || [];
+    el.forEach(id => { S.selDel.delete(id); S.edits.delete(id); });
+    [...S.cambios.keys()].forEach(k => { if (el.includes(k.split('|')[0])) S.cambios.delete(k); });
+    ov.classList.remove('show');
+    mostrarToast_((el.length ? '🗑️ ' + el.length + ' acción(es) eliminada(s): ' + el.join(', ') + '.' : 'No se eliminó ninguna acción.') +
+      (bl.length ? ' ⛔ ' + bl.length + ' con registros asociados no se eliminaron: ' + bl.map(b => b.id_ppa).join(', ') + '.' : ''));
+    await ppaTrasCambio_();
+  };
+}
+
+/** ➕ Formulario de acción nueva. */
+function ppaNuevaBase_() {
+  const S = state.ppa, f = S.f;
+  return { id_area: f.area || '', id_sector: f.area && f.sector && f.sector !== '0' ? f.sector : '', ag: f.ag || '', gp: f.grupo || '', causa: '', causaNueva: '',
+           accion: '', frecuencia: 'Mensual', plazo: S.periodo.fecha_fin, meta_general: '', metas: {} };
+}
+function ppaAbrirNueva_() {
+  if (!ppaEsAdmin_()) return;
+  const S = state.ppa; if (!S.nueva) S.nueva = ppaNuevaBase_();
+  const N = S.nueva, ov = ppaModal_(), meses = ppaMesesPeriodo_(), mesHoy = ppaHoy_().slice(0, 7) + '-01';
+  const opts = (pares, val, vacio) => (vacio != null ? '<option value="">' + vacio + '</option>' : '') +
+    pares.map(([v, t]) => '<option value="' + escapeHtml_(String(v)) + '"' + (String(v) === String(val ?? '') ? ' selected' : '') + '>' + escapeHtml_(t) + '</option>').join('');
+  const areas = S.areas.slice().sort((a, b) => String(a.nombre || a.area).localeCompare(String(b.nombre || b.area), 'es')).map(a => [a.id_area, a.nombre || a.area]);
+  const ags = S.cat.ag.slice().sort((a, b) => a.id_accion_general.localeCompare(b.id_accion_general, 'es', { numeric: true })).map(x => [x.id_accion_general, x.id_accion_general + ' · ' + x.nombre]);
+  const gps = S.cat.gp.slice().sort((a, b) => a.id_grupo.localeCompare(b.id_grupo, 'es', { numeric: true })).map(x => [x.id_grupo, x.id_grupo + ' · ' + x.nombre]);
+  const causas = (S.cat.causas || []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).map(x => [x.id_causa, x.nombre]);
+  const mesOps = sel => meses.map(m => '<option value="' + m + '"' + (m === sel ? ' selected' : '') + '>' + ppaMesTxt_(m, true) + '</option>').join('');
+  const desdeDef = meses.includes(mesHoy) ? mesHoy : meses[0];
+  const hastaDef = N.plazo && meses.includes(N.plazo.slice(0, 7) + '-01') ? N.plazo.slice(0, 7) + '-01' : meses[meses.length - 1];
+  ov.innerHTML = '<div class="modal-card" style="width:min(980px,96vw);">' +
+    '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;"><div><h3>➕ Agregar acción al PPA</h3>' +
+      '<p class="coords" style="margin-bottom:10px;">' + escapeHtml_(S.periodo.nombre) + ' · ' + ppaFechaTxt_(S.periodo.fecha_inicio) + ' al ' + ppaFechaTxt_(S.periodo.fecha_fin) +
+      ' · ID de la acción: <b id="ppa-n-id">se asigna solo (correlativo)</b></p></div><button class="turnos-btn" data-ppa-cerrar>✕</button></div>' +
+    '<div class="ppa-nform">' +
+      '<label>Área *<select id="ppa-n-area">' + opts(areas, N.id_area, 'Elige el área…') + '</select></label>' +
+      '<label>Sector<select id="ppa-n-sector"></select></label>' +
+      '<label>Acción general *<select id="ppa-n-ag">' + opts(ags, N.ag, 'Elige…') + '</select></label>' +
+      '<label>Grupo / plan *<select id="ppa-n-gp">' + opts(gps, N.gp, 'Elige…') + '</select></label>' +
+      '<label>Causa a gestionar<select id="ppa-n-causa">' + opts(causas, N.causa, '—') + '<option value="__nueva"' + (N.causa === '__nueva' ? ' selected' : '') + '>➕ Nueva causa…</option></select>' +
+        '<input id="ppa-n-causa-nueva" placeholder="Nombre de la nueva causa" value="' + escapeHtml_(N.causaNueva) + '" style="margin-top:4px;' + (N.causa === '__nueva' ? '' : 'display:none;') + '"></label>' +
+      '<label>Frecuencia *<select id="ppa-n-frec">' + opts([['Mensual', 'Mensual (una meta por mes)'], ['Quincenal', 'Quincenal (Q1 y Q2)'], ['Semanal', 'Semanal (Q1 y Q2)']], N.frecuencia) + '</select></label>' +
+      '<label class="ancho">Descripción de la acción *<textarea id="ppa-n-accion" rows="2" placeholder="Qué se va a hacer…">' + escapeHtml_(N.accion) + '</textarea></label>' +
+      '<label>Plazo<input type="date" id="ppa-n-plazo" min="' + S.periodo.fecha_inicio + '" max="' + S.periodo.fecha_fin + '" value="' + (N.plazo || '') + '"></label>' +
+      '<label>Meta general (total)<input type="number" min="0" step="1" id="ppa-n-meta" placeholder="= suma de las metas" value="' + escapeHtml_(String(N.meta_general ?? '')) + '"></label>' +
+    '</div>' +
+    '<h4 style="margin:14px 0 6px;">🎯 Metas por fecha <small id="ppa-n-frec-txt" style="font-weight:600;color:var(--text-tertiary);"></small></h4>' +
+    '<div class="ppa-masivo">Rellenar con <input type="number" min="0" step="1" id="ppa-n-rep-val" class="admin-search" value="1" style="width:64px;"> en cada <b id="ppa-n-rep-unidad">mes</b> desde ' +
+      '<select id="ppa-n-rep-desde" class="admin-search">' + mesOps(desdeDef) + '</select> hasta <select id="ppa-n-rep-hasta" class="admin-search">' + mesOps(hastaDef < desdeDef ? desdeDef : hastaDef) + '</select>' +
+      '<button class="turnos-btn" id="ppa-n-rep">Aplicar</button><button class="turnos-btn" id="ppa-n-limpiar">Limpiar metas</button></div>' +
+    '<div id="ppa-n-metas" class="ppa-nmetas"></div>' +
+    '<div id="ppa-n-resumen" class="ppa-nresumen"></div>' +
+    '<div class="ppa-nform-pie"><button class="turnos-btn" data-ppa-cerrar title="Lo escrito se conserva hasta guardar o recargar la página">Cerrar</button>' +
+      '<button class="turnos-btn" id="ppa-n-otra">💾 Guardar y agregar otra</button>' +
+      '<button class="turnos-btn gr-btn-guardar" id="ppa-n-guardar">💾 Guardar acción</button></div></div>';
+  ov.classList.add('show');
+  const $ = id => ov.querySelector('#' + id);
+  const perm = () => (N.frecuencia === 'Mensual' ? ['M'] : ['Q1', 'Q2']);
+  const suma = () => Object.values(N.metas).reduce((s, v) => s + (Number(v) || 0), 0);
+  const pintarSectores = () => {
+    const lista = S.sectores.filter(s => s.id_area === Number(N.id_area)).sort((x, y) => x.id_sector - y.id_sector).map(s => [s.id_sector, s.id_sector + ' · ' + s.sector]);
+    if (!lista.some(([v]) => String(v) === String(N.id_sector))) N.id_sector = '';
+    $('ppa-n-sector').innerHTML = opts(lista, N.id_sector, N.id_area ? 'Toda el área' : 'Elige primero el área');
+  };
+  const pintarResumen = () => {
+    const s = ppaNum_(suma()), n = Object.values(N.metas).filter(v => v > 0).length, mg = N.meta_general === '' || N.meta_general == null ? null : ppaNum_(N.meta_general);
+    const el = $('ppa-n-resumen');
+    if (!n) { el.className = 'ppa-nresumen'; el.innerHTML = 'Sin metas por fecha: la acción quedará «Sin metas» hasta cargarlas (también se puede después en 🎯 Metas por fecha).'; return; }
+    const cuadra = mg == null || s === mg;
+    el.className = 'ppa-nresumen ' + (cuadra ? 'ok' : 'mal');
+    el.innerHTML = 'Distribuido: <b>' + s + '</b> en ' + n + ' fecha(s) · ' + (mg == null ? 'Meta general: quedará en <b>' + s + '</b> (suma de las metas).'
+      : 'Meta general: <b>' + mg + '</b> · ' + (cuadra ? '✅ cuadra.' : '⚠️ no cuadra (diferencia ' + (s - mg > 0 ? '+' : '') + ppaNum_(s - mg) + ').'));
+  };
+  const pintarMetas = () => {
+    const p = perm();
+    $('ppa-n-frec-txt').textContent = N.frecuencia === 'Mensual' ? '· una meta por mes' : '· por quincena: Q1 = días 1 al 15 · Q2 = 16 a fin de mes';
+    $('ppa-n-rep-unidad').textContent = N.frecuencia === 'Mensual' ? 'mes' : 'quincena';
+    $('ppa-n-metas').innerHTML = meses.map(m => '<div class="ppa-nmes' + (m < mesHoy ? ' pasado' : m === mesHoy ? ' actual' : '') + '"' +
+      (m < mesHoy ? ' title="Mes ya terminado: una meta aquí queda vencida de inmediato"' : '') + '><b>' + ppaMesTxt_(m, true) + '</b><div>' +
+      p.map(q => '<label>' + (q === 'M' ? '' : q) + '<input type="number" min="0" step="1" data-ppa-nm="' + m + '|' + q + '" value="' + (N.metas[m + '|' + q] ?? '') + '"></label>').join('') + '</div></div>').join('');
+    pintarResumen();
+  };
+  pintarSectores(); pintarMetas();
+  supabaseClient.rpc('ppa_siguiente_id').then(({ data, error }) => {
+    const el = document.getElementById('ppa-n-id'); if (!el) return;
+    el.textContent = error ? (ppaFalta217_(error) ? '⚠️ falta ejecutar el SQL 217' : 'se asigna solo al guardar') : data + ' (correlativo; se confirma al guardar)';
+  });
+  $('ppa-n-area').onchange = e => { N.id_area = e.target.value; pintarSectores(); };
+  $('ppa-n-sector').onchange = e => { N.id_sector = e.target.value; };
+  $('ppa-n-ag').onchange = e => { N.ag = e.target.value; };
+  $('ppa-n-gp').onchange = e => { N.gp = e.target.value; };
+  $('ppa-n-causa').onchange = e => { N.causa = e.target.value; $('ppa-n-causa-nueva').style.display = N.causa === '__nueva' ? '' : 'none'; if (N.causa === '__nueva') $('ppa-n-causa-nueva').focus(); };
+  $('ppa-n-causa-nueva').oninput = e => { N.causaNueva = e.target.value; };
+  $('ppa-n-accion').oninput = e => { N.accion = e.target.value; };
+  $('ppa-n-plazo').onchange = e => { N.plazo = e.target.value; };
+  $('ppa-n-meta').oninput = e => { N.meta_general = e.target.value; pintarResumen(); };
+  $('ppa-n-frec').onchange = e => {
+    const habia = Object.keys(N.metas).length;
+    N.frecuencia = e.target.value; N.metas = {};
+    if (habia) mostrarToast_('Al cambiar la frecuencia se limpiaron las metas por fecha: vuelve a ingresarlas.');
+    pintarMetas();
+  };
+  $('ppa-n-metas').oninput = e => {
+    const k = e.target.dataset && e.target.dataset.ppaNm; if (!k) return;
+    const v = e.target.value === '' ? null : Number(e.target.value);
+    if (v == null || !(v > 0)) delete N.metas[k]; else N.metas[k] = v;
+    pintarResumen();
+  };
+  $('ppa-n-rep').onclick = () => {
+    const v = Number($('ppa-n-rep-val').value), d = $('ppa-n-rep-desde').value, h = $('ppa-n-rep-hasta').value;
+    if (!(v >= 0)) { mostrarToast_('Meta inválida.'); return; }
+    if (h < d) { mostrarToast_('El mes «hasta» es anterior al mes «desde».'); return; }
+    meses.filter(m => m >= d && m <= h).forEach(m => perm().forEach(q => { if (v > 0) N.metas[m + '|' + q] = v; else delete N.metas[m + '|' + q]; }));
+    pintarMetas();
+  };
+  $('ppa-n-limpiar').onclick = () => { N.metas = {}; pintarMetas(); };
+  const guardar = async otra => {
+    const falta = !N.id_area ? 'Elige el área.' : !N.ag ? 'Elige la acción general.' : !N.gp ? 'Elige el grupo / plan.' : !N.accion.trim() ? 'Escribe la descripción de la acción.'
+      : N.causa === '__nueva' && !N.causaNueva.trim() ? 'Escribe el nombre de la nueva causa (o elige una de la lista).'
+      : N.meta_general !== '' && N.meta_general != null && !(Number(N.meta_general) >= 0) ? 'La meta general debe ser un número ≥ 0.' : '';
+    if (falta) { mostrarToast_('⚠️ ' + falta); return; }
+    const metas = Object.entries(N.metas).filter(([k, v]) => v > 0 && perm().includes(k.split('|')[1])).map(([k, v]) => ({ mes: k.split('|')[0], periodo: k.split('|')[1], meta: v }));
+    const s = ppaNum_(suma()), mg = N.meta_general === '' || N.meta_general == null ? null : ppaNum_(N.meta_general);
+    if (!metas.length && !confirm('La acción no tiene metas por fecha: quedará «Sin metas» y no contará en el avance hasta cargarlas.\n¿Guardar igual?')) return;
+    if (metas.length && mg != null && s !== mg && !confirm('Las metas por fecha suman ' + s + ' y la meta general es ' + mg + '.\n¿Guardar igual?')) return;
+    const b1 = $('ppa-n-guardar'), b2 = $('ppa-n-otra'); b1.disabled = b2.disabled = true; (otra ? b2 : b1).textContent = 'Guardando…';
+    const { data, error } = await supabaseClient.rpc('ppa_agregar_accion', { p: {
+      id_area: Number(N.id_area), id_sector: N.id_sector === '' ? null : Number(N.id_sector), id_accion_general: N.ag, id_grupo: N.gp,
+      id_causa: N.causa && N.causa !== '__nueva' ? Number(N.causa) : null, causa_nueva: N.causa === '__nueva' ? N.causaNueva.trim() : null,
+      accion: N.accion.trim(), frecuencia: N.frecuencia, plazo: N.plazo || null, meta_general: mg, metas } });
+    if (error) {
+      mostrarToast_(ppaFalta217_(error) ? PPA_MSG_217 : 'No se pudo agregar: ' + error.message);
+      b1.disabled = b2.disabled = false; b1.textContent = '💾 Guardar acción'; b2.textContent = '💾 Guardar y agregar otra'; return;
+    }
+    const area = (S.areas.find(a => a.id_area === Number(N.id_area)) || {});
+    mostrarToast_('✅ Acción ' + (data && data.id_ppa) + ' agregada a ' + (area.nombre || area.area || 'el área') + ' con ' + ((data && data.metas) || 0) + ' meta(s).');
+    // «Agregar otra»: conserva área, sector, acción general, grupo, causa, frecuencia y plazo
+    S.nueva = otra ? Object.assign(N, { accion: '', meta_general: '', metas: {}, causa: N.causa === '__nueva' ? '' : N.causa, causaNueva: '' }) : null;
+    if (!otra) ov.classList.remove('show');
+    await ppaTrasCambio_();
+    if (otra) ppaAbrirNueva_();
+  };
+  $('ppa-n-guardar').onclick = () => guardar(false);
+  $('ppa-n-otra').onclick = () => guardar(true);
+}
+
+/** Ficha de una acción: datos, metas y avances por quincena / mes y lista de avances (estos llegan solo desde la PWA). */
+function ppaAbrirFicha_(id) {
+  const S = state.ppa, a = S.porId.get(id); if (!a) return;
+  const ov = ppaModal_();
   const meses = ppaMesesPeriodo_(), h = ppaHoy_();
   const celda = (mes, per) => {
     const m = ppaMetaRaw_(id, mes, per), av = ppaAvanceSlot_(id, mes, per);
@@ -580,7 +801,8 @@ function ppaAbrirFicha_(id) {
   ov.innerHTML = '<div class="modal-card" style="width:min(1060px,96vw);">' +
     '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;"><div><h3>' + a.id_ppa + ' · ' + escapeHtml_(a.accion) + '</h3>' +
       '<p class="coords">' + escapeHtml_(a.subgerencia + ' · ' + a.area_nombre + ' · ' + (a.sector || 'Toda el área')) + ' · ' + escapeHtml_(a.accion_general || '') + ' · ' + escapeHtml_(a.grupo || '') + '</p></div>' +
-      '<button class="turnos-btn" data-ppa-cerrar>✕</button></div>' +
+      '<div style="display:flex;gap:6px;flex-shrink:0;">' + (ppaEsAdmin_() ? '<button class="turnos-btn ppa-btn-del" id="ppa-ficha-del" title="Solo Administrador: borrado permanente (pide confirmación)">🗑️ Eliminar acción</button>' : '') +
+      '<button class="turnos-btn" data-ppa-cerrar>✕</button></div></div>' +
     '<div class="ppa-ficha-datos">' +
       [['Causa', a.causa], ['Frecuencia', a.frecuencia], ['Plazo', ppaFechaTxt_(a.plazo) + (a.plazo_texto && a.plazo_texto !== a.plazo ? ' (' + a.plazo_texto + ')' : '')],
        ['Meta general', a.meta_general], ['Meta del período', ppaNum_(ppaMetaPeriodo_(id))], ['Exigible a hoy', ppaNum_(ppaExigible_(id))],
@@ -600,6 +822,7 @@ function ppaAbrirFicha_(id) {
     '<div class="gr-aviso" style="margin-top:12px;background:#EFF6FF;border-color:#93C5FD;color:#1E3A8A;">📱 Los avances se registran <b>solo desde la App (PWA)</b>, ' +
       'cada uno con su fecha: el sistema lo ubica solo en su quincena (Q1 = días 1 al 15, Q2 = 16 al fin de mes).' + (ppaEsAdmin_() ? ' El Administrador puede eliminar un avance mal ingresado (🗑️).' : '') + '</div></div>';
   ov.classList.add('show');
+  const bDel = ov.querySelector('#ppa-ficha-del'); if (bDel) bDel.onclick = () => ppaPedirEliminar_([id]);
   ov.querySelectorAll('[data-ppa-delav]').forEach(b => b.onclick = async () => {
     if (!confirm('¿Eliminar este avance? (se registran solo desde la PWA; elimínalo solo si está mal ingresado)')) return;
     const { error } = await supabaseClient.from('ppa_avances').delete().eq('id', b.dataset.ppaDelav);
