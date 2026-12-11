@@ -1064,7 +1064,7 @@
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'sig-bitacora-app', detectSessionInUrl: false } });
-const APP_VERSION = '1.7.3';
+const APP_VERSION = '1.8.0';
 const DOMINIO_CUENTAS = 'recursos.copamientoterritorial.cl';   // = Edge Function admin-cuentas-recurso y js/41 de la web
 const DIAS_CARGA = 14;   // aperturas que se descargan hacia atrás
 
@@ -1189,8 +1189,15 @@ async function entrar() {
   if (!navigator.onLine) { $('l-err').textContent = 'Para ingresar la primera vez necesitas señal.'; $('l-err').style.display = ''; return; }
   $('l-entrar').disabled = true;
   const { error } = await sb.auth.signInWithPassword({ email: mail, password: clave });
+  if (error) { $('l-entrar').disabled = false; $('l-err').textContent = 'No se pudo ingresar: ' + error.message; $('l-err').style.display = ''; return; }
+  // v1.8.0 (SQL 221): una sola sesión por cuenta de recurso
+  const su = await sesionUnica('bit_tomar_sesion');
   $('l-entrar').disabled = false;
-  if (error) { $('l-err').textContent = 'No se pudo ingresar: ' + error.message; $('l-err').style.display = ''; return; }
+  if (su && su.ok === false) {
+    await sb.auth.signOut();
+    try { localStorage.setItem('bit-correo', escrito.includes('@') ? escrito : escrito.toUpperCase()); } catch (e) { /* sin almacenamiento */ }
+    $('l-err').textContent = txtSesionTomada(su); $('l-err').style.display = ''; return;
+  }
   recordarCredenciales(escrito.includes('@') ? escrito : escrito.toUpperCase(), clave, $('l-recordar').checked);
   await mostrarApp();
 }
@@ -1206,6 +1213,7 @@ function recordarCredenciales(usuario, clave, conClave) {
 const claveGuardada = () => { try { return localStorage.getItem('bit-clave') || ''; } catch (e) { return ''; } };
 function olvidarClave() { try { localStorage.removeItem('bit-clave'); } catch (e) {} toast('🔑 Clave olvidada en este teléfono'); pintar(); }
 async function mostrarApp() {
+  if (!(await revisarSesionUnica())) return;   // v1.8.0: otro teléfono tiene la cuenta o fue liberada → fuera
   $('v-login').style.display = 'none'; $('v-app').style.display = '';
   S.fecha = hoyISO();
   await cargarTodo();
@@ -1214,7 +1222,53 @@ async function mostrarApp() {
 async function salir() {
   await refrescarPendientes();
   if (S.pendientes.length && !confirm('Tienes ' + S.pendientes.length + ' envío(s) pendiente(s). Si cierras sesión quedan guardados en este teléfono, pero no se enviarán hasta que vuelvas a ingresar. ¿Cerrar sesión?')) return;
+  if (esCuentaRecurso()) {
+    if (!navigator.onLine && !confirm('Sin señal: la cuenta seguirá tomada por este teléfono y no podrás ingresar en otro hasta que el Administrador la libere. ¿Cerrar sesión igual?')) return;
+    if (navigator.onLine) await sesionUnica('bit_soltar_sesion');   // la suelta para poder ingresar en otro teléfono
+  }
   await sb.auth.signOut(); location.reload();
+}
+
+/* ───────── 🔒 Una sola sesión por cuenta de recurso (v1.8.0, SQL 221) ─────────
+ * Cada teléfono tiene un id propio (localStorage 'bit-dispositivo'). Al ingresar con clave se TOMA la cuenta; si otro teléfono la tiene,
+ * se rechaza. Con la sesión abierta se REVISA al abrir la app, al volver a ella y cada 5 min: si el Administrador la liberó (🔓 o clave
+ * nueva = otra persona) u otro teléfono la tomó, este queda fuera y olvida la clave guardada. Gestores y supervisores: sin restricción
+ * (la base responde aplica: false). Sin señal o sin el SQL 221 no se bloquea nada. */
+function idDispositivo() {
+  try {
+    let id = localStorage.getItem('bit-dispositivo');
+    if (!id) {
+      id = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2));
+      localStorage.setItem('bit-dispositivo', id);
+    }
+    return id;
+  } catch (e) { return 'sin-almacenamiento-' + navigator.userAgent.length; }
+}
+// Llama una RPC de sesión única. null = no se pudo revisar (sin señal, sin el SQL 221): no se bloquea.
+async function sesionUnica(rpc) {
+  if (!navigator.onLine) return null;
+  try {
+    const args = { p_dispositivo: idDispositivo() };
+    if (rpc !== 'bit_soltar_sesion') args.p_agente = (navigator.userAgent || '').slice(0, 200);
+    const { data, error } = await sb.rpc(rpc, args);
+    if (error) return null;
+    return data;
+  } catch (e) { return null; }
+}
+function txtSesionTomada(su) {
+  const desde = su && (su.iniciada_en || su.ultimo_uso);
+  return '🔒 Esta cuenta ya está iniciada en otro teléfono' + (desde ? ' (desde el ' + fmtFechaHora(desde) + ')' : '') +
+    '. Para usarla aquí, ciérrala en ese teléfono con «Salir» o pide al Administrador que la libere.';
+}
+async function revisarSesionUnica() {
+  const su = await sesionUnica('bit_verificar_sesion');
+  if (!su || su.ok !== false) return true;
+  const msg = su.motivo === 'liberada'
+    ? '🔒 La sesión de esta cuenta fue cerrada por el Administrador (liberada o con clave nueva). Ingresa de nuevo con tu usuario y clave.'
+    : txtSesionTomada(su);
+  try { localStorage.removeItem('bit-clave'); sessionStorage.setItem('bit-expulsado', msg); } catch (e) { /* sin almacenamiento */ }
+  await sb.auth.signOut(); location.reload();
+  return false;
 }
 
 /* ───────── Datos ───────── */
@@ -3666,6 +3720,10 @@ async function sincronizarPendientes() {
 document.addEventListener('DOMContentLoaded', async () => {
   try { const m = localStorage.getItem('bit-correo'); if (m) { $('l-mail').value = m; } } catch (e) { /* sin almacenamiento */ }
   if (claveGuardada()) { $('l-clave').value = claveGuardada(); $('l-recordar').checked = true; }
+  try {   // 🔒 v1.8.0: motivo por el que se cerró la sesión (sesión única)
+    const ex = sessionStorage.getItem('bit-expulsado');
+    if (ex) { sessionStorage.removeItem('bit-expulsado'); $('l-err').textContent = ex; $('l-err').style.display = ''; }
+  } catch (e) { /* sin almacenamiento */ }
   $('l-entrar').onclick = entrar;
   // iPhone ignora user-scalable=no: se bloquea el pellizco de la página (los mapas mantienen su propio zoom)
   document.addEventListener('gesturestart', e => { if (!(e.target.closest && e.target.closest('.leaflet-container'))) e.preventDefault(); }, { passive: false });
@@ -3851,6 +3909,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('offline', () => { toast('🔴 Sin señal: las aperturas se guardarán en el teléfono'); avisoPendienteOffline(); if (!$('ov').classList.contains('show')) pintar(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
+    if (esCuentaRecurso() && !$('ov').classList.contains('show')) revisarSesionUnica();   // 🔒 v1.8.0
     buscarActualizacion(); if (navigator.onLine) sincronizarPendientes();
     if (POS.rid && Date.now() - POS.enviado >= posCada()) enviarPosicion();   // 📡 al volver a la app
     revisarAlertas(); if (S.sec === 'inicio' && !$('ov').classList.contains('show')) pintar();
@@ -3858,7 +3917,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Cada minuto: aviso de 2 h sin registrar y avance de «Mi jornada» al día
   setInterval(() => { revisarAlertas(); if (S.sec === 'inicio' && S.ctx && !$('ov').classList.contains('show')) pintar(); }, 60 * 1000);
   setInterval(buscarActualizacion, ACT_CADA_MS);
-  setInterval(() => { if (navigator.onLine) sincronizarPendientes(); }, 5 * 60 * 1000);
+  setInterval(() => {
+    if (!navigator.onLine) return;
+    sincronizarPendientes();
+    if (esCuentaRecurso() && !$('ov').classList.contains('show')) revisarSesionUnica();   // 🔒 v1.8.0 (no con un formulario abierto)
+  }, 5 * 60 * 1000);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw-bitacora.js').catch(() => {});
   buscarActualizacion();
   const { data } = await sb.auth.getSession();

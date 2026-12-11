@@ -6,6 +6,32 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-10-insumos-gps-y-camisas', fecha: '10-12-2026', titulo: 'Insumos: GPS aparte y camisas unificadas',
+    items: [
+      { ico: '🛰️', t: 'Gestión de GPS (Teltonika y Spot)', perfiles: ['admin'],
+        d: 'En Planificador CMPC › 📦 Insumos, la pestaña <b>🛰️ GPS</b> lleva cada equipo como el Excel de control: código CMPC, código HG / N° de ' +
+           'identificación, estado (disponible, operativo, por devolver, siniestrado, de baja) y a quién está asignado (EESS, clave del recurso, área, cargo, ' +
+           'contacto, celular, patente). Desde la ficha se asigna, reasigna, devuelve o cambia de estado, con historial; el Excel trae las hojas GPS-Teltonikas y GPS-Spots.' },
+      { ico: '📱', t: 'En la App Prevención, GPS separado de la ropa', perfiles: ['admin'],
+        d: 'La App Prevención (1.11.0) tiene el menú <b>🛰️ GPS</b> para asignar en terreno, con nombre, RUT y firma de quien recibe. El menú de insumos pasa a llamarse <b>👕 Ropa</b>.' },
+      { ico: '👕', t: 'Camisa Roja y Camisa Amarilla sin separar por logo', perfiles: ['admin'],
+        d: 'Las camisas «sin logo» se sumaron a la Camisa Roja y a la Camisa Amarilla, con su stock por talla.' },
+    ],
+  },
+  {
+    id: '2026-12-10-usuarios-recursos-clave-predeterminada', fecha: '10-12-2026', titulo: 'Usuarios Recursos: clave predeterminada y cambio de usuario',
+    items: [
+      { ico: '⚙️', t: 'Clave predeterminada por tipo de recurso', perfiles: ['admin'],
+        d: 'En Administración › 🔑 Usuarios Recursos, <b>⚙️ Clave predeterminada</b> define la clave con que se crean las cuentas (una para todos los ' +
+           'tipos o una por tipo). Se guarda solo en la base y se propone en «➕ Crear cuenta» y en «🔑 Clave»; si la borras, se usa una al azar.' },
+      { ico: '✏️', t: 'Cambiar el usuario de una cuenta', perfiles: ['admin'],
+        d: 'El botón <b>✏️</b> junto al usuario de cada cuenta lo modifica sin tocar la clave ni lo registrado. Nuevo filtro <b>🏢 Empresa</b>.' },
+      { ico: '🔒', t: 'Una cuenta, un teléfono', perfiles: ['admin'],
+        d: 'Una cuenta de recurso ya iniciada en un teléfono no puede ingresar en otro. La columna «Último ingreso» muestra 📱 En uso; ' +
+           '<b>🔓 Liberar</b> la cierra en ese teléfono, y cambiar la clave con 🔑 Clave también la libera (App Bitácora 1.8.0).' },
+    ],
+  },
+  {
     id: '2026-12-10-bitacora-eliminar-apertura', fecha: '10-12-2026', titulo: 'Bitácora: eliminar una apertura',
     items: [
       { ico: '🗑️', t: 'Eliminar apertura desde la ficha', perfiles: ['admin'],
