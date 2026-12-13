@@ -573,7 +573,7 @@ async function exportarPlanKML_() {
     let kml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
       '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>\n' +
       '<name>' + escapeHtml_('Plan ' + nombreEscenario_(esc) + ' — ' + comuna) + '</name>\n' +
-      '<description>' + escapeHtml_('SIG Copamiento Territorial · ' +
+      '<description>' + escapeHtml_('Copamiento Territorial · ' +
         new Date().toLocaleDateString('es-CL')) + '</description>\n';
 
     Object.keys(instituciones).forEach(nom => {

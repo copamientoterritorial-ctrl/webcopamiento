@@ -32,13 +32,15 @@ function tgDelegadoDe_(g) {
   return (state.tgDelegados || []).find(d => claves.includes(SG_KEY(d.area))) || null;
 }
 function tgMisAreasDelegado_() { return (state.tgDelegados || []).filter(d => state.user && d.perfil_id === state.user.id).map(d => d.area); }
+/** Áreas que ve quien no es Administrador (12-12-2026): las de su perfil (id o nombre, turnosMisAreas_) + las que tiene como delegado. */
+function tgMisAreasVista_() { return turnosMisAreas_().concat(tgMisAreasDelegado_()); }
 /** ¿Programa este gestor? Administrador · delegado de prevención de su área · Jefe de Área de su área (no Subgerente ni GRT). */
 function tgPuedeEditar_(g) {
   if (tgEsAdmin_()) return true;
   const claves = tgAreasDe_(g).map(SG_KEY);
   if (tgMisAreasDelegado_().some(a => claves.includes(SG_KEY(a)))) return true;
   if (!(state.perfil && esJefeAreaPerfil_(state.perfil.perfil)) || esSubgerente_() || state.esGRT) return false;
-  return tgAreasDe_(g).some(a => (state.misAreasIds || []).some(m => SG_KEY(m) === SG_KEY(a)));
+  return tgAreasDe_(g).some(a => turnosMisAreas_().some(m => SG_KEY(m) === SG_KEY(a)));
 }
 /** ¿Esa celda se puede cambiar? (los días pasados solo el Administrador) */
 function tgCeldaEditable_(g, f) { return tgPuedeEditar_(g) && (tgEsAdmin_() || f >= tbHoyISO_()); }
@@ -75,6 +77,7 @@ async function abrirTurnosGestores_() {
     document.getElementById('tg-hoy').addEventListener('click', () => { S.temporada = tgTemporadaActual_(); cargarTurnosGestores_(); });
     document.getElementById('tg-area').addEventListener('change', e => { S.area = e.target.value; renderTurnosGestores_(); });
     document.getElementById('tg-excel').addEventListener('click', descargarTurnosGestores_);
+    document.getElementById('tg-reporte').addEventListener('click', abrirReporteTurnosCorreo_);
     document.getElementById('tg-pinceles').addEventListener('click', e => {
       const b = e.target.closest('[data-tg-pincel]'); if (!b) return;
       S.pincel = b.dataset.tgPincel; pintarPincelesTg_();
@@ -91,6 +94,7 @@ async function abrirTurnosGestores_() {
     cuerpo.addEventListener('dblclick', e => { const c = e.target.closest('[data-tg]'); if (c && !c.classList.contains('ro')) editarDetalleTg_(c.dataset.tg); });
   }
   pintarPincelesTg_();
+  document.getElementById('tg-reporte').style.display = tgEsAdmin_() ? '' : 'none';   // ✉️ solo el Administrador
   await cargarTurnosGestores_();
 }
 function pintarPincelesTg_() {
@@ -128,10 +132,12 @@ async function cargarTurnosGestores_() {
     if (!data || data.length < 1000) break;
   }
   S.turnos = {}; filas.forEach(t => { S.turnos[t.gestor_id + '|' + String(t.fecha).slice(0, 10)] = t; });
-  // Áreas: el Administrador ve todas las de los gestores; los demás, las suyas y las que tienen como delegado
+  // Áreas: el Administrador ve todas las de los gestores; los demás (Jefe / GRT / Subgerente) SOLO las suyas (perfil_areas por id o nombre,
+  // turnosMisAreas_, 12-12-2026) y las que tienen como delegado de prevención
+  await turnosCargarAreaHom_();
   const areas = new Map();
   if (tgEsAdmin_()) (state.gest.lista || []).forEach(g => tgAreasDe_(g).forEach(a => { if (!areas.has(SG_KEY(a))) areas.set(SG_KEY(a), a); }));
-  else (state.misAreasIds || []).concat(tgMisAreasDelegado_()).forEach(a => { if (!areas.has(SG_KEY(a))) areas.set(SG_KEY(a), a); });
+  else tgMisAreasVista_().forEach(a => { if (!areas.has(SG_KEY(a))) areas.set(SG_KEY(a), a); });
   const sel = document.getElementById('tg-area');
   const opciones = [...areas.entries()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
   sel.innerHTML = (opciones.length > 1 ? '<option value="">Todas mis áreas</option>' : '') + opciones.map(([k, n]) => '<option value="' + escapeHtml_(k) + '">' + escapeHtml_(aTitulo_(n)) + '</option>').join('');
@@ -141,7 +147,7 @@ async function cargarTurnosGestores_() {
 }
 
 function tgGestoresVisibles_() {
-  const S = state.tg, misClaves = new Set((state.misAreasIds || []).concat(tgMisAreasDelegado_()).map(SG_KEY));
+  const S = state.tg, misClaves = new Set(tgMisAreasVista_().map(SG_KEY));
   return (state.gest.lista || []).filter(g => g.activo !== false && tgAreasDe_(g).some(a => S.area ? SG_KEY(a) === S.area : (tgEsAdmin_() || misClaves.has(SG_KEY(a)))))
     // Jefes de Área primero, luego los GRT / gestores (SQL 157: rol desde los usuarios)
     .sort((a, b) => (a.rol === 'Jefe de Área' ? 0 : 1) - (b.rol === 'Jefe de Área' ? 0 : 1) || String(a.codigo).localeCompare(String(b.codigo)));
@@ -277,6 +283,336 @@ async function descargarTurnosGestores_() {
   } catch (e) { mostrarToast_('No se pudo generar el Excel: ' + (e.message || e)); }
 }
 
+/* ── ✉️ Reporte de turnos para correo (12-12-2026, solo Administrador, sin SQL) ──
+ * Pedido del usuario: un reporte para copiar y pegar en un correo con los turnos de las Áreas de Relacionamiento: Área · Colega de turno ·
+ * Teléfono · Correo, en el orden fijo TGR_ORDEN (Norte y Sur). Dos modos (state.tgr.modo):
+ *   · 'finde' (por defecto, 12-12-2026 v2: «un solo correo para el fin de semana»): el bloque de días seguidos de sábado / domingo / feriado que
+ *     contiene la fecha (tgrBloque_: 12 y 13; con un feriado pegado = fin de semana largo, p. ej. vie 25 + sáb 26 + dom 27). Una sola tabla con la
+ *     columna «Día»; los días seguidos con la misma persona (y horario) se juntan en una fila («Sáb 12 y Dom 13»).
+ *   · 'dia': un solo día (sin columna «Día»).
+ * Área sin ningún turno cargado en la temporada = «No ha iniciado turno» (una fila para todo el bloque); con turnos en la temporada pero nadie un día
+ * = «Sin colega de turno» en ese día. Datos: gestores_relacionamiento + gestor_turnos (estado 'turno') + feriados; teléfono / correo = los del gestor
+ * o, si faltan, los de su usuario (Edge Function admin-usuarios › listar, la misma regla que la RPC turnos_gestores_tabla del SQL 205). Copia en HTML
+ * (tabla con estilos en línea, para Outlook / Gmail) + texto plano (ClipboardItem); si el navegador no deja, copia la vista seleccionada. Áreas fuera
+ * de la lista solo aparecen si alguien de ellas está de turno en los días mostrados. */
+const TGR_ORDEN = [
+  { subg: 'Norte', areas: ['Los Ángeles', 'Concepción', 'Santa Bárbara', 'Nacimiento', 'Mulchén', 'Cañete'] },
+  { subg: 'Sur', areas: ['Angol', 'Collipulli', 'Victoria', 'Lumaco', 'Costa Araucanía', 'Los Ríos - Los Lagos'] },
+];
+const TGR_SIN_PLAN = 'No ha iniciado turno';
+const TGR_SIN_DIA = 'Sin colega de turno';
+const TGR_DIA_C = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+// Estilos en línea del correo (constantes del código, sin datos)
+const TGR_ST = {
+  caja: 'font-family:Calibri,Arial,sans-serif;font-size:14px;color:#1F2937;',
+  tabla: 'border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:13px;min-width:560px;',
+  th: 'background:#0F5132;color:#FFFFFF;text-align:left;padding:7px 10px;border:1px solid #0F5132;',
+  subg: 'background:#DCFCE7;color:#14532D;font-weight:bold;padding:6px 10px;border:1px solid #CBD5E1;',
+  area: 'font-weight:bold;padding:6px 10px;border:1px solid #CBD5E1;vertical-align:top;',
+  dia: 'padding:6px 10px;border:1px solid #CBD5E1;vertical-align:top;white-space:nowrap;font-weight:bold;color:#0F5132;background:#F8FAFC;',
+  td: 'padding:6px 10px;border:1px solid #CBD5E1;vertical-align:top;',
+  sin: 'padding:6px 10px;border:1px solid #CBD5E1;color:#B91C1C;font-style:italic;background:#FEF2F2;',
+  sub: 'color:#64748B;font-size:12px;',
+  pie: 'margin:12px 0 0;color:#64748B;font-size:11px;',
+};
+state.tgr = { fecha: '', modo: 'finde', turnos: {}, feriados: null, areas: null, avisoUsuarios: '' };
+function tgrTemporadaDe_(f) { const y = Number(f.slice(0, 4)), m = Number(f.slice(5, 7)); return m >= 4 ? y : y - 1; }
+function tgrSumarDias_(f, n) { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + n); return fechaISO_(d); }
+function tgrDow_(f) { return new Date(f + 'T12:00:00').getDay(); }
+function tgrFechaLarga_(f) { return new Date(f + 'T12:00:00').toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace(',', ''); }
+function tgrFechaCorta_(f) { return f.slice(8, 10) + '-' + f.slice(5, 7) + '-' + f.slice(0, 4); }
+/** Sábado, domingo o feriado (los días que se programan). */
+function tgrEsFinde_(f) { const dow = tgrDow_(f); return dow === 0 || dow === 6 || !!(state.tgr.feriados || {})[f]; }
+/** Día al que saltan ◀ ▶: sábado, domingo, feriado o un día que ya tiene turnos. */
+function tgrProgramable_(f, conTurno) { return tgrEsFinde_(f) || !!(conTurno && conTurno.has(f)); }
+/** Días seguidos de sábado / domingo / feriado que contienen f (máx. 6). Un día hábil = solo ese día. */
+function tgrBloque_(f) {
+  if (!tgrEsFinde_(f)) return [f];
+  let a = f;
+  for (let i = 0; i < 5 && tgrEsFinde_(tgrSumarDias_(a, -1)); i++) a = tgrSumarDias_(a, -1);
+  const dias = [a];
+  while (dias.length < 6 && tgrEsFinde_(tgrSumarDias_(dias[dias.length - 1], 1))) dias.push(tgrSumarDias_(dias[dias.length - 1], 1));
+  return dias;
+}
+function tgrDias_() { return state.tgr.modo === 'finde' ? tgrBloque_(state.tgr.fecha) : [state.tgr.fecha]; }
+/** «Sáb 12» (con el mes si los días mostrados son de dos meses). */
+function tgrDiaCorto_(f, conMes) {
+  return TGR_DIA_C[tgrDow_(f)] + ' ' + Number(f.slice(8, 10)) + (conMes ? ' ' + TG_MES_NOMBRE[Number(f.slice(5, 7)) - 1].slice(0, 3).toLowerCase() : '');
+}
+function tgrUnir_(l) { return l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1]; }
+/** «sábado 12 y domingo 13 de diciembre de 2026» · «sábado 31 de enero y domingo 1 de febrero de 2027». */
+function tgrRangoTxt_(dias) {
+  if (dias.length === 1) return tgrFechaLarga_(dias[0]);
+  const partes = dias.map((f, i) => {
+    const sig = dias[i + 1], mes = f.slice(5, 7), y = f.slice(0, 4);
+    let s = new Date(f + 'T12:00:00').toLocaleDateString('es-CL', { weekday: 'long' }) + ' ' + Number(f.slice(8, 10));
+    if (!sig || sig.slice(5, 7) !== mes) s += ' de ' + TG_MES_NOMBRE[Number(mes) - 1].toLowerCase();
+    if (!sig || sig.slice(0, 4) !== y) s += ' de ' + y;
+    return s;
+  });
+  return tgrUnir_(partes);
+}
+function tgrTitulo_(dias) {
+  if (dias.length === 1) return tgrFechaLarga_(dias[0]);
+  const fer = dias.some(f => (state.tgr.feriados || {})[f]);
+  return (fer ? 'fin de semana largo ' : 'fin de semana ') + tgrRangoTxt_(dias);
+}
+function tgrFeriadosTxt_(dias) {
+  const F = state.tgr.feriados || {};
+  return dias.filter(f => F[f]).map(f => F[f] + (dias.length > 1 ? ', ' + tgrDiaCorto_(f).toLowerCase() : '')).join(' · ');
+}
+/** Turnos de la temporada (abril → marzo, para cubrir cualquier día), en caché por temporada. */
+async function tgrCargarTemporada_(T) {
+  const S = state.tgr;
+  if (S.turnos[T]) return S.turnos[T];
+  const ini = T + '-04-01', fin = (T + 1) + '-03-31', filas = [];
+  for (let d = 0; ; d += 1000) {
+    const { data, error } = await supabaseClient.from('gestor_turnos').select('gestor_id, fecha, horario')
+      .eq('estado', 'turno').gte('fecha', ini).lte('fecha', fin).order('fecha').range(d, d + 999);
+    if (error) throw new Error(/gestor_turnos/.test(error.message) ? 'Falta ejecutar el SQL 134 (turnos de gestores).' : error.message);
+    filas.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return (S.turnos[T] = filas.map(t => Object.assign({}, t, { fecha: String(t.fecha).slice(0, 10) })));
+}
+/** Turnos de las temporadas que tocan los días (un fin de semana puede cruzar el 31-03 / 01-04). */
+async function tgrTurnosDe_(dias) {
+  const Ts = [...new Set(dias.map(tgrTemporadaDe_))], out = [];
+  for (const T of Ts) out.push(...await tgrCargarTemporada_(T));
+  return out;
+}
+/** Catálogo de gestores, feriados, áreas y el contacto de los usuarios (correo / teléfono de respaldo). */
+async function tgrCargarBase_() {
+  const S = state.tgr;
+  await cargarGestoresRutas_(true);
+  if (state.gest.sinSql) throw new Error('Falta ejecutar el SQL 128 (catálogo de gestores).');
+  const [fe, ah] = await Promise.all([
+    S.feriados ? null : supabaseClient.from('feriados').select('fecha, nombre'),
+    S.areas ? null : supabaseClient.from('area_homologacion').select('area, subgerencia, vigente'),
+  ]);
+  if (fe) { S.feriados = {}; if (!fe.error) (fe.data || []).forEach(x => { S.feriados[String(x.fecha).slice(0, 10)] = x.nombre; }); }
+  if (ah) S.areas = ah.error ? [] : (ah.data || []);
+  S.avisoUsuarios = '';
+  if (!state.usuarios || !state.usuarios.length) {
+    try {
+      const { data, error } = await supabaseClient.functions.invoke('admin-usuarios', { body: { action: 'listar' } });
+      if (error || !data || !data.ok) throw new Error('sin lista');
+      state.usuarios = data.usuarios || [];
+    } catch (e) { S.avisoUsuarios = 'No se pudo leer la lista de usuarios: el teléfono y el correo salen solo de la ficha del gestor.'; }
+  }
+}
+/** Bloques por subgerencia → áreas → grupos de días seguidos con las mismas personas de turno. */
+function tgrDatos_(dias, turnos) {
+  const usuarios = new Map((state.usuarios || []).map(u => [String(u.id), u]));
+  const gPorId = new Map((state.gest.lista || []).filter(g => g.activo !== false).map(g => [String(g.id), g]));
+  const enDias = new Set(dias), conPlan = new Set(), porArea = new Map();
+  turnos.forEach(t => {
+    const g = gPorId.get(String(t.gestor_id)); if (!g) return;
+    tgAreasDe_(g).forEach(a => {
+      const k = areaClave_(a); conPlan.add(k);
+      if (!enDias.has(t.fecha)) return;
+      const u = g.perfil_id ? usuarios.get(String(g.perfil_id)) : null;
+      if (!porArea.has(k)) porArea.set(k, { nombre: a, porDia: {} });
+      const lista = porArea.get(k).porDia[t.fecha] || (porArea.get(k).porDia[t.fecha] = []);
+      if (lista.some(p => p.id === g.id)) return;
+      lista.push({ id: g.id, nombre: g.nombre || '—', jefe: g.rol === 'Jefe de Área', horario: (t.horario || '').trim(),
+        tel: String(g.telefono || '').trim() || String((u && u.telefono) || '').trim(),
+        correo: (String(g.correo || '').trim() || String((u && u.email) || '').trim()).toLowerCase() });
+    });
+  });
+  const ordenar = l => l.sort((a, b) => (a.jefe ? 0 : 1) - (b.jefe ? 0 : 1) || a.nombre.localeCompare(b.nombre, 'es'));
+  // Días seguidos con las mismas personas (y horario) = un grupo
+  const grupos = v => {
+    const out = [];
+    dias.forEach(f => {
+      const pers = ordenar(((v && v.porDia[f]) || []).slice()), firma = pers.map(p => p.id + '|' + p.horario).join(';');
+      const u = out[out.length - 1];
+      if (u && u.firma === firma) u.dias.push(f); else out.push({ dias: [f], personas: pers, firma });
+    });
+    return out;
+  };
+  const area = (nombre, v, plan) => { const gs = grupos(v); return { nombre, plan, grupos: gs, conTurno: gs.filter(g => g.personas.length).length, total: gs.length }; };
+  const listadas = new Set();
+  const bloques = TGR_ORDEN.map(b => ({ subg: b.subg, areas: b.areas.map(nom => {
+    const k = areaClave_(nom); listadas.add(k);
+    return area(nom, porArea.get(k), conPlan.has(k));
+  }) }));
+  // Áreas que no están en la lista: solo si alguien de ellas está de turno en los días mostrados (no se pierde información)
+  porArea.forEach((v, k) => {
+    if (listadas.has(k)) return;
+    const h = (state.tgr.areas || []).find(x => areaClave_(x.area) === k);
+    const sg = areaClave_(h && h.subgerencia);
+    let b = bloques.find(x => sg && sg.includes(areaClave_(x.subg)));
+    if (!b) { b = bloques.find(x => x.subg === 'Otras áreas'); if (!b) { b = { subg: 'Otras áreas', areas: [] }; bloques.push(b); } }
+    b.areas.push(area(aTitulo_(h ? h.area : v.nombre), v, true));
+  });
+  return bloques;
+}
+function tgrAsunto_(dias) { return 'Turnos Áreas de Relacionamiento · ' + tgrTitulo_(dias); }
+/** HTML del correo (estilos en línea) y texto plano equivalente. */
+function tgrArmar_(dias, bloques) {
+  const ST = TGR_ST, conDia = dias.length > 1, conMes = new Set(dias.map(f => f.slice(0, 7))).size > 1;
+  const ncol = String(conDia ? 5 : 4), nsin = String(conDia ? 4 : 3), fer = tgrFeriadosTxt_(dias);
+  const diasTxt = l => tgrUnir_(l.map(f => tgrDiaCorto_(f, conMes)));
+  const n0 = new Date(), ahora = tgrFechaCorta_(fechaISO_(n0)) + ' a las ' + String(n0.getHours()).padStart(2, '0') + ':' + String(n0.getMinutes()).padStart(2, '0');
+  let h = '<div style="' + ST.caja + '">' +
+    '<p style="margin:0 0 10px;">Estimados:</p>' +
+    '<p style="margin:0 0 12px;">Junto con saludar, se informan los turnos de las Áreas de Relacionamiento para el <b>' + escapeHtml_(tgrTitulo_(dias)) + '</b>' +
+      (fer ? ' (feriado: ' + escapeHtml_(fer) + ')' : '') + '.</p>' +
+    '<table cellpadding="0" cellspacing="0" style="' + ST.tabla + '"><thead><tr>' +
+      '<th style="' + ST.th + '">Área de Relacionamiento</th>' + (conDia ? '<th style="' + ST.th + '">Día</th>' : '') + '<th style="' + ST.th + '">Colega de turno</th>' +
+      '<th style="' + ST.th + '">Teléfono</th><th style="' + ST.th + '">Correo</th></tr></thead><tbody>';
+  const persTxt = p => p.nombre + (p.horario ? ' (' + p.horario + ')' : '') + ' · Tel. ' + (p.tel || '—') + ' · ' + (p.correo || '—');
+  let t = tgrAsunto_(dias) + (fer ? ' (feriado: ' + fer + ')' : '') + '\n';   // xss-ok: texto plano (no es HTML)
+  bloques.forEach(b => {
+    h += '<tr><td colspan="' + escapeHtml_(ncol) + '" style="' + ST.subg + '">Subgerencia ' + escapeHtml_(b.subg) + '</td></tr>';
+    t += '\nSUBGERENCIA ' + b.subg.toUpperCase() + '\n';   // xss-ok: texto plano (no es HTML)
+    b.areas.forEach(a => {
+      if (!a.conTurno && !a.plan) {
+        h += '<tr><td style="' + ST.area + '">' + escapeHtml_(a.nombre) + '</td><td colspan="' + escapeHtml_(nsin) + '" style="' + ST.sin + '">' + escapeHtml_(TGR_SIN_PLAN) + '</td></tr>';
+        t += '• ' + a.nombre + ': ' + TGR_SIN_PLAN + '\n';   // xss-ok: texto plano (no es HTML)
+        return;
+      }
+      const filas = String(a.grupos.reduce((s, g) => s + Math.max(1, g.personas.length), 0));
+      let primera = true;
+      const celdaArea = () => { if (!primera) return ''; primera = false; return '<td rowspan="' + escapeHtml_(filas) + '" style="' + ST.area + '">' + escapeHtml_(a.nombre) + '</td>'; };
+      if (conDia) t += '• ' + a.nombre + ':\n';   // xss-ok: texto plano (no es HTML)
+      a.grupos.forEach(g => {
+        const nd = String(Math.max(1, g.personas.length)), etiqueta = diasTxt(g.dias);
+        const celdaDia = () => conDia ? '<td rowspan="' + escapeHtml_(nd) + '" style="' + ST.dia + '">' + escapeHtml_(etiqueta) + '</td>' : '';
+        if (!g.personas.length) {
+          const txt = conDia ? TGR_SIN_DIA : TGR_SIN_DIA + ' este día';
+          h += '<tr>' + celdaArea() + celdaDia() + '<td colspan="3" style="' + ST.sin + '">' + escapeHtml_(txt) + '</td></tr>';
+          t += (conDia ? '   - ' + etiqueta + ': ' : '• ' + a.nombre + ': ') + txt + '\n';   // xss-ok: texto plano (no es HTML)
+          return;
+        }
+        g.personas.forEach((p, i) => {
+          h += '<tr>' + celdaArea() + (i ? '' : celdaDia()) +
+            '<td style="' + ST.td + '">' + escapeHtml_(p.nombre) + (p.horario ? '<br><span style="' + ST.sub + '">' + escapeHtml_(p.horario) + '</span>' : '') + '</td>' +
+            '<td style="' + ST.td + '">' + escapeHtml_(p.tel || '—') + '</td><td style="' + ST.td + '">' + escapeHtml_(p.correo || '—') + '</td></tr>';
+        });
+        t += (conDia ? '   - ' + etiqueta + ': ' : '• ' + a.nombre + ': ') + g.personas.map(persTxt).join(' / ') + '\n';   // xss-ok: texto plano (no es HTML)
+      });
+    });
+  });
+  h += '</tbody></table>' +
+    '<p style="' + ST.pie + '">Fuente: Copamiento Territorial · 👥 Turnos de Gestores · generado el ' + escapeHtml_(ahora) + '.</p></div>';
+  t += '\nFuente: Copamiento Territorial · Turnos de Gestores · generado el ' + ahora + '.\n';   // xss-ok: texto plano (no es HTML)
+  return { html: h, texto: t };   // xss-ok: texto plano (no es HTML)
+}
+async function tgrCopiarHtml_(html, texto, vista) {
+  try {
+    if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([texto], { type: 'text/plain' }) })]);
+      return true;
+    }
+  } catch (e) { /* se intenta seleccionando la vista */ }
+  try {
+    const r = document.createRange(), s = window.getSelection();
+    r.selectNodeContents(vista); s.removeAllRanges(); s.addRange(r);
+    const ok = document.execCommand('copy'); s.removeAllRanges(); return ok;
+  } catch (e) { return false; }
+}
+async function tgrCopiarTexto_(texto) {
+  try { await navigator.clipboard.writeText(texto); return true; } catch (e) { return false; }
+}
+async function abrirReporteTurnosCorreo_() {
+  if (!tgEsAdmin_()) { mostrarToast_('El reporte para correo es solo para el Administrador.'); return; }
+  const S = state.tgr;
+  document.querySelectorAll('.tgr-modal').forEach(o => o.remove());
+  const o = document.createElement('div'); o.className = 'br-modal-overlay tgr-modal';
+  o.innerHTML = '<div class="br-modal" style="width:min(940px,96vw);padding:18px 20px;">' +
+    '<h3 style="margin:0 0 4px;">✉️ Reporte de turnos para correo</h3>' +
+    '<p style="font-size:12.5px;color:var(--text-secondary);margin:0 0 12px;">Turnos de las Áreas de Relacionamiento según 👥 Turnos de Gestores: el <b>fin de semana</b> completo en un solo correo ' +
+      '(sábado y domingo, y el feriado pegado si lo hay) o <b>un día</b>. <b>📋 Copiar reporte</b> y pegar en el cuerpo del correo (Outlook / Gmail) mantiene la tabla; ' +
+      '<b>📝 Copiar como texto</b> sirve para WhatsApp o correos sin formato.</p>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">' +
+      '<button class="turnos-btn" data-tgr="m-finde" title="Sábado, domingo y feriados seguidos en una sola tabla">📅 Fin de semana</button>' +
+      '<button class="turnos-btn" data-tgr="m-dia" title="Un solo día">Un día</button>' +
+      '<span style="width:8px;"></span>' +
+      '<button class="turnos-btn" data-tgr="prev" title="Anterior (fin de semana / día de turno)">◀</button>' +
+      '<input type="date" class="admin-search" data-tgr="fecha" style="max-width:170px;" title="Elige un día: en modo fin de semana se muestra el fin de semana que lo contiene">' +
+      '<button class="turnos-btn" data-tgr="next" title="Siguiente (fin de semana / día de turno)">▶</button>' +
+      '<button class="turnos-btn" data-tgr="hoy">Hoy</button></div>' +
+    '<div data-tgr="dia" style="font-size:13.5px;font-weight:600;margin:0 0 10px;"></div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">' +
+      '<label style="font-size:12.5px;color:var(--text-secondary);">Asunto</label>' +
+      '<input class="admin-search" data-tgr="asunto" readonly style="flex:1;min-width:260px;">' +
+      '<button class="btn-secondary" data-tgr="c-asunto" style="flex:none;padding:8px 12px;">📋 Copiar asunto</button></div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' +
+      '<button class="btn-primary" data-tgr="c-html" style="flex:none;padding:9px 14px;">📋 Copiar reporte</button>' +
+      '<button class="btn-secondary" data-tgr="c-texto" style="flex:none;padding:9px 14px;">📝 Copiar como texto</button>' +
+      '<span data-tgr="resumen" style="font-size:12.5px;color:var(--text-secondary);align-self:center;"></span>' +
+      '<button class="btn-secondary" data-tgr="cerrar" style="flex:none;padding:9px 14px;margin-left:auto;">Cerrar</button></div>' +
+    '<div data-tgr="aviso"></div>' +
+    '<div data-tgr="vista" style="background:#FFFFFF;color:#1F2937;border:1px solid #E2E8F0;border-radius:10px;padding:16px;overflow:auto;max-height:56vh;">Cargando…</div></div>';
+  document.body.appendChild(o);
+  const q = k => o.querySelector('[data-tgr="' + k + '"]');
+  const cerrar = () => { o.remove(); document.removeEventListener('keydown', esc); };
+  const esc = e => { if (e.key === 'Escape') cerrar(); };
+  document.addEventListener('keydown', esc);
+  o.addEventListener('click', e => { if (e.target === o) cerrar(); });
+  q('cerrar').addEventListener('click', cerrar);
+  let armado = null;
+  const pintar = async () => {
+    const dias = tgrDias_(), clave = S.modo + '|' + S.fecha;
+    q('m-finde').classList.toggle('active', S.modo === 'finde');
+    q('m-dia').classList.toggle('active', S.modo !== 'finde');
+    q('fecha').value = S.fecha;
+    q('vista').textContent = 'Cargando…'; armado = null;
+    let turnos;
+    try { turnos = await tgrTurnosDe_(dias); } catch (e) { q('vista').textContent = '⚠️ ' + (e.message || String(e)); return; }
+    if (S.modo + '|' + S.fecha !== clave || !o.isConnected) return;
+    const bloques = tgrDatos_(dias, turnos);
+    armado = tgrArmar_(dias, bloques);
+    q('vista').innerHTML = armado.html;   // xss-ok: armado.html se arma con escapeHtml_ en tgrArmar_
+    q('asunto').value = tgrAsunto_(dias);
+    const fer = tgrFeriadosTxt_(dias), titulo = tgrTitulo_(dias);
+    q('dia').textContent = (dias.length > 1 ? '📅 Se muestra el ' + titulo : '📅 ' + titulo.charAt(0).toUpperCase() + titulo.slice(1)) +
+      (fer ? ' · 🎉 ' + fer : '') + (dias.length === 1 && !tgrEsFinde_(dias[0]) ? ' · ⚠️ día hábil: normalmente no hay turnos de gestores' : '');
+    const areas = bloques.flatMap(b => b.areas);
+    const completas = areas.filter(a => a.conTurno === a.total).length, sinIni = areas.filter(a => !a.conTurno && !a.plan).length;
+    q('resumen').textContent = completas + ' de ' + areas.length + ' áreas con colega de turno' + (dias.length > 1 ? ' todos los días' : '') +
+      ' · ' + (areas.length - completas - sinIni) + ' con ' + (dias.length > 1 ? 'días' : 'el día') + ' sin turno · ' + sinIni + ' sin iniciar turno';
+  };
+  const mover = async d => {
+    const dias = tgrDias_();
+    let f = d > 0 ? dias[dias.length - 1] : dias[0];
+    const conTurno = new Set((S.turnos[tgrTemporadaDe_(f)] || []).map(t => t.fecha));
+    for (let i = 0; i < 400; i++) { f = tgrSumarDias_(f, d); if (tgrProgramable_(f, conTurno)) break; }
+    S.fecha = f; await pintar();
+  };
+  q('m-finde').addEventListener('click', () => { S.modo = 'finde'; pintar(); });
+  q('m-dia').addEventListener('click', () => { S.modo = 'dia'; pintar(); });
+  q('prev').addEventListener('click', () => mover(-1));
+  q('next').addEventListener('click', () => mover(1));
+  q('hoy').addEventListener('click', () => { S.fecha = tbHoyISO_(); pintar(); });
+  q('fecha').addEventListener('change', e => { if (e.target.value) { S.fecha = e.target.value; pintar(); } });
+  q('c-asunto').addEventListener('click', async () => mostrarToast_(await tgrCopiarTexto_(q('asunto').value) ? '📋 Asunto copiado' : '⚠️ No se pudo copiar: selecciona el asunto y usa Ctrl+C'));
+  q('c-html').addEventListener('click', async () => {
+    if (!armado) return;
+    mostrarToast_(await tgrCopiarHtml_(armado.html, armado.texto, q('vista')) ? '📋 Reporte copiado: pégalo en el cuerpo del correo (Ctrl+V)' : '⚠️ No se pudo copiar: selecciona la tabla y usa Ctrl+C');
+  });
+  q('c-texto').addEventListener('click', async () => {
+    if (!armado) return;
+    mostrarToast_(await tgrCopiarTexto_(armado.texto) ? '📝 Reporte copiado como texto' : '⚠️ No se pudo copiar el texto');
+  });
+  try { await tgrCargarBase_(); } catch (e) { q('vista').textContent = '⚠️ ' + (e.message || String(e)); return; }
+  const aviso = S.avisoUsuarios ? '<div class="gr-aviso">⚠️ ' + escapeHtml_(S.avisoUsuarios) + '</div>' : '';
+  q('aviso').innerHTML = aviso;
+  // Día inicial: hoy si se programa (o ya tiene turnos); si no, el próximo sábado / domingo / feriado (en modo fin de semana = ese fin de semana)
+  const hoy = tbHoyISO_();
+  if (!S.fecha) {
+    let turnosHoy = [];
+    try { turnosHoy = await tgrCargarTemporada_(tgrTemporadaDe_(hoy)); } catch (e) { /* se muestra al pintar */ }
+    const conTurno = new Set(turnosHoy.map(t => t.fecha));
+    let f = hoy;
+    for (let i = 0; i < 14 && !tgrProgramable_(f, conTurno); i++) f = tgrSumarDias_(f, 1);
+    S.fecha = f;
+  }
+  await pintar();
+}
+
 /* ── ⚙️ Administración › 🦺 Delegados de prevención y feriados (21-11-2026, SQL 185) ──
  * Un delegado por área (cualquier usuario; primero se ofrecen los del área). Programa 👥 Turnos de Gestores de su área junto al Jefe.
  * Feriados: los días (además de sábados y domingos) en que se programan turnos de gestores. */
@@ -359,6 +695,77 @@ state.turnosRecursos = state.turnosRecursos || [];
 state.turnosData = state.turnosData || {};   // { 'recursoId|YYYY-MM-DD': true }
 state.turnosFiltroTipo = state.turnosFiltroTipo || '';
 state.turnosBusqueda = state.turnosBusqueda || '';
+state.turnosFiltroSector = state.turnosFiltroSector || '';   // 🧩 sector del área (12-12-2026)
+
+/* ── 🧩 FILTRO POR SECTOR (12-12-2026, pedido del usuario) ──
+ * El sector del recurso viene en recursos_disponibles_area_geojson (id_sector + sector de referencia_recursos; desde los SQL 158 / 179 el texto y el
+ * número calzan con sector_homologacion). Clave = nombre normalizado (areaClave_) o, sin nombre, «N» + id_sector; sin nada = 'SIN'.
+ * Solo se ofrece con UN área elegida (los números de sector se repiten entre áreas). Lo usan Calendario, Seguimiento y Semana por tipo. */
+function turnosSectorClave_(r) {
+  const s = String((r && r.sector) || '').trim();
+  if (s) return areaClave_(s);
+  return r && r.id_sector != null && String(r.id_sector).trim() !== '' ? 'N' + String(r.id_sector).trim() : 'SIN';
+}
+function turnosSectorEtq_(r) {
+  const s = String((r && r.sector) || '').trim(), n = r && r.id_sector != null ? String(r.id_sector).trim() : '';
+  if (!s && !n) return 'Sin sector';
+  return (n ? n + ' · ' : '') + (s ? aTitulo_(s) : 'Sector ' + n);
+}
+/** Llena un <select> de sectores con los de `recs` (con su cantidad). `activo` = false lo deja deshabilitado con `aviso`. Devuelve el valor vigente. */
+function turnosPoblarSector_(selId, recs, valor, activo, aviso) {
+  const sel = document.getElementById(selId);
+  if (!sel) return '';
+  if (!activo) {
+    sel.innerHTML = '<option value="">🧩 ' + escapeHtml_(aviso || 'Sector: elige un área') + '</option>';
+    sel.disabled = true; sel.value = '';
+    return '';
+  }
+  const m = new Map();
+  (recs || []).forEach(r => {
+    const k = turnosSectorClave_(r);
+    if (!m.has(k)) m.set(k, { k, etq: turnosSectorEtq_(r), n: 0, num: parseFloat(r.id_sector) });
+    m.get(k).n++;
+  });
+  m.forEach(o => { o.txt = o.etq + ' (' + o.n + ')'; });   // texto de la opción (se escapa al armar el HTML)
+  const ops = [...m.values()].sort((a, b) => (a.k === 'SIN') - (b.k === 'SIN') ||
+    (isNaN(a.num) ? 1e9 : a.num) - (isNaN(b.num) ? 1e9 : b.num) || a.etq.localeCompare(b.etq, 'es'));
+  const v = ops.some(o => o.k === valor) ? valor : '';
+  sel.disabled = false;
+  sel.innerHTML = '<option value="">🧩 Todos los sectores (' + ops.length + ')</option>' +
+    ops.map(o => '<option value="' + escapeHtml_(o.k) + '"' + (o.k === v ? ' selected' : '') + '>' + escapeHtml_(o.txt) + '</option>').join('');   // xss-ok: valores con escapeHtml_; « selected» es constante
+  sel.value = v;
+  return v;
+}
+/** Etiqueta del sector elegido (para títulos de PDF / Excel), o ''. */
+function turnosSectorTxt_(recs, clave) {
+  if (!clave) return '';
+  const r = (recs || []).find(x => turnosSectorClave_(x) === clave);
+  return r ? turnosSectorEtq_(r) : '';
+}
+
+/* ── 🧭 ÁREAS QUE VE CADA PERFIL en 📅 Turnos y 👥 Turnos de Gestores (12-12-2026, pedido del usuario) ──
+ * Administrador: todas. Jefe de Área, GRT, Subgerente (las de su subgerencia) y Supervisor EESS: SOLO las de su perfil (perfil_areas),
+ * comparando por id O nombre (perfil_areas.id_area → area_homologacion, SQL 156 / 198). Es un filtro de VISTA: la lectura de la base
+ * (RLS de recurso_turnos / gestor_turnos, SQL 185) es más amplia. El delegado de prevención suma en Gestores el área que tiene delegada. */
+state.turnosAreaHom = state.turnosAreaHom || null;   // [{ id_area, area }] de area_homologacion (para los ids de perfil_areas)
+async function turnosCargarAreaHom_() {
+  if (state.turnosAreaHom || tgEsAdmin_() || !(state.misAreaNums || []).length) return;
+  try {
+    const { data, error } = await supabaseClient.from('area_homologacion').select('id_area, area');
+    state.turnosAreaHom = error ? [] : (data || []);
+  } catch (e) { state.turnosAreaHom = []; }
+}
+function turnosMisAreas_() {
+  if (tgEsAdmin_()) return (state.areasCatalogo || []).slice();
+  const m = new Map();
+  (state.misAreasIds || []).forEach(a => { const k = areaClave_(a); if (k && !m.has(k)) m.set(k, a); });
+  (state.misAreaNums || []).forEach(n => {
+    const h = (state.turnosAreaHom || []).find(x => Number(x.id_area) === Number(n));
+    const k = h && areaClave_(h.area);
+    if (k && !m.has(k)) m.set(k, h.area);
+  });
+  return [...m.values()];
+}
 
 const TURNOS_MESES_CORTOS = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 const TURNOS_MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
@@ -426,10 +833,11 @@ function setEstadoTurnos_(tipo, texto) {
 
 function recursosTurnosVisibles_() {
   const tiposSel = valoresSel_('turnos-tipo-select');   // ☑️ varios tipos a la vez (22-10-2026)
-  const recSel = state.turnosFiltroRecurso;
+  const recSel = state.turnosFiltroRecurso, sec = state.turnosFiltroSector;
   const q = normalizarTextoTurnos_(state.turnosBusqueda);
   return state.turnosRecursos.filter(r => {
     if (recSel && String(r.id) !== String(recSel)) return false;   // un recurso por su clave radial
+    if (sec && turnosSectorClave_(r) !== sec) return false;          // 🧩 sector del área (12-12-2026)
     if (tiposSel.length && !tiposSel.includes(r.tipo_recurso || 'Sin tipo')) return false;
     if (!q) return true;
     const inst = (r.instituciones && r.instituciones.nombre) || '';
@@ -443,11 +851,11 @@ function normalizarTextoTurnos_(s) {
 
 async function abrirCalendarioTurnos_() {
   const sel = document.getElementById('turnos-area-select');
-  // Administrador: todas las áreas. Jefe de Área Relacionamiento: solo las suyas
-  // (misAreasIds), viendo todos los recursos de cada una.
+  // Administrador: todas las áreas. Jefe de Área / GRT / Subgerente / Supervisor: SOLO las suyas (turnosMisAreas_: perfil_areas por id o
+  // nombre), viendo todos los recursos de cada una.
   const esAdmin = state.perfil && state.perfil.perfil === 'Administrador';
-  const areas = (esAdmin ? (state.areasCatalogo || []) : (state.misAreasIds || []))
-    .slice().sort((a, b) => String(a).localeCompare(String(b), 'es'));
+  await turnosCargarAreaHom_();
+  const areas = turnosMisAreas_().sort((a, b) => String(a).localeCompare(String(b), 'es'));
   // Si el área guardada ya no está permitida para este usuario, se descarta
   if (state.turnosArea && !areas.includes(state.turnosArea)) state.turnosArea = null;
   // Jefe de Área con una sola área: se selecciona sola (no se oculta el selector por si tuviera más)
@@ -464,7 +872,9 @@ async function abrirCalendarioTurnos_() {
   actualizarControlesTurnos_();
   if (state.turnosArea) await cargarRecursosTurnos_();
   else {
-    document.getElementById('turnos-grid').innerHTML = '<div class="turnos-vacio">Selecciona un área para ver y planificar sus recursos.</div>';
+    turnosPoblarSector_('turnos-sector-select', [], '', false);
+    document.getElementById('turnos-grid').innerHTML = '<div class="turnos-vacio">' + (areas.length ? 'Selecciona un área para ver y planificar sus recursos.'
+      : 'Tu perfil no tiene áreas de relacionamiento asignadas. Pide al Administrador que te asigne tu área (Administración › Usuarios).') + '</div>';
     renderKpisTurnos_();
   }
 }
@@ -474,10 +884,11 @@ function iniciarListenersTurnos_() {
   const sel = document.getElementById('turnos-area-select');
   sel.addEventListener('change', () => {
     state.turnosArea = sel.value || null;
-    state.turnosFiltroTipo = ''; state.turnosFiltroRecurso = ''; document.getElementById('turnos-tipo-select').value = '';
+    state.turnosFiltroTipo = ''; state.turnosFiltroRecurso = ''; state.turnosFiltroSector = ''; document.getElementById('turnos-tipo-select').value = '';
     if (state.turnosArea) cargarRecursosTurnos_();
     else {
       state.turnosRecursos = []; state.turnosData = {};
+      turnosPoblarSector_('turnos-sector-select', [], '', false);
       document.getElementById('turnos-grid').innerHTML = '<div class="turnos-vacio">Selecciona un área para ver y planificar sus recursos.</div>';
       renderKpisTurnos_();
     }
@@ -485,6 +896,12 @@ function iniciarListenersTurnos_() {
   document.getElementById('turnos-tipo-select').addEventListener('change', (e) => {
     state.turnosFiltroTipo = e.target.value;
     poblarClavesTurnos_();   // el filtro de claves deja solo las del tipo elegido
+    renderGridTurnos_();
+  });
+  // 🧩 Sector del área (12-12-2026): filtra la grilla, los KPI, las claves, los PDF y los clics de día
+  document.getElementById('turnos-sector-select').addEventListener('change', (e) => {
+    state.turnosFiltroSector = e.target.value;
+    poblarClavesTurnos_();
     renderGridTurnos_();
   });
   document.getElementById('turnos-recurso-select').addEventListener('change', (e) => {
@@ -607,7 +1024,8 @@ function navegarTurnos_(dir) {
 /** Desplegable de claves radiales: solo las del tipo elegido (si la clave elegida no es de ese tipo, se limpia). */
 function poblarClavesTurnos_() {
   const tiposSel = valoresSel_('turnos-tipo-select'), tipo = tiposSel.length === 1 ? tiposSel[0] : '';
-  const lista = state.turnosRecursos.filter(r => !tiposSel.length || tiposSel.includes(r.tipo_recurso || 'Sin tipo'));
+  const sec = state.turnosFiltroSector;
+  const lista = state.turnosRecursos.filter(r => (!tiposSel.length || tiposSel.includes(r.tipo_recurso || 'Sin tipo')) && (!sec || turnosSectorClave_(r) === sec));
   if (state.turnosFiltroRecurso && !lista.some(r => String(r.id) === String(state.turnosFiltroRecurso))) state.turnosFiltroRecurso = '';
   document.getElementById('turnos-recurso-select').innerHTML =
     '<option value="">📻 ' + (tipo ? 'Todas las claves de ' + escapeHtml_(aTitulo_(tipo)) : tiposSel.length > 1 ? 'Todas las claves de ' + tiposSel.length + ' tipos' : 'Todas las claves') + ' (' + lista.length + ')</option>' +
@@ -646,7 +1064,9 @@ async function cargarRecursosTurnos_() {
   if (state.turnosFiltroTipo && !tipos.includes(state.turnosFiltroTipo)) state.turnosFiltroTipo = '';
   document.getElementById('turnos-tipo-select').innerHTML = '<option value="">Todos los tipos (' + state.turnosRecursos.length + ')</option>' +
     tipos.map(t => '<option value="' + escapeHtml_(t) + '"' + (t === state.turnosFiltroTipo ? ' selected' : '') + '>' + escapeHtml_(t) + '</option>').join('');
-  // Filtro rápido por clave radial (un recurso), limitado al tipo elegido
+  // 🧩 Sectores del área elegida (12-12-2026)
+  state.turnosFiltroSector = turnosPoblarSector_('turnos-sector-select', state.turnosRecursos, state.turnosFiltroSector, true);
+  // Filtro rápido por clave radial (un recurso), limitado al tipo y al sector elegidos
   poblarClavesTurnos_();
 
   // Turnos del periodo visible + hoy (para el KPI "en turno hoy" aunque hoy no esté en la vista)
@@ -809,14 +1229,15 @@ async function generarPdfPanoramaTurnos_(todas) {
   try {
     if (todas) {
       const esAdmin = state.perfil && state.perfil.perfil === 'Administrador';
-      const areas = esAdmin ? (state.areasCatalogo || []) : (state.misAreasIds || []);
+      const areas = turnosMisAreas_();
       const { data, error } = await recursosDeAreas_(areas, 'id');
       if (error) throw error;
-      recs = data || [];
+      recs = (data || []).filter(r => esRecursoSupervisado_(r.id));   // Supervisor (SQL 195): su empresa
       alcance = esAdmin ? 'Todas las áreas' : 'Mis áreas (' + areas.length + ')';
     } else {
       recs = recursosTurnosVisibles_();
-      alcance = 'Área ' + (state.turnosArea || '—');
+      const sec = turnosSectorTxt_(state.turnosRecursos, state.turnosFiltroSector);
+      alcance = 'Área ' + (state.turnosArea || '—') + (sec ? ' · Sector ' + sec : '');
     }
   } catch (e) { setEstadoTurnos_('error', 'Error'); mostrarToast_('No se pudieron leer los recursos: ' + (e.message || e)); return; }
   if (!recs.length) { setEstadoTurnos_('', ''); mostrarToast_('No hay recursos para el PDF.'); return; }
@@ -1014,7 +1435,7 @@ async function generarPdfPanoramaTurnos_(todas) {
   for (let i = 1; i <= nPag; i++) {
     doc.setPage(i);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(148, 163, 184);
-    doc.text('SIG Copamiento Territorial · Calendario de Turnos · «Días T» = días de turno del recurso en el mes', M, H - 4);
+    doc.text('Copamiento Territorial · Calendario de Turnos · «Días T» = días de turno del recurso en el mes', M, H - 4);
     doc.text('Hoja ' + i + ' de ' + nPag, W - M, H - 4, { align: 'right' });
   }
   const etq = todas ? 'todas' : normalizarTextoTurnos_(state.turnosArea || 'area').toUpperCase().replace(/[^\w.-]+/g, '_');
@@ -1089,7 +1510,7 @@ async function generarPdfTurnosMensual_() {
     }
     // Pie
     doc.setFontSize(8); doc.setTextColor(100, 116, 139);
-    doc.text('T = en turno · L = libre · — = antes de la fecha de inicio de operación. Generado el ' + formatoFechaCorta_(fechaISO_(new Date())) + ' · SIG Copamiento Territorial.', M, 287);
+    doc.text('T = en turno · L = libre · — = antes de la fecha de inicio de operación. Generado el ' + formatoFechaCorta_(fechaISO_(new Date())) + ' · Copamiento Territorial.', M, 287);
     doc.text('Hoja ' + (idx + 1) + ' de ' + recs.length, W - M, 287, { align: 'right' });
     doc.setTextColor(15, 23, 42);
   });
@@ -1125,7 +1546,8 @@ state.seg = { mes: null, recursos: [], turnos: {}, ultima: {}, responsables: {},
 function iniciarListenersSeguimiento_() {
   const re = () => renderSeguimientoTurnos_();
   document.getElementById('seg-subg').addEventListener('change', () => { state.seg.areaSel = ''; poblarFiltrosSeguimiento_(); re(); });
-  document.getElementById('seg-area').addEventListener('change', re);
+  document.getElementById('seg-area').addEventListener('change', () => { poblarSectorSeguimiento_(); re(); });
+  document.getElementById('seg-sector').addEventListener('change', re);
   document.getElementById('seg-estado').addEventListener('change', re);
   const mover = (n) => { const b = state.seg.mes; state.seg.mes = new Date(b.getFullYear(), b.getMonth() + n, 1); cargarSeguimientoTurnos_(); };
   document.getElementById('seg-prev').addEventListener('click', () => mover(-1));
@@ -1136,14 +1558,14 @@ function iniciarListenersSeguimiento_() {
     const ir = e.target.closest('[data-seg-ir]');
     if (ir) { irAlCalendarioDesdeSeguimiento_(ir.dataset.segArea, ir.dataset.segIr); return; }
     const fila = e.target.closest('[data-seg-area-fila]');
-    if (fila) { const a = fila.dataset.segAreaFila; document.getElementById('seg-area').value = document.getElementById('seg-area').value === a ? '' : a; re(); }
+    if (fila) { const a = fila.dataset.segAreaFila; document.getElementById('seg-area').value = document.getElementById('seg-area').value === a ? '' : a; poblarSectorSeguimiento_(); re(); }
   });
 }
 function irAlCalendarioDesdeSeguimiento_(area, idRec) {
   // Abre el calendario en el área, el mes evaluado y el recurso (filtro por clave radial)
-  const areas = (state.perfil.perfil === 'Administrador' ? (state.areasCatalogo || []) : (state.misAreasIds || []));
+  const areas = turnosMisAreas_();
   state.turnosArea = areas.find(a => areaClave_(a) === areaClave_(area)) || area;
-  state.turnosFiltroTipo = ''; state.turnosFiltroRecurso = idRec || ''; document.getElementById('turnos-tipo-select').value = '';
+  state.turnosFiltroTipo = ''; state.turnosFiltroRecurso = idRec || ''; state.turnosFiltroSector = ''; document.getElementById('turnos-tipo-select').value = '';
   state.turnosVista = 'mes'; state.turnosFechaBase = new Date(state.seg.mes);
   document.getElementById('turnos-area-select').value = state.turnosArea;
   cambiarModoTurnos_('cal');
@@ -1155,8 +1577,8 @@ async function cargarSeguimientoTurnos_() {
   document.getElementById('seg-mes-label').textContent = TURNOS_MESES[mes.getMonth()] + ' ' + mes.getFullYear();
   cont.innerHTML = '<div class="turnos-vacio">Cargando recursos y turnos…</div>';
   try {
-    const esAdmin = state.perfil && state.perfil.perfil === 'Administrador';
-    const areas = esAdmin ? (state.areasCatalogo || []) : (state.misAreasIds || []);
+    await turnosCargarAreaHom_();
+    const areas = turnosMisAreas_();   // 12-12-2026: Jefe / GRT solo sus áreas (id o nombre); Admin todas
     if (!state.seg.recursos.length) {
       const { data, error } = await recursosDeAreas_(areas, 'id');
       if (error) throw error;
@@ -1200,6 +1622,12 @@ function poblarFiltrosSeguimiento_() {
   const vA = sA.value;
   sA.innerHTML = '<option value="">Todas las áreas</option>' + areas.map(a => '<option value="' + escapeHtml_(a) + '">' + escapeHtml_(a) + '</option>').join('');
   sA.value = areas.includes(vA) ? vA : '';
+  poblarSectorSeguimiento_();
+}
+/** 🧩 Sectores del área elegida en el Seguimiento (sin área: deshabilitado). */
+function poblarSectorSeguimiento_() {
+  const fA = document.getElementById('seg-area').value, sec = document.getElementById('seg-sector');
+  turnosPoblarSector_('seg-sector', state.seg.recursos.filter(r => r.area === fA), sec ? sec.value : '', !!fA);
 }
 function estadoSeguimiento_(r) {
   const ini = inicioRecursoISO_(r);
@@ -1210,8 +1638,9 @@ function estadoSeguimiento_(r) {
 function renderSeguimientoTurnos_() {
   const cont = document.getElementById('turnos-seguimiento');
   const fS = document.getElementById('seg-subg').value, fA = document.getElementById('seg-area').value, fE = document.getElementById('seg-estado').value;
+  const fSec = fA ? document.getElementById('seg-sector').value : '';
   const base = state.seg.recursos.filter(r => (!fS || r.subgerencia === fS));
-  const enArea = base.filter(r => !fA || r.area === fA);
+  const enArea = base.filter(r => (!fA || r.area === fA) && (!fSec || turnosSectorClave_(r) === fSec));
   const lista = enArea.filter(r => !fE || estadoSeguimiento_(r) === fE);
   const ETQ = { pendiente: '🔴 Falta actualizar', al_dia: '🟢 Al día', no_inicia: '⏳ Aún no inicia', sin_inicio: '⚪ Sin fecha de inicio' };
   const cuenta = rs => { const c = { pendiente: 0, al_dia: 0, no_inicia: 0, sin_inicio: 0 }; rs.forEach(r => c[estadoSeguimiento_(r)]++); return c; };
@@ -1242,7 +1671,8 @@ function renderSeguimientoTurnos_() {
   const orden = { pendiente: 0, sin_inicio: 1, al_dia: 2, no_inicia: 3 };
   const det = lista.slice().sort((a, b) => orden[estadoSeguimiento_(a)] - orden[estadoSeguimiento_(b)] || String(a.area).localeCompare(String(b.area), 'es') ||
     String(claveRecurso_(a)).localeCompare(String(claveRecurso_(b)), 'es', { numeric: true }));
-  html += '<div class="seg-card"><h3>📻 Recursos' + (fA ? ' de ' + escapeHtml_(fA) : '') + ' <small style="font-weight:600;color:var(--text-tertiary);">' + det.length + '</small></h3><div class="seg-scroll"><table class="seg-tabla"><thead><tr>' +
+  const secTxt = turnosSectorTxt_(state.seg.recursos.filter(r => r.area === fA), fSec);
+  html += '<div class="seg-card"><h3>📻 Recursos' + (fA ? ' de ' + escapeHtml_(fA) : '') + (secTxt ? ' · 🧩 Sector ' + escapeHtml_(secTxt) : '') + ' <small style="font-weight:600;color:var(--text-tertiary);">' + det.length + '</small></h3><div class="seg-scroll"><table class="seg-tabla"><thead><tr>' +
     '<th>Clave radial</th><th>Tipo</th><th>Área</th><th>Sector</th><th>Inicio</th><th>Días de turno en el mes</th><th>Última actualización</th><th>Estado</th><th></th></tr></thead><tbody>' +
     det.map(r => { const e = estadoSeguimiento_(r);
       return '<tr><td><b>📻 ' + escapeHtml_(claveRecurso_(r) || 'Sin clave') + '</b> <small style="color:var(--text-tertiary);">' + escapeHtml_(r.codigo_ref || '') + '</small></td>' +
@@ -1290,13 +1720,20 @@ function semCuenta_(rs, iso) {
 }
 function semRecursosFiltrados_() {
   const fS = document.getElementById('sem-subg').value, fA = document.getElementById('sem-area').value;
-  return (state.sem.recursos || []).filter(r => (!fS || r.subgerencia === fS) && (!fA || r.area === fA));
+  const fSec = fA ? document.getElementById('sem-sector').value : '';
+  return (state.sem.recursos || []).filter(r => (!fS || r.subgerencia === fS) && (!fA || r.area === fA) && (!fSec || turnosSectorClave_(r) === fSec));
+}
+/** 🧩 Sectores del área elegida en Semana por tipo (sin área: deshabilitado). */
+function poblarSectorSemana_() {
+  const fA = document.getElementById('sem-area').value, sec = document.getElementById('sem-sector');
+  turnosPoblarSector_('sem-sector', (state.sem.recursos || []).filter(r => r.area === fA), sec ? sec.value : '', !!fA);
 }
 
 function iniciarListenersSemanaTipo_() {
   const re = () => renderSemanaTipo_();
   document.getElementById('sem-subg').addEventListener('change', () => { poblarFiltrosSemana_(); re(); });
-  document.getElementById('sem-area').addEventListener('change', re);
+  document.getElementById('sem-area').addEventListener('change', () => { poblarSectorSemana_(); re(); });
+  document.getElementById('sem-sector').addEventListener('change', re);
   const mover = (n) => { const d = new Date(state.sem.lunes); d.setDate(d.getDate() + 7 * n); state.sem.lunes = d; cargarSemanaTipo_(); };
   document.getElementById('sem-prev').addEventListener('click', () => mover(-1));
   document.getElementById('sem-next').addEventListener('click', () => mover(1));
@@ -1307,7 +1744,7 @@ function iniciarListenersSemanaTipo_() {
     // 📊 Cuadro de estado: botones que mueven los mismos filtros de arriba (subgerencia / área) y el tipo del cuadro
     const cS = e.target.closest('[data-semc-subg]'), cA = e.target.closest('[data-semc-area]'), cT = e.target.closest('[data-semc-tipo]');
     if (cS) { document.getElementById('sem-subg').value = cS.dataset.semcSubg; document.getElementById('sem-area').value = ''; poblarFiltrosSemana_(); re(); return; }
-    if (cA) { document.getElementById('sem-area').value = cA.dataset.semcArea; re(); return; }
+    if (cA) { document.getElementById('sem-area').value = cA.dataset.semcArea; poblarSectorSemana_(); re(); return; }
     if (cT) { state.sem.tipoCuadro = cT.dataset.semcTipo; re(); return; }
     const fila = e.target.closest('[data-sem-tipo]');
     if (!fila) return;
@@ -1326,8 +1763,8 @@ async function cargarSemanaTipo_() {
   cont.innerHTML = '<div class="turnos-vacio">Cargando recursos y turnos de la semana…</div>';
   try {
     if (!state.sem.recursos) {
-      const esAdmin = state.perfil && state.perfil.perfil === 'Administrador';
-      const areas = esAdmin ? (state.areasCatalogo || []) : (state.misAreasIds || []);
+      await turnosCargarAreaHom_();
+      const areas = turnosMisAreas_();   // 12-12-2026: Jefe / GRT solo sus áreas (id o nombre); Admin todas
       const { data, error } = await recursosDeAreas_(areas, 'id');
       if (error) throw error;
       state.sem.recursos = (data || []).filter(r => esRecursoSupervisado_(r.id));   // Supervisor (SQL 195): su empresa
@@ -1358,6 +1795,7 @@ function poblarFiltrosSemana_() {
   const vA = sA.value;
   sA.innerHTML = '<option value="">Todas las áreas</option>' + areas.map(x => '<option value="' + escapeHtml_(x) + '">' + escapeHtml_(x) + '</option>').join('');
   sA.value = areas.includes(vA) ? vA : '';
+  poblarSectorSemana_();
 }
 
 function renderSemanaTipo_() {
@@ -1472,11 +1910,11 @@ function descargarSemanaTipo_() {
   const largo = [['Tipo de recurso', 'Fecha', 'Día', 'Total', 'Activos', 'Con turno', 'Libre', 'Sin turno']];
   tipos.forEach(t => { const rs = recs.filter(r => (r.tipo_recurso || 'Sin tipo') === t);
     isos.forEach(iso => { const x = semCuenta_(rs, iso); largo.push([aTitulo_(t), formatoFechaCorta_(iso), SEM_DIAS[parseISOLocal_(iso).getDay()], x.total, x.act, x.tur, x.lib, x.sin]); }); });
-  const detalle = [['Subgerencia', 'Área', 'Tipo de recurso', 'Clave radial', 'ID', 'Inicio de operación'].concat(isos.map(semDiaTxt_), ['Días con turno'])];
+  const detalle = [['Subgerencia', 'Área', 'Sector', 'Tipo de recurso', 'Clave radial', 'ID', 'Inicio de operación'].concat(isos.map(semDiaTxt_), ['Días con turno'])];
   recs.slice().sort((x, y) => compararTipoRecurso_(x.tipo_recurso, y.tipo_recurso) || String(x.area || '').localeCompare(String(y.area || ''), 'es') ||
     String(claveRecurso_(x) || '~').localeCompare(String(claveRecurso_(y) || '~'), 'es', { numeric: true })).forEach(r => {
     const est = isos.map(iso => semEstado_(r, iso));
-    detalle.push([r.subgerencia || '', r.area || '', aTitulo_(r.tipo_recurso || 'Sin tipo'), claveRecurso_(r) || '', r.codigo_ref || '',
+    detalle.push([r.subgerencia || '', r.area || '', turnosSectorEtq_(r), aTitulo_(r.tipo_recurso || 'Sin tipo'), claveRecurso_(r) || '', r.codigo_ref || '',
       inicioRecursoISO_(r) ? formatoFechaCorta_(inicioRecursoISO_(r)) : 'Sin fecha'].concat(est.map(e => SEM_ETQ[e]), [est.filter(e => e === 'tur').length]));
   });
   const wb = XLSX.utils.book_new();
@@ -1485,7 +1923,10 @@ function descargarSemanaTipo_() {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(largo), 'Tipo y día');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(detalle), 'Detalle por recurso');
   const fA = document.getElementById('sem-area').value, fS = document.getElementById('sem-subg').value;
-  const sufijo = fA ? '_' + normalizarBusqueda_(fA).toUpperCase().replace(/[^\w.-]+/g, '_') : fS ? '_' + fS : '';
+  const fSec = fA ? document.getElementById('sem-sector').value : '';
+  const secTxt = turnosSectorTxt_((state.sem.recursos || []).filter(r => r.area === fA), fSec);
+  const sufijo = (fA ? '_' + normalizarBusqueda_(fA).toUpperCase().replace(/[^\w.-]+/g, '_') : fS ? '_' + fS : '') +
+    (secTxt ? '_SECTOR_' + normalizarBusqueda_(secTxt).toUpperCase().replace(/[^\w.-]+/g, '_') : '');
   XLSX.writeFile(wb, 'turnos_semana_' + isos[0] + sufijo + '.xlsx');
 }
 

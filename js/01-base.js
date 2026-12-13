@@ -199,12 +199,306 @@ function localidadLineas_(nombre) {
   for (let i = 0; i < t.length; i++) if (t[i] === ' ' && (corte < 0 || Math.abs(i - medio) < Math.abs(corte - medio))) corte = i;
   return [t.slice(0, corte), t.slice(corte + 1)];
 }
-/** Enciende / apaga las etiquetas de localidades en un mapa (una capa por mapa, guardada en m._locCapa). */
+/** Enciende / apaga las etiquetas de localidades en un mapa (una capa por mapa, guardada en m._locCapa) y, con ellas,
+ *  los caminos con nombre (m._camCapa). */
 function localidadesEnMapa_(m, on, omitir) {
   if (!m) return;
   if (on && m._locCapa && m._locCapa._omitir !== (omitir || '')) { if (m.hasLayer(m._locCapa)) m.removeLayer(m._locCapa); m._locCapa = null; }
   if (on) { if (!m._locCapa) m._locCapa = new CapaLocalidades_(omitir); if (!m.hasLayer(m._locCapa)) m._locCapa.addTo(m); }
   else if (m._locCapa && m.hasLayer(m._locCapa)) m.removeLayer(m._locCapa);
+  if (on) { if (!m._camCapa) m._camCapa = new CapaCaminos_(); if (!m.hasLayer(m._camCapa)) m._camCapa.addTo(m); }
+  else if (m._camCapa && m.hasLayer(m._camCapa)) m.removeLayer(m._camCapa);
+}
+
+/* ============ 🛣️ NOMBRES DE CAMINOS (OpenStreetMap, 12-12-2026) ============
+ * Como mapcarta.com: «Camino Chol Chol - Quelche», «Camino Los Boldos - Boldoche»… escritos a lo largo del camino. Datos en
+ * `datos/caminos/` (generados por _material_apoyo/caminos_osm/generar_caminos.js): indice.js + un archivo por celda de 1° (c_LON_LAT.js,
+ * formato { n:[nombres], w:[[id, iNombre, clase, coords]] }, coords en 1e-5° con diferencias). Solo se bajan las celdas de la vista y
+ * solo desde CAM_ZMIN. Las líneas se dibujan solo para los caminos menores (el topográfico ya trae carreteras y rutas). */
+// Zoom desde el que se escribe el nombre de cada clase: a autopista/troncal, p primaria, s secundaria, t terciaria, u sin clasificar, k huella.
+// Sin calles urbanas: el topográfico ya las escribe (se tapaban).
+const CAM_ZMIN = { a: 12, p: 12, s: 12, t: 13, u: 13, k: 14 };
+const CAM_ZLINEA = { u: 13, k: 13 };      // clases cuya línea se dibuja (y desde qué zoom)
+const CAM_ORDEN = 'apstuk';
+// Nombres de calles de ciudad: el topográfico ya los escribe (se duplicaban «Avenida Alemania»…); se omiten
+const CAM_URBANO = /^(avenida|av\.|calle|pasaje|psje\.?|diagonal|costanera|boulevard|bulevar|alameda)\s/i;
+// Cerca de ciudades (3 km) y pueblos (1,5 km) de datos/localidades_osm.js solo se escriben rutas y caminos («Valdivia», «Freire» son calles)
+const CAM_RURAL = /^(ruta|camino|carretera|autopista|acceso|by ?pass)\b/i;
+const CAM_RADIO_URBANO = { c: 3000, t: 1500 };
+const CAM_FS = 11, CAM_MAX = 260, CAM_PASO = 380;   // tamaño de letra, máx. de nombres en pantalla, px entre repeticiones
+const CAM_ATRIB = 'Caminos &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+const camCeldas_ = new Map();   // celda -> promesa de [{ id, nombre, clase, ll:[[lat,lng]…], b:[s,w,n,e] }]
+let camIndice_ = null;
+/** Carga un archivo de datos como <script> (funciona también con file://, donde fetch de archivos locales está bloqueado). */
+function cargarScriptDatos_(src) {
+  return new Promise((ok, mal) => {
+    const s = document.createElement('script');
+    s.src = src; s.async = true;
+    s.onload = () => ok();
+    s.onerror = () => { s.remove(); mal(new Error('no se encontró ' + src)); };
+    document.head.appendChild(s);
+  });
+}
+function caminosIndice_() {
+  if (!camIndice_) {
+    camIndice_ = (window.CAMINOS_OSM_INDICE ? Promise.resolve() : cargarScriptDatos_('datos/caminos/indice.js'))
+      .then(() => new Set((window.CAMINOS_OSM_INDICE && window.CAMINOS_OSM_INDICE.celdas) || []))
+      .catch(e => {
+        console.warn('[caminos] sin índice:', e); camIndice_ = null;
+        if (typeof mostrarToast_ === 'function') mostrarToast_('No se pudieron cargar los nombres de caminos (falta datos/caminos/).', 'error');
+        return new Set();
+      });
+  }
+  return camIndice_;
+}
+function caminosCelda_(k) {
+  if (!camCeldas_.has(k)) {
+    camCeldas_.set(k, cargarScriptDatos_('datos/caminos/c_' + k + '.js').then(() => {
+      const d = (window.CAMINOS_OSM || {})[k];
+      if (!d) return [];
+      const out = d.w.map(w => {
+        const c = w[3], ll = [];
+        let x = c[0], y = c[1], s = 90, n = -90, o = 180, e = -180;
+        for (let i = 0; i < c.length; i += 2) {
+          if (i) { x += c[i]; y += c[i + 1]; }
+          const lat = y / 1e5, lng = x / 1e5;
+          ll.push([lat, lng]);
+          if (lat < s) s = lat; if (lat > n) n = lat; if (lng < o) o = lng; if (lng > e) e = lng;
+        }
+        return { id: w[0], nombre: d.n[w[1]], clase: w[2], ll, b: [s, o, n, e] };
+      });
+      delete window.CAMINOS_OSM[k];   // ya decodificado: no guardar dos copias
+      return camUnirTramos_(out);
+    }).catch(e => { console.warn('[caminos] celda ' + k + ':', e); camCeldas_.delete(k); return []; }));
+  }
+  return camCeldas_.get(k);
+}
+const CapaCaminos_ = L.Layer.extend({
+  onAdd(m) {
+    this._m = m;
+    if (!m.getPane('caminosPane')) {
+      const p = m.createPane('caminosPane'); p.style.zIndex = 250; p.style.pointerEvents = 'none';   // sobre el mapa base (200), bajo todo lo demás
+      const q = m.createPane('caminosEtqPane'); q.style.zIndex = 445; q.style.pointerEvents = 'none'; // bajo los nombres de localidades (450)
+    }
+    this._rend = L.canvas({ pane: 'caminosPane', padding: 0.3 });
+    this._g = L.layerGroup().addTo(m);
+    // Nombres = texto SVG que sigue la curva del camino (textPath), en un <svg> del tamaño de la vista
+    this._svg = document.createElementNS(SVG_NS_, 'svg');
+    this._svg.setAttribute('class', 'cam-svg');
+    m.getPane('caminosEtqPane').appendChild(this._svg);
+    m.on('moveend', this._pintar, this);
+    m.on('zoomstart', this._ocultar, this);
+    if (m.attributionControl) m.attributionControl.addAttribution(CAM_ATRIB);
+    this._pintar();
+  },
+  onRemove(m) {
+    m.off('moveend', this._pintar, this);
+    m.off('zoomstart', this._ocultar, this);
+    if (this._g) m.removeLayer(this._g);
+    if (this._svg) this._svg.remove();
+    if (m.attributionControl) m.attributionControl.removeAttribution(CAM_ATRIB);
+    this._m = this._g = this._svg = null;
+  },
+  _ocultar() { if (this._svg) this._svg.style.display = 'none'; },   // durante la animación del zoom (se redibuja al terminar)
+  _pintar() {
+    const m = this._m; if (!m) return;
+    const z = m.getZoom(), turno = (this._turno = (this._turno || 0) + 1);
+    if (z < Math.min(...Object.values(CAM_ZMIN))) { this._g.clearLayers(); this._svg.replaceChildren(); return; }
+    const b = m.getBounds().pad(0.1);
+    caminosIndice_().then(ind => {
+      const celdas = [];
+      for (let x = Math.floor(b.getWest()); x <= Math.floor(b.getEast()); x++)
+        for (let y = Math.floor(b.getSouth()); y <= Math.floor(b.getNorth()); y++) if (ind.has(x + '_' + y)) celdas.push(x + '_' + y);
+      return Promise.all(celdas.map(caminosCelda_));
+    }).then(listas => {
+      if (!this._m || turno !== this._turno) return;   // el mapa se movió mientras cargaba: manda el último
+      this._dibujar(listas, z, b);
+    });
+  },
+  _dibujar(listas, z, b) {
+    const m = this._m, s = b.getSouth(), n = b.getNorth(), w = b.getWest(), e = b.getEast();
+    const vistos = new Set(), cand = [], lineas = {};
+    for (const lista of listas) for (const c of lista) {
+      if (vistos.has(c.id) || c.b[2] < s || c.b[0] > n || c.b[3] < w || c.b[1] > e) continue;
+      vistos.add(c.id);
+      if (z >= (CAM_ZLINEA[c.clase] || 99)) (lineas[c.clase] = lineas[c.clase] || []).push(c.ll);
+      if (z >= (CAM_ZMIN[c.clase] || 99) && !CAM_URBANO.test(c.nombre)) cand.push(c);
+    }
+    // Líneas: una multilínea por clase, con borde gris y relleno blanco (como mapcarta)
+    this._g.clearLayers();
+    const anchoK = z >= 15 ? 3 : 2, ancho = z >= 15 ? 5 : 3.5;
+    Object.keys(lineas).forEach(cl => {
+      const an = cl === 'k' ? anchoK : ancho;
+      L.polyline(lineas[cl], { renderer: this._rend, color: '#A1A1AA', weight: an + 1.6, opacity: 0.8, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(this._g);
+      L.polyline(lineas[cl], { renderer: this._rend, color: '#FFFFFF', weight: an, opacity: 1, interactive: false, lineCap: 'round', lineJoin: 'round',
+        dashArray: cl === 'k' ? '6 4' : null }).addTo(this._g);
+    });
+    // Nombres siguiendo la curva del camino (como mapcarta), sin traslapes y sin repetir el mismo nombre cerca.
+    // Cada nombre ocupa una «cinta» de cajitas a lo largo de su tramo: así dos nombres en curvas vecinas no se pisan.
+    cand.sort((a, c) => CAM_ORDEN.indexOf(a.clase) - CAM_ORDEN.indexOf(c.clase));
+    const CELDA = 48, grid = new Map(), porNombre = new Map(), elegidas = [];
+    const tam = m.getSize(), DESPLAZ = [0, 45, -45, 90, -90, 140, -140, 200, -200];
+    const urbes = (locDatos_ || []).filter(r => CAM_RADIO_URBANO[r[3]] && r[1] > s - 0.05 && r[1] < n + 0.05 && r[0] > w - 0.05 && r[0] < e + 0.05)
+      .map(r => [L.latLng(r[1], r[0]), CAM_RADIO_URBANO[r[3]]]);
+    const enUrbe = (pc) => { if (!urbes.length) return false; const ll = m.containerPointToLatLng(pc); return urbes.some(u => ll.distanceTo(u[0]) < u[1]); };
+    const choca = (cajas) => cajas.some(cj => {
+      const gx = Math.floor(cj[0] / CELDA), gy = Math.floor(cj[1] / CELDA);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const l = grid.get((gx + dx) + ',' + (gy + dy));
+        if (l && l.some(o => !(cj[2] < o[0] || cj[0] > o[2] || cj[3] < o[1] || cj[1] > o[3]))) return true;
+      }
+      return false;
+    });
+    for (const c of cand) {
+      if (elegidas.length >= CAM_MAX) break;
+      const pts = c.ll.map(p => m.latLngToContainerPoint(p));
+      const acum = [0];
+      for (let i = 1; i < pts.length; i++) acum.push(acum[i - 1] + pts[i].distanceTo(pts[i - 1]));
+      const largo = acum[acum.length - 1], ancho = camAnchoTexto_(c.nombre) + 8;
+      if (largo < ancho + 6) continue;
+      const nRep = Math.max(1, Math.floor(largo / CAM_PASO));
+      for (let r = 0; r < nRep && elegidas.length < CAM_MAX; r++) {
+        const base = largo * (r + 0.5) / nRep;
+        for (const off of DESPLAZ) {   // si el centro del tramo no sirve (muy curvo o tapado), se prueba un poco antes / después
+          const d = base + off, d0 = d - ancho / 2, d1 = d + ancho / 2;
+          if (d0 < 0 || d1 > largo) continue;
+          const pc = camPuntoEn_(pts, acum, d);
+          if (!pc || pc.x < 0 || pc.y < 0 || pc.x > tam.x || pc.y > tam.y) continue;
+          const mismos = porNombre.get(c.nombre) || [];
+          if (mismos.some(q => q.distanceTo(pc) < CAM_PASO * 0.7)) break;
+          if (!CAM_RURAL.test(c.nombre) && enUrbe(pc)) continue;   // calle de ciudad: ya viene escrita en el mapa
+          let sub = camSubruta_(pts, acum, d0, d1);
+          if (!camCurvaLegible_(sub, ancho)) continue;
+          if (sub[sub.length - 1].x < sub[0].x) sub.reverse();   // que se lea de izquierda a derecha (nunca de cabeza)
+          const cajas = [];
+          const sa = [0]; for (let i = 1; i < sub.length; i++) sa.push(sa[i - 1] + sub[i].distanceTo(sub[i - 1]));
+          for (let t = 0; t <= sa[sa.length - 1]; t += 8) { const p = camPuntoEn_(sub, sa, t); cajas.push([p.x - 7, p.y - 7, p.x + 7, p.y + 7]); }
+          if (choca(cajas)) continue;
+          cajas.forEach(cj => { const k = Math.floor(cj[0] / CELDA) + ',' + Math.floor(cj[1] / CELDA); (grid.get(k) || grid.set(k, []).get(k)).push(cj); });
+          mismos.push(pc); porNombre.set(c.nombre, mismos);
+          elegidas.push([camSuavizar_(sub), c.nombre]);
+          break;
+        }
+      }
+    }
+    // Dibujo: <svg> del tamaño de la vista, ubicado en coordenadas de capa (se mueve solo al arrastrar el mapa)
+    const svg = this._svg, uid = L.stamp(this), o = m.containerPointToLayerPoint([0, 0]);
+    svg.replaceChildren();
+    L.DomUtil.setPosition(svg, o);
+    svg.setAttribute('width', tam.x); svg.setAttribute('height', tam.y);
+    svg.setAttribute('viewBox', '0 0 ' + tam.x + ' ' + tam.y);
+    const defs = document.createElementNS(SVG_NS_, 'defs');
+    svg.appendChild(defs);
+    elegidas.forEach(([sub, nombre], i) => {
+      const id = 'camp-' + uid + '-' + i;
+      const path = document.createElementNS(SVG_NS_, 'path');
+      path.setAttribute('id', id);
+      path.setAttribute('d', 'M' + sub.map(p => p.x.toFixed(1) + ' ' + p.y.toFixed(1)).join(' L'));
+      defs.appendChild(path);
+      const txt = document.createElementNS(SVG_NS_, 'text');
+      txt.setAttribute('class', 'cam-txt');
+      txt.setAttribute('dy', '0.35em');
+      const tp = document.createElementNS(SVG_NS_, 'textPath');
+      tp.setAttribute('href', '#' + id);
+      tp.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#' + id);
+      tp.setAttribute('startOffset', '50%');
+      tp.setAttribute('text-anchor', 'middle');
+      tp.textContent = nombre;   // texto plano (sin HTML)
+      txt.appendChild(tp);
+      svg.appendChild(txt);
+    });
+    svg.style.display = '';
+  },
+});
+const SVG_NS_ = 'http://www.w3.org/2000/svg';
+/** OpenStreetMap corta un mismo camino en muchos tramos (puentes, cambios de carpeta…): se unen los que siguen con el mismo nombre
+ *  y clase (el fin de uno = el inicio de otro, en cualquier sentido) para que el nombre tenga espacio también en las curvas. */
+function camUnirTramos_(lista) {
+  const clave = (p) => p[0].toFixed(5) + ',' + p[1].toFixed(5);
+  const porNombre = new Map();
+  lista.forEach(c => { const g = c.nombre + '|' + c.clase; (porNombre.get(g) || porNombre.set(g, []).get(g)).push(c); });
+  const out = [];
+  porNombre.forEach(grupo => {
+    if (grupo.length === 1) { out.push(grupo[0]); return; }
+    const extremos = new Map();   // punto -> tramos que empiezan o terminan ahí
+    grupo.forEach(c => [clave(c.ll[0]), clave(c.ll[c.ll.length - 1])].forEach(k => (extremos.get(k) || extremos.set(k, []).get(k)).push(c)));
+    const usado = new Set();
+    const siguiente = (k) => { const l = extremos.get(k); return l && l.length === 2 ? l.find(x => !usado.has(x)) : null; };   // solo uniones simples (sin cruces)
+    grupo.forEach(c => {
+      if (usado.has(c)) return;
+      usado.add(c);
+      let ll = c.ll.slice(), ids = [c.id];
+      for (let lado = 0; lado < 2; lado++) {   // alargar por el final y después por el inicio
+        let n;
+        while ((n = siguiente(clave(ll[ll.length - 1])))) {
+          usado.add(n); ids.push(n.id);
+          const seg = clave(n.ll[0]) === clave(ll[ll.length - 1]) ? n.ll : n.ll.slice().reverse();
+          ll = ll.concat(seg.slice(1));
+        }
+        ll.reverse();
+      }
+      let s = 90, nn = -90, o = 180, e = -180;
+      ll.forEach(p => { if (p[0] < s) s = p[0]; if (p[0] > nn) nn = p[0]; if (p[1] < o) o = p[1]; if (p[1] > e) e = p[1]; });
+      out.push({ id: Math.min(...ids), nombre: c.nombre, clase: c.clase, ll, b: [s, o, nn, e] });
+    });
+  });
+  return out;
+}
+const camAnchos_ = new Map();
+/** Ancho en px del nombre con la letra de las etiquetas (medido una vez con un canvas). */
+function camAnchoTexto_(t) {
+  if (!camAnchos_.has(t)) {
+    const cx = camAnchoTexto_._cx || (camAnchoTexto_._cx = document.createElement('canvas').getContext('2d'));
+    cx.font = '500 ' + CAM_FS + 'px Inter, system-ui, sans-serif';
+    camAnchos_.set(t, cx.measureText(t).width + t.length * 0.2);
+  }
+  return camAnchos_.get(t);
+}
+/** Trozo de la polilínea entre las distancias d0 y d1 (px), con los extremos interpolados. */
+function camSubruta_(pts, acum, d0, d1) {
+  const out = [camPuntoEn_(pts, acum, d0)];
+  for (let i = 1; i < pts.length - 1; i++) if (acum[i] > d0 && acum[i] < d1) out.push(pts[i]);
+  out.push(camPuntoEn_(pts, acum, d1));
+  return out;
+}
+/** ¿Se puede escribir sobre este trozo? Curvas suaves sí; codos cerrados o zigzag no (las letras se montarían). */
+function camCurvaLegible_(sub, ancho) {
+  if (sub[0].distanceTo(sub[sub.length - 1]) < ancho * 0.6) return false;
+  let total = 0, prev = null;
+  for (let i = 1; i < sub.length; i++) {
+    if (sub[i].distanceTo(sub[i - 1]) < 1.5) continue;
+    const a = Math.atan2(sub[i].y - sub[i - 1].y, sub[i].x - sub[i - 1].x);
+    if (prev !== null) {
+      let g = Math.abs(a - prev); if (g > Math.PI) g = 2 * Math.PI - g;
+      if (g > Math.PI / 4) return false;   // codo de más de 45°
+      total += g;
+    }
+    prev = a;
+  }
+  return total < Math.PI * 0.6;   // giro total menor a ~108°
+}
+/** Suaviza las esquinas (Chaikin, 2 pasadas) para que el texto doble parejo. */
+function camSuavizar_(sub) {
+  let p = sub;
+  for (let k = 0; k < 2 && p.length > 2; k++) {
+    const q = [p[0]];
+    for (let i = 0; i < p.length - 1; i++) {
+      const a = p[i], b = p[i + 1];
+      if (i > 0) q.push(L.point(a.x * 0.75 + b.x * 0.25, a.y * 0.75 + b.y * 0.25));
+      if (i < p.length - 2) q.push(L.point(a.x * 0.25 + b.x * 0.75, a.y * 0.25 + b.y * 0.75));
+    }
+    q.push(p[p.length - 1]);
+    p = q;
+  }
+  return p;
+}
+/** Punto a la distancia `d` (px) a lo largo de la polilínea `pts` (acum = distancias acumuladas); null si cae fuera. */
+function camPuntoEn_(pts, acum, d) {
+  if (d < 0 || d > acum[acum.length - 1]) return null;
+  let i = 1;
+  while (i < acum.length - 1 && acum[i] < d) i++;
+  const t = (d - acum[i - 1]) / ((acum[i] - acum[i - 1]) || 1);
+  return L.point(pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t);
 }
 /** Mapa base que sigue a `actual` en el círculo de cambio de mapa (Mapa → Satélite → Localidades → Mapa). */
 function siguienteBase_(actual) {

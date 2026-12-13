@@ -6,6 +6,62 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-12-ppa-catalogos', fecha: '12-12-2026', titulo: 'PPA: crear Acción general y Grupo / Plan',
+    items: [
+      { ico: '➕', t: 'Nueva Acción general o Grupo / Plan al agregar una acción', perfiles: ['admin'],
+        d: 'En 📋 PPA › ➕ Agregar acción, las listas «Acción general» y «Grupo / plan» traen la opción <b>➕ Nueva…</b>. Escribes el nombre y con ' +
+           '<b>✅ Crear</b> queda con el siguiente ID correlativo (AG-## o GP-##), que se muestra antes de crearlo. Si ya existe uno con el mismo nombre, ' +
+           'se elige ese y no se duplica. Además, el grupo GP-11 quedó unido en GP-10 y su código no se vuelve a usar.' },
+      { ico: '🎯', t: 'Metas por fecha: avance de cada meta y encabezado fijo', perfiles: ['admin', 'subgerente', 'jefe', 'grt'],
+        d: 'Bajo cada meta se ve cuánto avance lleva: <b>✅ 2/2</b> cumplida, <b>◐ 1/2</b> con avance, <b>⏳ 0/1</b> programada sin avance aún y ' +
+           '<b>⚠️ 0/1</b> plazo terminado sin cumplir. Pasa el mouse sobre la insignia para ver el plazo y los registros. Al bajar en la grilla, ' +
+           'el encabezado con los meses queda fijo.' },
+    ],
+  },
+  {
+    id: '2026-12-12-nombre-e-icono', fecha: '12-12-2026', titulo: 'Copamiento Territorial: nombre e ícono',
+    items: [
+      { ico: '🖼️', t: 'Nuevo nombre e ícono del sistema',
+        d: 'El sistema pasa a llamarse <b>Copamiento Territorial</b>, igual que el sitio copamientoterritorial.cl. Ahora tiene ícono propio, un pincho con anillos de cobertura, ' +
+           'que se ve en la pestaña del navegador y en los marcadores. El nuevo nombre también aparece en los PDF, KML y reportes.' },
+    ],
+  },
+  {
+    id: '2026-12-12-turnos-sector-y-areas', fecha: '12-12-2026', titulo: 'Turnos: filtro por sector y solo tus áreas',
+    items: [
+      { ico: '🧩', t: 'Filtro por Sector en el Calendario de Turnos', perfiles: ['admin', 'subgerente', 'jefe', 'grt', 'sup'],
+        d: 'En Planificador CMPC › 📅 Turnos, al elegir un área aparece el filtro <b>🧩 Sector</b> con los sectores de esa área (y cuántos recursos tiene cada uno). ' +
+           'Filtra la grilla, los indicadores, las claves radiales y los PDF. También está en 📊 Seguimiento y en 🗓️ Semana por tipo (allí también filtra el Excel, que suma la columna Sector).' },
+      { ico: '🧭', t: 'Turnos y Turnos de Gestores: solo tus áreas', perfiles: ['subgerente', 'jefe', 'grt'],
+        d: 'El 📅 Calendario de Turnos y 👥 Turnos de Gestores muestran solo tus Áreas de Relacionamiento (las asignadas a tu usuario); el Subgerente, las de su subgerencia. ' +
+           'Si te falta un área o ves una que no es tuya, pide al Administrador que revise tu usuario en Administración › Usuarios.' },
+    ],
+  },
+  {
+    id: '2026-12-12-gps-entrega-masiva', fecha: '12-12-2026', titulo: 'GPS: entrega masiva, GPS por empresa y tablero',
+    items: [
+      { ico: '📦', t: 'Entrega masiva de GPS a una empresa', perfiles: ['admin'],
+        d: 'En Planificador CMPC › 📦 Insumos › 🛰️ GPS (y en la App Prevención › 🛰️ GPS), <b>📦 Entrega masiva</b> entrega varios GPS disponibles en un solo paso: ' +
+           'marca un rango (por ejemplo <b>TK-137 al TK-146</b>) o elige las casillas. El supervisor de la empresa queda como contacto y quien recibe por defecto.' },
+      { ico: '🏢', t: 'GPS por empresa y 📊 Tablero por empresa', perfiles: ['admin'],
+        d: '<b>🏢 GPS por empresa</b> muestra los GPS de cada EESS y permite indicar a qué recurso quedó cada uno; la patente y el contacto se completan con lo cargado ' +
+           'en el recurso. <b>📊 Tablero por empresa</b> resume cuántos GPS tiene cada empresa y destaca en rojo los que aún <b>no tienen recurso</b>, para actualizarlos.' },
+      { ico: '🛰️', t: 'Supervisores: GPS de su empresa en la App Bitácora', perfiles: ['admin', 'sup'],
+        d: 'En la App Bitácora, el Supervisor de empresa ve «🛰️ GPS de mi empresa» (en Inicio y en Mi cuenta): cuántos GPS tiene, cuáles están pendientes y a qué recurso ' +
+           'quedó cada uno, y puede asignarlo o cambiarlo (solo a recursos de su empresa en sus áreas).' },
+    ],
+  },
+  {
+    id: '2026-12-12-reporte-turnos-correo', fecha: '12-12-2026', titulo: 'Reporte de turnos de gestores para correo',
+    items: [
+      { ico: '✉️', t: 'Turnos de las Áreas de Relacionamiento, listos para el correo', perfiles: ['admin'],
+        d: 'En Planificador CMPC › 👥 Turnos de Gestores, el botón <b>✉️ Reporte para correo</b> arma en UN solo correo el <b>fin de semana completo</b> ' +
+           '(sábado y domingo, y el feriado pegado si es fin de semana largo) o un solo día: Área de Relacionamiento · Día · Colega de turno · Teléfono · Correo, ' +
+           'con la Subgerencia Norte y Sur en su orden. Las áreas sin turnos cargados dicen «No ha iniciado turno». <b>📋 Copiar reporte</b> y pegar en Outlook ' +
+           'o Gmail mantiene la tabla; también se copia el asunto con las fechas o el reporte como texto.' },
+    ],
+  },
+  {
     id: '2026-12-10-insumos-gps-y-camisas', fecha: '10-12-2026', titulo: 'Insumos: GPS aparte y camisas unificadas',
     items: [
       { ico: '🛰️', t: 'Gestión de GPS (Teltonika y Spot)', perfiles: ['admin'],
@@ -50,6 +106,10 @@ const NOVEDADES = [
            '<b>Mapa → Satélite → Localidades</b>. «Localidades» es un mapa topográfico claro con los nombres de <b>localidades, caseríos y ' +
            'comunidades</b> (en café cursiva las comunidades y reducciones), de OpenStreetMap. Mientras más te acercas, más nombres aparecen. ' +
            'El sistema recuerda el último mapa base que elegiste.' },
+      { ico: '🛣️', t: 'Nombres de los caminos',
+        d: 'En el mismo mapa «Localidades», al acercarte aparecen los <b>nombres de los caminos</b> escritos siguiendo la curva de cada uno ' +
+           '(por ejemplo «Camino Chol Chol - Quelche»), y los caminos rurales y huellas que el mapa no traía, en blanco. ' +
+           'Primero las rutas (desde una escala de varias comunas) y luego, más cerca, los caminos rurales y las huellas.' },
     ],
   },
   {

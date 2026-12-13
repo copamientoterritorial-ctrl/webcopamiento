@@ -799,6 +799,22 @@ body.es-sso #gr-nuevo, body.es-sso #gr-subir, body.es-sso #gr-empresas{display:n
 .gpsw-chips button.on{background:#0F172A;color:#fff;border-color:#0F172A;}
 .gpsw-acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
 .gpsw-hist{border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-top:6px;background:var(--white);}
+/* 🛰️ GPS por empresa · tablero · entrega masiva (12-12-2026, SQL 223) */
+.gpsw-sub{margin-bottom:10px;}
+.gpsw-sub button{font-size:14px;padding:7px 14px;}
+.gpsw-sub .insw-bd{background:#DC2626;color:#fff;}
+tr.gpsw-sin td{background:#FEF2F2;}
+tr.gpsw-mod td{background:#FFFBEB;}
+tr.gpsw-mod td:first-child{box-shadow:inset 4px 0 0 #D97706;}
+.gpsw-emp-tabla select{max-width:260px;font-size:13px;}
+.gpsw-emp-tabla input{font-size:13px;padding:4px 6px;}
+.gpsw-falta{color:#B91C1C;font-size:12px;font-weight:700;margin-top:2px;}
+.gpsw-rojo{color:#B91C1C;}
+.gpsw-barra{height:8px;border-radius:99px;background:#E2E8F0;overflow:hidden;margin-bottom:2px;}
+.gpsw-barra i{display:block;height:100%;background:#16A34A;}
+.gpsw-lote-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:5px;max-height:30vh;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:8px;background:#F8FAFC;}
+.gpsw-lote-grid label{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:700;border:1px solid var(--border);border-radius:8px;padding:4px 6px;background:var(--white);cursor:pointer;}
+.gpsw-lote-grid label.on{background:#DBEAFE;border-color:#2563EB;}
 .mon-et{background:rgba(15,23,42,.8);color:#fff;border:0;font-weight:700;font-size:11px;padding:1px 6px;box-shadow:none;}
 .mon-et::before{display:none;}
 .mon-rep-ico span{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:#fff;border:3px solid var(--c);box-shadow:0 1px 4px rgba(0,0,0,.45);font-size:14px;}

@@ -1,7 +1,8 @@
 {
-  "version": "1.8.0",
-  "fecha": "2026-12-10",
+  "version": "1.9.0",
+  "fecha": "2026-12-12",
   "notas": [
+    "🛰️ Supervisores: nuevo apartado «GPS de mi empresa» (en Inicio y en Mi cuenta): cuántos GPS tiene tu empresa, cuáles están pendientes de asignar a un recurso y a qué recurso quedó cada uno. Puedes asignarlo o cambiarlo; la patente y el contacto se proponen desde el recurso.",
     "🔒 Tu cuenta se usa en un solo teléfono: si ya ingresaste en otro, ciérrala allí con «Salir» o pide al Administrador que la libere.",
     "🗑️ Eliminar apertura: si te equivocaste al abrir la jornada y aún no registras actividades, ábrela y toca «🗑️ Eliminar». Con actividades, solo el Administrador puede eliminarla.",
     "📷 Fotos de las actividades: tómalas con la cámara o elígelas desde la galería del teléfono (varias a la vez, hasta 6).",

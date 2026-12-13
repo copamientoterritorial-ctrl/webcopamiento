@@ -499,6 +499,19 @@ body.tema-oscuro .pl-tag.warn,body.tema-oscuro .pl-aviso.warn{background:#3B2A0A
 .ppa-metas input{width:46px;padding:3px 4px;border:1px solid var(--border);border-radius:6px;font:inherit;font-size:12px;text-align:center;background:var(--white);color:var(--text-primary);}
 .ppa-metas td.ppa-colm{background:color-mix(in srgb,#7C3AED 6%,transparent);}
 .ppa-metas td.ppa-cambio input{border-color:#D97706;background:#FEF3C7;font-weight:800;}
+/* 12-12-2026: encabezado FIJO de dos filas (meses arriba, Q1 / Q2 / Mes debajo). Antes las dos filas quedaban en top:0 y la de Q1 / Q2 tapaba el mes. */
+.ppa-metas thead tr:first-child th,.ppa-grilla thead tr:first-child th{top:0;z-index:3;height:28px;box-sizing:border-box;white-space:nowrap;}
+.ppa-metas thead tr:first-child th[colspan],.ppa-grilla thead tr:first-child th[colspan]{background:#EEF2FF;color:#3730A3;font-weight:800;text-align:center;border-left:2px solid #C7D2FE;}
+.ppa-metas thead tr:nth-child(2) th,.ppa-grilla thead tr:nth-child(2) th{top:28px;z-index:2;text-align:center;box-shadow:0 1px 0 var(--border);}
+body.tema-oscuro .ppa-metas thead tr:first-child th[colspan],body.tema-oscuro .ppa-grilla thead tr:first-child th[colspan]{background:#1E1B4B;color:#C7D2FE;border-left-color:#3730A3;}
+/* Insignia de avance por meta (ppaHtmlSlotAvance_) */
+.ppa-av{display:inline-block;margin-top:3px;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:800;white-space:nowrap;line-height:1.5;cursor:help;
+  color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid color-mix(in srgb,var(--c) 35%,transparent);}
+.ppa-metas td .ppa-av,.ppa-grilla td .ppa-av{display:block;width:max-content;margin:3px auto 0;}
+.ppa-av-ok{--c:#16A34A;} .ppa-av-parcial{--c:#D97706;} .ppa-av-pend{--c:#64748B;} .ppa-av-falta{--c:#DC2626;} .ppa-av-extra{--c:#2563EB;}
+.ppa-av-ley{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11.5px;font-weight:700;color:var(--text-secondary);margin:4px 0 8px;}
+.ppa-av-ley .ppa-av{margin:0;cursor:default;}
+.ppa-av-ley small{font-weight:500;color:var(--text-tertiary);}
 .ppa-semaforo{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;}
 .ppa-sem{border:1px solid var(--border);border-left:5px solid var(--c);border-radius:10px;padding:8px 10px;cursor:pointer;background:var(--white);}
 .ppa-sem b{font-size:13px;}
@@ -531,6 +544,10 @@ body.tema-oscuro .ppa-metas td.ppa-bloq{background:repeating-linear-gradient(135
 .ppa-nform label.ancho{grid-column:1/-1;}
 .ppa-nform select,.ppa-nform input,.ppa-nform textarea{font:inherit;font-size:12.5px;font-weight:500;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--white);color:var(--text-primary);width:100%;box-sizing:border-box;}
 .ppa-nform textarea{resize:vertical;}
+.ppa-n-cat{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px;padding:6px;border:1px dashed var(--border);border-radius:8px;background:var(--bg-secondary,#f7f7f5);}
+.ppa-n-cat input{flex:1 1 140px;}
+.ppa-n-cat .turnos-btn{padding:5px 10px;font-size:12px;}
+.ppa-n-cat small{flex-basis:100%;font-weight:600;color:var(--text-tertiary);}
 .ppa-nmetas{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;}
 .ppa-nmes{border:1px solid var(--border);border-radius:10px;padding:5px 6px;text-align:center;background:var(--white);}
 .ppa-nmes b{display:block;font-size:11.5px;margin-bottom:3px;}

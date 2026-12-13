@@ -248,6 +248,20 @@
   border-top-color:var(--cobalt);margin:0 auto 16px;animation:spin 0.8s linear infinite;
 }
 @keyframes spin{to{transform:rotate(360deg);}}
+/* Pantalla de carga con el ícono del sistema animado (12-12-2026; figura = favicon.svg): el pincho rebota y al «tocar el suelo»
+   salen dos anillos de cobertura que se expanden y se desvanecen. Sin animación si el equipo pide menos movimiento. */
+.carga-logo{width:92px;height:92px;display:block;margin:0 auto 16px;overflow:visible;
+  filter:drop-shadow(0 10px 26px rgba(37,99,235,0.45));}
+.carga-logo .carga-onda{transform-box:view-box;transform-origin:32px 45px;opacity:0;animation:cargaOnda 1.6s ease-out infinite;}
+.carga-logo .carga-onda2{animation-delay:.4s;}
+.carga-logo .carga-pin{transform-box:view-box;transform-origin:32px 45px;animation:cargaPin 1.6s cubic-bezier(.45,0,.55,1) infinite;}
+@keyframes cargaOnda{0%{transform:scale(.45);opacity:0;}15%{opacity:.85;}100%{transform:scale(1.2);opacity:0;}}
+@keyframes cargaPin{0%,100%{transform:translateY(0) scale(1,.96);}12%{transform:translateY(0) scale(1,1);}50%{transform:translateY(-6px);}}
+.carga-titulo{font-size:15px;font-weight:700;letter-spacing:.3px;color:#fff;margin-bottom:6px;}
+@media (prefers-reduced-motion:reduce){
+  .carga-logo .carga-onda,.carga-logo .carga-pin{animation:none;}
+  .carga-logo .carga-onda{opacity:.45;}
+}
 #map.pan-boton-medio, #map.pan-boton-medio *{cursor:grabbing !important;}
 #btn-actualizar-datos.girando svg{animation:spin 0.9s linear infinite;}
 #btn-actualizar-datos:disabled{opacity:.6;cursor:wait;}
@@ -357,12 +371,13 @@ body.tema-oscuro #escala-zoom select{background:#0F172A;color:#F1F5F9;border-col
   position:absolute;inset:0;z-index:0;width:100%;height:100%;
 }
 .login-izq-content{position:relative;z-index:2;text-align:center;color:#fff;}
+/* 12-12-2026: el fondo azul lo trae el ícono del sistema (SVG en index.html, = favicon.svg); antes degradado cobalto → morado */
 .login-izq-logo{
-  width:52px;height:52px;border-radius:14px;
-  background:linear-gradient(135deg,var(--cobalt),#7C3AED);
+  width:64px;height:64px;border-radius:14px;
   display:flex;align-items:center;justify-content:center;
-  margin:0 auto 14px;box-shadow:0 4px 20px rgba(37,99,235,0.45);
+  margin:0 auto 14px;box-shadow:0 6px 22px rgba(37,99,235,0.45);
 }
+.login-izq-logo svg{display:block;}
 .login-izq-titulo{font-size:24px;font-weight:900;line-height:1.2;margin:0 0 10px;letter-spacing:-0.3px;}
 .login-izq-sub{font-size:12.5px;color:rgba(255,255,255,0.7);line-height:1.6;margin:0 0 18px;}
 .login-izq-quote{font-size:11.5px;color:rgba(255,255,255,0.5);font-style:italic;border-top:1px solid rgba(255,255,255,0.15);padding-top:14px;}

@@ -1064,7 +1064,7 @@
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'sig-bitacora-app', detectSessionInUrl: false } });
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.9.0';
 const DOMINIO_CUENTAS = 'recursos.copamientoterritorial.cl';   // = Edge Function admin-cuentas-recurso y js/41 de la web
 const DIAS_CARGA = 14;   // aperturas que se descargan hacia atrás
 
@@ -1727,8 +1727,9 @@ function pintar() {
   if (!S.sec) S.sec = 'hoy';
   if (S.sec === 'inicio' && !esCuentaRecurso()) S.sec = 'hoy';
   if (S.sec === 'hoy' && esCuentaRecurso()) S.sec = 'inicio';
+  if (S.sec === 'gps' && !esSupervisor()) S.sec = 'hoy';   // 🛰️ v1.9.0: GPS de la empresa, solo Supervisor (SQL 223)
   document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('on', b.dataset.s === S.sec));
-  $('h-titulo').textContent = { inicio: '🏠 Inicio', hoy: esSupervisor() ? '🏠 Inicio · Jornadas' : '🏠 Inicio · Aperturas', historial: '🧩 Actividades', semana: '🗓️ Calendario', mapa: '📡 En vivo', perfil: '👤 Mi cuenta' }[S.sec];
+  $('h-titulo').textContent = { inicio: '🏠 Inicio', hoy: esSupervisor() ? '🏠 Inicio · Jornadas' : '🏠 Inicio · Aperturas', historial: '🧩 Actividades', semana: '🗓️ Calendario', mapa: '📡 En vivo', perfil: '👤 Mi cuenta', gps: '🛰️ GPS de mi empresa' }[S.sec];
   pintarAvisoVersion();
   $('h-sub').textContent = S.ctx ? rolTxt(S.ctx) : 'Bitácora';
   pintarRed();
@@ -1744,6 +1745,7 @@ function pintar() {
   else if (S.sec === 'historial') pintarHistorial();
   else if (S.sec === 'semana') pintarSemana();
   else if (S.sec === 'mapa') pintarMapaTab();
+  else if (S.sec === 'gps') pintarGpsSup();
   else $('m-cuerpo').innerHTML = perfilHtml();
 }
 function fechaNavHtml() {
@@ -1832,7 +1834,7 @@ function pintarDia() {
   vis.sort((a, b) => String(a.r.area).localeCompare(String(b.r.area), 'es') || (activo(a) - activo(b)) || (ordenTipo(a.r.tipo_codigo) - ordenTipo(b.r.tipo_codigo)) ||
     (ORDEN_ST[a.st.k] - ORDEN_ST[b.st.k]) || String(a.r.clave_radial).localeCompare(String(b.r.clave_radial), 'es', { numeric: true }));
   const variasAreas = new Set(vis.map(x => x.r.id_area)).size > 1;
-  let html = holaHtml() + instalarHtml() + fechaNavHtml();
+  let html = holaHtml() + instalarHtml() + (sup ? gpsSupCardHtml() : '') + fechaNavHtml();
   if (!S.recursos.length) { $('m-cuerpo').innerHTML = html + '<div class="vacio">No tienes recursos de la Bitácora en tu alcance.</div>'; return; }
   html += '<div class="kpis" style="grid-template-columns:repeat(5,1fr);">' + kp.map(k =>
     '<div class="kpi' + (S.filtros.kpi === k[0] && k[0] ? ' on' : '') + '" data-kpi="' + k[0] + '" style="--c:' + k[3] + '"><b>' + k[2] + '</b><span>' + esc(k[1]) + '</span></div>').join('') + '</div>';
@@ -2776,6 +2778,7 @@ function perfilHtml() {
       (propios.length ? '<div class="dato"><span>Recurso a cargo</span><b>' + propios.map(r => esc(r.clave_radial || r.codigo_ref)).join(', ') + '</b></div>' : '') +
       '<div class="dato"><span>Recursos visibles</span><b>' + S.recursos.length + '</b></div>' +
       '<div style="margin-top:8px;">' + ((c.areas || []).map(a => '<span class="pill">' + esc(a.nombre) + '</span>').join('') || '<span class="muted">Sin áreas asignadas</span>') + '</div></div>' +
+    (esSupervisor() ? gpsSupCardHtml() : '') +
     '<div class="card"><div class="sec-t">📤 Pendientes de envío (' + S.pendientes.length + ')<span class="pill" style="background:' + (navigator.onLine ? '#DCFCE7;color:#166534' : '#FEE2E2;color:#991B1B') + '">' + (navigator.onLine ? '🟢 Con señal' : '🔴 Sin señal') + '</span></div>' +
       (pend || '<div class="muted">Todo está enviado ✅</div>') +
       '<button class="btn btn-p" data-sync="1" style="width:100%;margin-top:10px;"' + (navigator.onLine && S.pendientes.length ? '' : ' disabled') + '>🔄 Enviar ahora</button>' +
@@ -3931,6 +3934,137 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Sesión vencida o cerrada con la clave recordada: vuelve a entrar sola (con señal)
     if (claveGuardada() && $('l-mail').value && navigator.onLine) entrar();
   }
+});
+</script>
+<style>
+  /* v1.9.0 · 🛰️ GPS de mi empresa (Supervisor, SQL 223) */
+  .gpss-card { display:flex; align-items:center; gap:10px; background: var(--card); border:1px solid var(--borde); border-left:5px solid var(--c); border-radius:12px; padding:10px 12px; margin-bottom:10px; cursor:pointer; }
+  .gpss-card b { font-size:15px; }
+  .gpss-eq { background: var(--card); border:1px solid var(--borde); border-left:5px solid var(--c); border-radius:12px; padding:10px 12px; margin-bottom:8px; }
+  .gpss-eq.sin { background:#FEF2F2; }
+  .gpss-eq .cod { font-weight:800; font-size:15px; }
+  .gpss-ed { margin-top:8px; padding-top:8px; border-top:1px dashed var(--borde); }
+  .gpss-ed label { display:block; font-size:12px; font-weight:700; color: var(--sub); margin:6px 0 2px; }
+  .gpss-ed select, .gpss-ed input { width:100%; }
+</style>
+<script>
+/* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+ * v1.9.0 · 🛰️ GPS DE MI EMPRESA (12-12-2026, SQL 223) — SOLO SUPERVISOR DE EMPRESA (EESS)
+ * Los GPS (Teltonika / Spot) que el Administrador entregó a su empresa: cuántos tiene, cuáles aún NO tienen recurso (pendientes, en rojo)
+ * y a qué recurso se asignó cada uno. El Supervisor asigna o cambia el recurso (solo recursos de su empresa en sus áreas); la patente y el
+ * contacto se proponen desde lo cargado en el recurso (Gestión de Recursos). Datos: RPC gps_empresa_datos(); guardar: gps_actualizar_recurso
+ * (origen 'bitacora', necesita señal). Se entra desde la tarjeta en 🏠 Inicio o en 👤 Mi cuenta (el menú inferior no cambia).
+ * ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+S.gpsSup = { d: null, cargando: false, error: '', en: 0, viejo: '', ed: '', soloSin: false, f: {} };
+async function gpsSupCargar(forzar) {
+  const G = S.gpsSup;
+  if (G.cargando || (!forzar && G.d && Date.now() - G.en < 120000)) return;
+  G.cargando = true;
+  try {
+    if (!navigator.onLine) throw new Error('Failed to fetch');
+    const { data, error } = await sb.rpc('gps_empresa_datos');
+    if (error) throw error;
+    G.d = data || { equipos: [], recursos: [] }; G.error = ''; G.viejo = '';
+    cacheSet('gps_sup', { d: G.d, fecha: new Date().toISOString() });
+  } catch (e) {
+    const k = await cacheGet('gps_sup');
+    if (k && k.d) { G.d = k.d; G.viejo = k.fecha; G.error = ''; }
+    else G.error = /gps_empresa_datos|schema cache|PGRST20/i.test(msgError(e)) ? 'El apartado GPS aún no está habilitado en la base (falta el SQL 223).' : esSinSenal(e) ? '📵 Sin señal y sin datos guardados de los GPS.' : msgError(e);
+  } finally { G.en = Date.now(); G.cargando = false; }
+  if (!$('ov').classList.contains('show') && (S.sec === 'gps' || S.sec === 'hoy' || S.sec === 'perfil')) pintar();
+}
+function gpsSupCardHtml() {
+  const G = S.gpsSup;
+  if (!G.d && !G.error && !G.cargando) setTimeout(() => gpsSupCargar(), 0);
+  if (G.error && /SQL 223/.test(G.error)) return '';   // sin el SQL 223 no se muestra nada
+  const eqs = (G.d && G.d.equipos) || [], sin = eqs.filter(g => !g.recurso_id).length;
+  const txt = !G.d ? 'Cargando…' : !eqs.length ? 'Tu empresa no tiene GPS entregados.' : eqs.length + ' GPS · ' + (sin ? '⚠️ ' + sin + ' sin recurso asignado' : '✅ todos con recurso');
+  return '<div class="gpss-card" data-gpss-ir="1" style="--c:' + (sin ? '#DC2626' : '#2563EB') + '"><div style="font-size:26px;">🛰️</div><div style="flex:1;min-width:0;"><b>GPS de mi empresa</b>' +
+    '<div class="muted">' + esc(txt) + '</div></div><div style="font-size:20px;color:var(--sub);">›</div></div>';
+}
+function gpsSupRecursosOpc(sel, eqId) {
+  const D = S.gpsSup.d || {}, recs = D.recursos || [], porArea = new Map();
+  recs.forEach(r => { const a = r.area_nombre || 'Sin área'; if (!porArea.has(a)) porArea.set(a, []); porArea.get(a).push(r); });
+  const otros = rid => (D.equipos || []).filter(x => x.recurso_id === rid && x.id !== eqId).map(x => x.id);
+  return '<option value="">— Sin recurso —</option>' + [...porArea.entries()].map(([a, rs]) => '<optgroup label="' + esc(a) + '">' + rs.map(r => { const o = otros(r.id);
+    return '<option value="' + esc(r.id) + '"' + (r.id === sel ? ' selected' : '') + '>' + esc(r.clave + ' · ' + (r.tipo_recurso || '') + (o.length ? ' (ya tiene ' + o.join(', ') + ')' : '')) + '</option>'; }).join('') + '</optgroup>').join('');
+}
+function pintarGpsSup() {
+  const G = S.gpsSup;
+  if (!G.d && !G.error) { $('m-cuerpo').innerHTML = '<div class="vacio">Cargando los GPS de tu empresa…</div>'; gpsSupCargar(); return; }
+  if (!G.d) { $('m-cuerpo').innerHTML = '<div class="card"><div class="aviso err">' + esc(G.error) + '</div><button class="btn" data-gpss-recargar="1" style="width:100%;">🔄 Reintentar</button></div>'; return; }
+  const D = G.d, eqs = D.equipos || [], sin = eqs.filter(g => !g.recurso_id).length, l = G.soloSin ? eqs.filter(g => !g.recurso_id) : eqs;
+  const kpi = (v, t, c, on, solo) => '<div class="kpi' + (on ? ' on' : '') + '" data-gpss-solo="' + solo + '" style="--c:' + c + '"><b>' + Number(v) + '</b><span>' + esc(t) + '</span></div>';   // xss-ok: solo / c son constantes del código (llamadas de abajo); número con Number; texto con esc
+  let h = '<button class="btn" data-gpss-volver="1" style="margin-bottom:10px;">← Volver</button>' +
+    '<div class="card"><b style="font-size:16px;">🏢 ' + esc((D.empresa && D.empresa.nombre) || 'Mi empresa') + '</b><div class="muted">GPS entregados por CMPC a tu empresa. Indica a qué recurso quedó cada uno.' +
+    (G.viejo ? ' · 📵 datos del ' + esc(fmtFechaHora(G.viejo)) : '') + '</div></div>' +
+    '<div class="kpis" style="grid-template-columns:repeat(3,1fr);">' + kpi(eqs.length, 'GPS entregados', '#0F172A', !G.soloSin, '0') + kpi(eqs.length - sin, 'Con recurso', '#16A34A', false, '0') +
+    kpi(sin, 'Pendientes (sin recurso)', sin ? '#DC2626' : '#94A3B8', G.soloSin, '1') + '</div>';   // xss-ok: argumentos de kpi(): números y colores fijos
+  if (sin) h += '<div class="aviso">⚠️ ' + sin + ' GPS aún no tienen recurso. Toca cada uno y elige el recurso al que lo entregaste.</div>';   // xss-ok: sin = conteo numérico
+  else if (eqs.length) h += '<div class="aviso ok">✅ Todos los GPS de tu empresa tienen recurso.</div>';
+  h += l.map(g => {
+    const ed = G.ed === g.id, f = G.f;
+    let x = '<div class="gpss-eq' + (g.recurso_id ? '' : ' sin') + '" style="--c:' + (g.recurso_id ? '#16A34A' : '#DC2626') + '">' +
+      '<div data-gpss-eq="' + esc(g.id) + '" style="cursor:pointer;"><div style="display:flex;justify-content:space-between;gap:6px;"><span class="cod">' + esc((g.tipo === 'spot' ? '🧍 ' : '🚙 ') + g.id) + '</span>' +
+      '<span class="muted">' + esc(g.tipo === 'spot' ? 'Spot' : 'Teltonika') + '</span></div>' +
+      (g.recurso_id ? '<div>🎯 ' + esc([g.recurso_clave, g.recurso_tipo, g.area_nombre].filter(Boolean).join(' · ')) + '</div>' : '<div style="color:#B91C1C;font-weight:700;">⚠️ Pendiente: falta el recurso</div>') +
+      '<div class="muted">' + esc([g.patente ? '🚗 ' + g.patente : '', g.contacto_nombre, g.contacto_telefono, g.asignado_en ? 'Entregado ' + fmtFecha(String(g.asignado_en).slice(0, 10)) : ''].filter(Boolean).join(' · ')) + '</div></div>';
+    if (ed) x += '<div class="gpss-ed"><label>Recurso</label><select id="gpss-rec">' + gpsSupRecursosOpc(f.recurso_id, g.id) + '</select>' +   // xss-ok: opciones armadas con esc en gpsSupRecursosOpc
+      (g.tipo === 'teltonika' ? '<label>Patente</label><input id="gpss-pat" autocomplete="off" value="' + esc(f.pat) + '">' : '') +
+      '<label>Contacto</label><input id="gpss-cont" autocomplete="name" value="' + esc(f.cont) + '"><label>Celular</label><input id="gpss-tel" inputmode="tel" value="' + esc(f.tel) + '">' +
+      '<div class="fila-btn" style="margin-top:10px;"><button class="btn" data-gpss-cancelar="1">Cancelar</button><button class="btn btn-p" data-gpss-guardar="' + esc(g.id) + '">✅ Guardar</button></div></div>';
+    return x + '</div>';
+  }).join('') || '<div class="vacio">' + (eqs.length ? 'Ningún GPS pendiente. ✅' : 'Tu empresa no tiene GPS entregados.') + '</div>';
+  h += '<p class="muted" style="text-align:center;"><a href="#" data-gpss-recargar="1">🔄 Actualizar</a></p>';
+  $('m-cuerpo').innerHTML = h;
+}
+function gpsSupEditar(id) {
+  const G = S.gpsSup, g = ((G.d && G.d.equipos) || []).find(x => x.id === id); if (!g) return;
+  if (G.ed === id) { G.ed = ''; return pintar(); }
+  G.ed = id; G.f = { recurso_id: g.recurso_id || '', pat: g.patente || '', cont: g.contacto_nombre || '', tel: g.contacto_telefono || '' };
+  pintar();
+}
+function gpsSupRecursoElegido(rid) {
+  const G = S.gpsSup, r = ((G.d && G.d.recursos) || []).find(x => x.id === rid), g = ((G.d && G.d.equipos) || []).find(x => x.id === G.ed);
+  G.f.recurso_id = rid;
+  if (r) {
+    if (g && g.tipo === 'teltonika' && r.patente) G.f.pat = r.patente;
+    if (r.contacto_nombre) G.f.cont = r.contacto_nombre;
+    if (r.contacto_telefono) G.f.tel = r.contacto_telefono;
+    [['gpss-pat', 'pat'], ['gpss-cont', 'cont'], ['gpss-tel', 'tel']].forEach(([i, k]) => { if ($(i)) $(i).value = G.f[k] || ''; });
+  }
+}
+async function gpsSupGuardar(id, btn) {
+  const G = S.gpsSup, g = ((G.d && G.d.equipos) || []).find(x => x.id === id); if (!g) return;
+  if (!navigator.onLine) return toast('📵 Sin señal: asigna el recurso cuando tengas conexión.');
+  const f = G.f, p = { id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2), equipo_id: id, recurso_id: f.recurso_id || null, origen_app: 'bitacora',
+    contacto_nombre: String(f.cont || '').trim() || null, contacto_telefono: String(f.tel || '').trim() || null };
+  if (g.tipo === 'teltonika') p.patente = String(f.pat || '').trim().toUpperCase() || null;
+  if (btn) { btn.disabled = true; btn.textContent = 'Guardando…'; }
+  try {
+    const { error } = await sb.rpc('gps_actualizar_recurso', { p });
+    if (error) throw error;
+    toast('✅ ' + id + ': recurso actualizado'); G.ed = '';
+    await gpsSupCargar(true);
+  } catch (e) {
+    toast(esSinSenal(e) ? '📵 Sin señal: inténtalo de nuevo con conexión.' : msgError(e), 6000);
+    if (btn) { btn.disabled = false; btn.textContent = '✅ Guardar'; }
+  }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const cuerpo = $('m-cuerpo');
+  cuerpo.addEventListener('click', e => {
+    const t = e.target, G = S.gpsSup;
+    if (t.closest('[data-gpss-ir]')) { e.preventDefault(); S.sec = 'gps'; G.ed = ''; gpsSupCargar(true); return pintar(); }
+    if (t.closest('[data-gpss-volver]')) { S.sec = 'hoy'; return pintar(); }
+    if (t.closest('[data-gpss-recargar]')) { e.preventDefault(); G.error = ''; if (!G.d) pintar(); return gpsSupCargar(true); }
+    const so = t.closest('[data-gpss-solo]'); if (so) { G.soloSin = so.dataset.gpssSolo === '1'; return pintar(); }
+    if (t.closest('[data-gpss-cancelar]')) { G.ed = ''; return pintar(); }
+    const gu = t.closest('[data-gpss-guardar]'); if (gu) return gpsSupGuardar(gu.dataset.gpssGuardar, gu);
+    const eq = t.closest('[data-gpss-eq]'); if (eq) return gpsSupEditar(eq.dataset.gpssEq);
+  });
+  cuerpo.addEventListener('change', e => { if (e.target.id === 'gpss-rec') gpsSupRecursoElegido(e.target.value); });
+  cuerpo.addEventListener('input', e => { const k = { 'gpss-pat': 'pat', 'gpss-cont': 'cont', 'gpss-tel': 'tel' }[e.target.id]; if (k) S.gpsSup.f[k] = e.target.value; });
 });
 </script>
 </body>

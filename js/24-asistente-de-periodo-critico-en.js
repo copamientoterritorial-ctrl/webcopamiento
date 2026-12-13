@@ -591,7 +591,7 @@ async function construirPDF_(cfg) {
 
   // Pie
   doc.setFontSize(8); doc.setTextColor(160, 168, 180);
-  doc.text('SIG Copamiento Territorial — documento generado automáticamente', 14, 290);
+  doc.text('Copamiento Territorial — documento generado automáticamente', 14, 290);
 
   doc.save(cfg.nombreArchivo + '_' + new Date().toISOString().slice(0, 10) + '.pdf');
   mostrarToast_('PDF generado.');

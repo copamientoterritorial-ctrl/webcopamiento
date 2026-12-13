@@ -401,7 +401,7 @@ function dgKml_(nombreDoc, grupos) {
       : claves.map(k => '<Folder><name>' + x(k) + '</name>\n' + sub[k].map(placemark).join('\n') + '\n</Folder>').join('\n');
   };
   return '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n<name>' + x(nombreDoc) + '</name>\n' +
-    '<description>' + x('SIG Copamiento Territorial · ' + new Date().toLocaleString('es-CL')) + '</description>\n' + estilos + '\n' +
+    '<description>' + x('Copamiento Territorial · ' + new Date().toLocaleString('es-CL')) + '</description>\n' + estilos + '\n' +
     grupos.map(g => '<Folder><name>' + x(g.nombre) + '</name>\n' + carpetas(g) + '\n</Folder>').join('\n') + '\n</Document>\n</kml>\n';
 }
 

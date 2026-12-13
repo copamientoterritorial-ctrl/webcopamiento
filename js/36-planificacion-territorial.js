@@ -13,7 +13,8 @@
 state.terr = { tipos: [], elementos: [], incendios: [], comuna: null, cargando: false, catOcultas: new Set(), elemOn: true, incOn: true,
   sinSql: false, enModo: false, guardadas: null, listeners: false,
   // 18-11-2026: también se ven (solo consulta) en el Planificador de Alertas — terrEnPlanificador_; visibilidad propia de ese mapa
-  enPlanif: false, planElemOn: true, planIncOn: false };
+  // 12-12-2026: parten APAGADAS en el Planificador (pedido del usuario: saturaban el mapa); se encienden en 🗂️ Capas
+  enPlanif: false, planElemOn: false, planIncOn: false };
 state.modoTerritorial = null;   // { capa: 'elementos' | 'incendios', comunaId } mientras se dibuja
 const terrCapaElem = L.featureGroup();
 const terrCapaInc = L.featureGroup();

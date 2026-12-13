@@ -527,7 +527,7 @@ function toast(m) { const t = document.createElement('div'); t.className = 'toas
  * nueva se FUERZA la actualización: primero se envían los pendientes y luego se recarga (el service worker trae app.html de la red).
  * Si hay un avance a medio registrar, espera a que se cierre el formulario. SIN señal: la actualización queda PENDIENTE
  * (localStorage) y se instala sola al volver la señal. La cola de pendientes y los datos guardados (IndexedDB) no se pierden al actualizar. */
-const APP_VERSION = '1.11.1';
+const APP_VERSION = '1.12.0';
 const ACT_KEY = 'pta-act-pendiente', ACT_CADA_MS = 15 * 60 * 1000;
 function actLeer() { try { return localStorage.getItem(ACT_KEY) || ''; } catch (e) { return ''; } }
 function actGuardar(v) { try { if (v) localStorage.setItem(ACT_KEY, v); else localStorage.removeItem(ACT_KEY); } catch (e) { /* sin almacenamiento */ } }
@@ -3278,6 +3278,14 @@ document.addEventListener('DOMContentLoaded', () => {
   .gps-eq { display:flex; gap:10px; align-items:flex-start; border-left:5px solid var(--c); cursor:pointer; }
   .gps-eq .cod { font-weight:800; font-size:15px; }
   .gps-buscar { width:100%; margin-bottom:8px; }
+  /* v1.12.0 · 📦 entrega masiva y 🏢 por empresa (SQL 223) */
+  .gps-bd { display:inline-block; min-width:18px; padding:0 5px; margin-left:4px; border-radius:9px; background:#DC2626; color:#fff; font-size:11px; font-weight:800; line-height:18px; text-align:center; }
+  .gps-rango { display:flex; gap:6px; align-items:flex-end; }
+  .gps-rango label { flex:1; margin:0; }
+  .gps-rango input { width:100%; text-transform:uppercase; }
+  .gps-lote { display:grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap:5px; max-height:260px; overflow:auto; margin-top:6px; }
+  .gps-lote label { display:flex; align-items:center; gap:4px; margin:0; padding:6px; border:1px solid var(--borde); border-radius:8px; font-size:13px; font-weight:700; cursor:pointer; }
+  .gps-lote label.on { background:#DBEAFE; border-color:#2563EB; }
 </style>
 <script>
 /* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -3290,7 +3298,8 @@ document.addEventListener('DOMContentLoaded', () => {
  * Sin señal: el registro (con fotos y firma) queda en la cola (tipo 'gps') y el equipo se muestra con el cambio pendiente.
  * La web (Planificador CMPC ▾ › 📦 Insumos › 🛰️ GPS, js/46) ve lo mismo y además da de alta equipos y corrige datos.
  * ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
-const GPS = { f: { tipo: '', estado: '', q: '' }, vista: 'equipos', form: null, equipos: null, movs: null, empresas: null, recursos: null, cargado: 0, error: '', urls: {} };
+const GPS = { f: { tipo: '', estado: '', q: '' }, vista: 'equipos', form: null, equipos: null, movs: null, empresas: null, recursos: null, cargado: 0, error: '', urls: {},
+  sups: [], emp: '', soloSin: false, empDatos: {} };   // v1.12.0: supervisores por empresa, 🏢 GPS por empresa (SQL 223)
 const GPS_ESTADOS = {
   disponible:   { t: 'Disponible', c: '#16A34A' },
   operativo:    { t: 'Operativo', c: '#2563EB' },
@@ -3299,7 +3308,7 @@ const GPS_ESTADOS = {
   baja:         { t: 'De baja', c: '#64748B' },
 };
 const GPS_TIPOS = { teltonika: '🚙 Teltonika', spot: '🧍 Spot' };
-const GPS_MOVS = { alta: '🆕 Alta', asignacion: '📤 Asignación', devolucion: '↩️ Devolución', estado: '🔄 Cambio de estado', edicion: '✏️ Corrección' };
+const GPS_MOVS = { alta: '🆕 Alta', asignacion: '📤 Asignación', devolucion: '↩️ Devolución', estado: '🔄 Cambio de estado', edicion: '✏️ Corrección', recurso: '🎯 Recurso asignado', lote: '📦 Entrega masiva' };
 const GPS_CONDICIONES = ['COMPLETO', 'SIN GANCHO', 'SIN CORREA', 'SIN CORREA Y SIN GANCHO', 'SIN NADA', 'CON DAÑO'];
 function gpsPuede() { return insPuede(); }
 const gpsAsignado = g => !!g && (g.estado === 'operativo' || g.estado === 'por_devolver');
@@ -3318,8 +3327,11 @@ async function gpsCargar(forzar) {
       leerTodo('referencia_recursos', 'id, codigo_ref, alias, tipo_recurso, empresa, area_nombre, patente', q => q.not('empresa', 'is', null).order('codigo_ref')),
     ]);
     for (const x of [mv, em]) if (x.error) throw x.error;
-    Object.assign(GPS, { equipos: eq || [], movs: mv.data || [], empresas: em.data || [], recursos: rc || [], cargado: Date.now() });
-    cacheSet('gps_datos', { equipos: GPS.equipos, movs: GPS.movs, empresas: GPS.empresas, recursos: GPS.recursos, fecha: new Date().toISOString() });
+    // v1.12.0: supervisores por empresa (SQL 223) para proponerlos como contacto y quien recibe; sin el SQL sigue igual
+    const sp = await sb.rpc('gps_supervisores_empresas').catch(() => null);
+    Object.assign(GPS, { equipos: eq || [], movs: mv.data || [], empresas: em.data || [], recursos: rc || [], sups: (sp && !sp.error && sp.data) || [], cargado: Date.now() });
+    if (forzar) GPS.empDatos = {};
+    cacheSet('gps_datos', { equipos: GPS.equipos, movs: GPS.movs, empresas: GPS.empresas, recursos: GPS.recursos, sups: GPS.sups, fecha: new Date().toISOString() });
   } catch (er) {
     const d = await cacheGet('gps_datos');
     if (d && d.equipos) { Object.assign(GPS, d, { cargado: Date.now() }); toast('📵 Sin señal: GPS guardados del ' + fmtFecha(d.fecha)); }
@@ -3333,6 +3345,9 @@ async function gpsCargar(forzar) {
 }
 // Cambio pendiente (sin señal) aplicado a la copia local del equipo, para que la lista se vea al día
 function gpsAplicarLocal(p) {
+  // v1.12.0: entrega masiva = una asignación por equipo · recurso = cambia solo el recurso dentro de la asignación vigente
+  if (p.accion === 'lote') { (p.items || []).forEach(it => gpsAplicarLocal(Object.assign({}, p, { accion: 'asignacion', equipo_id: it.equipo_id, recurso_id: null }))); return; }
+  if (p.accion === 'recurso') return gpsAplicarRecursoLocal(p);
   const g = (GPS.equipos || []).find(x => x.id === p.equipo_id); if (!g) return;
   const limpiar = () => Object.assign(g, { empresa_id: null, empresa_nombre: null, recurso_id: null, recurso_clave: null, area_nombre: null, cargo: null, contacto_nombre: null, contacto_telefono: null, patente: null, asignado_en: null });
   if (p.accion === 'asignacion') {
@@ -3353,10 +3368,12 @@ async function pintarGps() {
   if (!gpsPuede()) { $('m-cuerpo').innerHTML = '<div class="card enDes"><div class="ico">🛰️</div><h3>Solo para el Administrador</h3><p class="muted">La asignación de GPS la registra el Administrador.</p></div>'; return; }
   if (!GPS.equipos) { $('m-cuerpo').innerHTML = '<div class="vacio">Cargando GPS…</div>'; await gpsCargar(); if (S.sec !== 'gps') return; }
   if (GPS.form) { if ($('gps-guardar')) return; return gpsPintarForm(); }   // no se redibuja un registro a medio llenar
-  const tabs = '<nav class="tabs">' + [['equipos', '🛰️ Equipos'], ['historial', '🗂️ Historial']]
-    .map(([k, t]) => '<button data-gpsv="' + k + '" class="' + (GPS.vista === k ? 'on' : '') + '">' + t + '</button>').join('') + '</nav>';   // xss-ok: pestañas: constantes del código
+  const sinRec = (GPS.equipos || []).filter(g => gpsAsignado(g) && !g.recurso_id).length;
+  const tabs = '<nav class="tabs">' + [['equipos', '🛰️ Equipos'], ['empresa', '🏢 Por empresa'], ['historial', '🗂️ Historial']]
+    .map(([k, t]) => '<button data-gpsv="' + k + '" class="' + (GPS.vista === k ? 'on' : '') + '">' + t + (k === 'empresa' && sinRec ? ' <span class="gps-bd">' + Number(sinRec) + '</span>' : '') + '</button>').join('') + '</nav>';   // xss-ok: pestañas: constantes del código; número con Number
   $('m-cuerpo').innerHTML = tabs + (GPS.error ? '<div class="aviso err">' + esc(GPS.error) + '</div>' : '') + '<div id="gps-cuerpo"></div>';   // xss-ok: tabs constantes; el error va con esc
   if (GPS.vista === 'historial') return gpsPintarHistorial();
+  if (GPS.vista === 'empresa') return gpsPintarEmpresa();
   gpsPintarEquipos();
 }
 function gpsFiltrados() {
@@ -3382,6 +3399,7 @@ function gpsPintarEquipos(soloLista) {
   if (soloLista && $('gps-lista')) { $('gps-lista').innerHTML = lista; return; }
   const kpi = (e, v, t) => '<button data-gps-kpi="' + esc(e) + '" class="' + (f.estado === e ? 'on' : '') + '" style="--c:' + (e ? gpsColor(e) : '#0F172A') + ';"><b>' + Number(v) + '</b><span>' + esc(t) + '</span></button>';   // xss-ok: condición de la clase on; valores con esc / Number
   $('gps-cuerpo').innerHTML =
+    '<button class="btn btn-p" data-gps-lote="1" style="width:100%;margin-bottom:8px;">📦 Entrega masiva a una empresa (ej.: TK-137 al TK-146)</button>' +
     '<div class="ins-filtros">' + [['', 'Todos'], ['teltonika', GPS_TIPOS.teltonika], ['spot', GPS_TIPOS.spot]].map(([k, t]) => '<button data-gps-tipo="' + esc(k) + '" class="' + (f.tipo === k ? 'on' : '') + '">' + esc(t) + '</button>').join('') + '</div>' +
     '<div class="gps-kpis">' + kpi('', base.length, 'Todos') + kpi('operativo', n('operativo'), 'Operativos') + kpi('disponible', n('disponible'), 'Disponibles') +
       kpi('por_devolver', n('por_devolver'), 'Por devolver') + kpi('siniestrado', n('siniestrado'), 'Siniestrados') + kpi('baja', n('baja'), 'De baja') + '</div>' +
@@ -3399,7 +3417,7 @@ function gpsMovHtml(m, conEquipo) {
   const quien = m.recibe_nombre ? (m.tipo === 'devolucion' ? 'Devolvió: ' : 'Recibió: ') + m.recibe_nombre + (m.recibe_rut ? ' · ' + insRutFmt(m.recibe_rut) : '') : '';
   const despues = m.estado_despues || (m.tipo === 'asignacion' ? 'operativo' : m.estado);
   return '<div class="card" ' + (conEquipo && !m.pendiente ? 'data-gps-eq="' + esc(m.equipo_id) + '" style="cursor:pointer;padding:10px 12px;"' : 'style="padding:10px 12px;"') + '>' +
-    '<div style="display:flex;justify-content:space-between;gap:8px;"><b>' + esc((GPS_MOVS[m.tipo] || m.tipo) + (conEquipo ? ' · ' + m.equipo_id : '')) + '</b><span class="muted">' + esc(insFechaHora(m.fecha)) + '</span></div>' +
+    '<div style="display:flex;justify-content:space-between;gap:8px;"><b>' + esc((GPS_MOVS[m.tipo] || m.tipo) + (conEquipo ? ' · ' + (m.equipo_id || (m.items || []).map(x => x.equipo_id).join(', ')) : '')) + '</b><span class="muted">' + esc(insFechaHora(m.fecha)) + '</span></div>' +
     (despues ? '<div>' + (m.estado_antes && m.estado_antes !== despues ? gpsChip(m.estado_antes) + ' → ' : '') + gpsChip(despues) + '</div>' : '') +   // xss-ok: condición; gpsChip escapa por dentro
     (m.empresa_nombre || m.recurso_clave ? '<div class="muted">🏢 ' + esc([m.empresa_nombre, m.recurso_clave, m.area_nombre].filter(Boolean).join(' · ')) + '</div>' : '') +   // xss-ok: condición; texto con esc
     (quien ? '<div class="muted">✍️ ' + esc(quien) + '</div>' : '') +
@@ -3438,6 +3456,7 @@ function gpsAbrirEquipo(id) {
   if (g._pend) h += '<div class="ins-mal" style="margin-top:6px;">📵 Tiene un cambio pendiente de enviar: espera a tener señal antes de registrar otro.</div>';   // xss-ok: texto fijo
   else {
     if (g.estado !== 'siniestrado' && g.estado !== 'baja') h += '<button class="btn btn-p" data-gps-acc="asignacion" data-eq="' + esc(g.id) + '" style="width:100%;margin-top:10px;">' + (asig ? '🔁 Reasignar' : '📤 Asignar a una EESS') + '</button>';
+    if (asig) h += '<button class="btn" data-gps-acc="recurso" data-eq="' + esc(g.id) + '" style="width:100%;margin-top:8px;">🎯 ' + (g.recurso_id ? 'Cambiar el recurso' : 'Asignar el recurso') + '</button>';   // xss-ok: condición; id con esc (v1.12.0)
     if (asig) h += '<button class="btn" data-gps-acc="devolucion" data-eq="' + esc(g.id) + '" style="width:100%;margin-top:8px;">↩️ Registrar devolución</button>';   // xss-ok: condición; id con esc
     h += '<button class="btn" data-gps-acc="estado" data-eq="' + esc(g.id) + '" style="width:100%;margin-top:8px;">🔄 Cambiar estado</button>';
   }
@@ -3448,6 +3467,7 @@ function gpsAbrirEquipo(id) {
 
 // ── Formulario: asignar / devolver / cambiar estado
 function gpsNuevo(accion, id) {
+  if (accion === 'recurso') return gpsNuevoRecurso(id);   // v1.12.0
   const g = (GPS.equipos || []).find(x => x.id === id); if (!g) return;
   if (accion === 'asignacion' && gpsAsignado(g) && !confirm('El ' + g.id + ' está asignado a ' + [g.recurso_clave, g.empresa_nombre].filter(Boolean).join(' · ') + '.\n¿Reasignarlo? (la asignación actual queda en el historial)')) return;
   cerrarAvance();
@@ -3457,6 +3477,8 @@ function gpsNuevo(accion, id) {
   pintar();
 }
 function gpsPintarForm() {
+  if (GPS.form.accion === 'lote') return gpsPintarLote();          // v1.12.0
+  if (GPS.form.accion === 'recurso') return gpsPintarRecursoForm(); // v1.12.0
   const F = GPS.form, g = (GPS.equipos || []).find(x => x.id === F.equipo_id) || { id: F.equipo_id, tipo: '' };
   const titulo = F.accion === 'asignacion' ? (F.reasignar ? '🔁 Reasignar ' : '📤 Asignar ') : F.accion === 'devolucion' ? '↩️ Devolución de ' : '🔄 Cambiar estado de ';
   let n = 0; const paso = t => '<div class="ins-paso"><i>' + (++n) + '</i>' + t + '</div>';   // xss-ok: títulos de paso: constantes del código
@@ -3543,6 +3565,8 @@ function gpsFirmaEstado() {
 const gpsFirmaBlob = () => new Promise(ok => { const c = $('gps-firma'); if (!c || !GPS.form.firmado) return ok(null); c.toBlob(b => ok(b), 'image/png'); });
 
 async function gpsGuardar() {
+  if (GPS.form.accion === 'lote') return gpsGuardarLote();          // v1.12.0
+  if (GPS.form.accion === 'recurso') return gpsGuardarRecurso();    // v1.12.0
   const F = GPS.form, err = m => { const e = $('gps-err'); e.textContent = m; e.style.display = ''; e.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   $('gps-err').style.display = 'none';
   const nom = String(F.nom || '').trim(), rut = String(F.rut || '').trim();
@@ -3575,7 +3599,7 @@ async function gpsGuardar() {
 }
 // Sube fotos y firma (upsert: un reintento no duplica) y registra con la RPC (idempotente por id)
 async function gpsEnviar(mov) {
-  const p = Object.assign({}, mov.p), rutas = [], dir = 'gps/' + p.id + '/';
+  const p = Object.assign({}, mov.p), rutas = [], dir = 'gps/' + (p.lote_id || p.id) + '/';
   const subir = async (ruta, blob, tipo) => {
     const { error } = await sb.storage.from(INS_BUCKET).upload(ruta, blob, { contentType: tipo, upsert: true });
     if (error) throw new Error(esSinSenal(error) ? 'Failed to fetch' : 'No se pudo subir ' + (tipo === 'image/png' ? 'la firma' : 'una foto') + ': ' + error.message);
@@ -3583,13 +3607,253 @@ async function gpsEnviar(mov) {
   for (let j = 0; j < (mov.fotos || []).length; j++) { const ruta = dir + 'foto-' + (j + 1) + '.jpg'; await subir(ruta, mov.fotos[j], 'image/jpeg'); rutas.push(ruta); }
   if (mov.firma) { p.firma_ruta = dir + 'firma.png'; await subir(p.firma_ruta, mov.firma, 'image/png'); }
   p.fotos = rutas;
-  const r = await sb.rpc('gps_registrar', { p });
+  // v1.12.0: entrega masiva (SQL 223, todos o ninguno) · recurso de un GPS ya entregado · el resto, gps_registrar
+  const fn = p.accion === 'lote' ? 'gps_asignar_lote' : p.accion === 'recurso' ? 'gps_actualizar_recurso' : 'gps_registrar';
+  if (p.accion === 'recurso') { delete p.fotos; delete p.empresa_id; }
+  const r = await sb.rpc(fn, { p });
   if (r.error) throw r.error;
   return r.data;
 }
+/* ── v1.12.0 · 📦 ENTREGA MASIVA y 🏢 GPS POR EMPRESA (12-12-2026, SQL 223) ─────────────────────────────────────────────
+ * Entrega masiva: varios GPS DISPONIBLES a una empresa en un paso (rango «TK-137 al TK-146» o casillas), UNA firma de quien recibe
+ * (obligatoria), contacto y quien recibe = supervisor de la empresa por defecto. RPC gps_asignar_lote (todos o ninguno, idempotente por lote_id).
+ * Por empresa: elegir la EESS → sus GPS (los sin recurso primero, en rojo) → 🎯 asignar o cambiar el recurso de cada uno; patente y
+ * contacto se completan con lo cargado en el recurso (gps_empresa_datos). RPC gps_actualizar_recurso (sin firma). Ambos van a la cola sin señal. */
+const gpsNumero = id => { const m = String(id || '').match(/(\d+)\s*$/); return m ? Number(m[1]) : NaN; };
+const gpsSupsDe = empId => (GPS.sups || []).filter(s => s.empresa_id === empId);
+const gpsEmpDe = g => (GPS.empresas || []).find(e => e.id === g.empresa_id) || (GPS.empresas || []).find(e => rcClave(e.nombre) === rcClave(g.empresa_nombre));
+const gpsDeEmpresa = (g, e) => !!e && gpsAsignado(g) && (g.empresa_id === e.id || (!g.empresa_id && rcClave(g.empresa_nombre) === rcClave(e.nombre)));
+
+async function gpsCargarEmpresa(empId, forzar) {
+  const c = GPS.empDatos[empId];
+  if (c && !forzar && Date.now() - c.en < 120000) return c.d;
+  try {
+    const { data, error } = await sb.rpc('gps_empresa_datos', { p_empresa: empId });
+    if (error) throw error;
+    GPS.empDatos[empId] = { d: data || { equipos: [], recursos: [] }, en: Date.now() };
+    cacheSet('gps_emp_' + empId, { d: GPS.empDatos[empId].d, fecha: new Date().toISOString() });
+  } catch (er) {
+    const k = await cacheGet('gps_emp_' + empId);
+    if (!k || !k.d) throw er;
+    GPS.empDatos[empId] = { d: k.d, en: Date.now(), viejo: k.fecha };
+  }
+  const cola = await colaListar().catch(() => []);   // cambios de recurso aún sin enviar
+  cola.filter(it => it.tipo === 'gps' && it.mov && it.mov.p && it.mov.p.accion === 'recurso').forEach(it => gpsAplicarRecursoLocal(it.mov.p));
+  return GPS.empDatos[empId].d;
+}
+function gpsRecursoInfo(rid) {
+  for (const c of Object.values(GPS.empDatos || {})) { const r = ((c.d || {}).recursos || []).find(x => x.id === rid); if (r) return r; }
+  const r = (GPS.recursos || []).find(x => x.id === rid);
+  return r ? { id: r.id, clave: r.alias || r.codigo_ref, tipo_recurso: r.tipo_recurso, area_nombre: r.area_nombre, patente: r.patente } : null;
+}
+// Cambio de recurso pendiente (sin señal) aplicado a la copia local (lista de equipos y GPS por empresa)
+function gpsAplicarRecursoLocal(p) {
+  const r = p.recurso_id ? gpsRecursoInfo(p.recurso_id) : null;
+  const cambio = { recurso_id: p.recurso_id || null, recurso_clave: r ? r.clave : null, recurso_tipo: r ? r.tipo_recurso : null,
+    contacto_nombre: p.contacto_nombre || null, contacto_telefono: p.contacto_telefono || null, cargo: p.cargo || null, _pend: true };
+  if (r && r.area_nombre) cambio.area_nombre = r.area_nombre;
+  if ('patente' in p) cambio.patente = p.patente || null;
+  const g = (GPS.equipos || []).find(x => x.id === p.equipo_id); if (g) Object.assign(g, cambio);
+  Object.values(GPS.empDatos || {}).forEach(c => { const x = ((c.d || {}).equipos || []).find(y => y.id === p.equipo_id); if (x) Object.assign(x, cambio); });
+}
+// Guardar con señal o, sin señal, dejar en la cola (tipo 'gps') y aplicar el cambio a la copia local
+async function gpsEnviarOEncolar(mov, ok) {
+  const btn = $('gps-guardar'); if (btn) { btn.disabled = true; btn.textContent = 'Guardando…'; }
+  try {
+    if (!navigator.onLine) throw new Error('Failed to fetch');
+    await gpsEnviar(mov);
+    toast(ok); GPS.form = null; GPS.empDatos = {};
+    await gpsCargar(true);
+  } catch (e) {
+    if (!esSinSenal(e)) {
+      const er = $('gps-err'), msg = /gps_asignar_lote|gps_actualizar_recurso|schema cache|PGRST20/i.test((e && e.message) || '') ? 'Falta ejecutar 223_gps_entrega_masiva_y_recursos.sql en Supabase.' : (e.message || String(e));
+      if (er) { er.textContent = msg; er.style.display = ''; er.scrollIntoView({ behavior: 'smooth', block: 'center' }); } else toast(msg);
+      if (btn) { btn.disabled = false; btn.textContent = '✅ Guardar'; }
+      return false;
+    }
+    await colaAgregar({ tipo: 'gps', creado: new Date().toISOString(), mov, intentos: 0, error: '' });
+    await refrescarPendientes();
+    gpsAplicarLocal(mov.p);
+    toast('📵 Sin señal: guardado en pendientes (se envía solo)'); GPS.form = null;
+  }
+  return true;
+}
+
+// ── 🏢 Por empresa
+async function gpsPintarEmpresa() {
+  const emps = GPS.empresas || [], n = e => (GPS.equipos || []).filter(g => gpsDeEmpresa(g, e)).length;
+  const con = emps.filter(e => n(e)), sinG = emps.filter(e => !n(e));
+  const opt = e => '<option value="' + esc(e.id) + '"' + (GPS.emp === e.id ? ' selected' : '') + '>' + esc(e.nombre + ' · ' + n(e) + ' GPS') + '</option>';   // xss-ok: condición del selected; valores con esc
+  const cab = '<select id="gps-emp-sel" style="margin-bottom:8px;"><option value="">🏢 Elige la empresa (EESS)…</option>' +
+    (con.length ? '<optgroup label="Con GPS entregados">' + con.map(opt).join('') + '</optgroup>' : '') + (sinG.length ? '<optgroup label="Sin GPS">' + sinG.map(opt).join('') + '</optgroup>' : '') + '</select>';   // xss-ok: opciones armadas con esc
+  const box = $('gps-cuerpo'); if (!box) return;
+  if (!GPS.emp) { box.innerHTML = cab + '<div class="vacio">Elige una empresa para ver los GPS que tiene y asignar el recurso de cada uno.</div>'; return; }   // xss-ok: cab armado con esc
+  if (!GPS.empDatos[GPS.emp]) box.innerHTML = cab + '<div class="vacio">Cargando GPS y recursos de la empresa…</div>';   // xss-ok: cab armado con esc
+  let D;
+  try { D = await gpsCargarEmpresa(GPS.emp); } catch (e) {
+    const falta = /gps_empresa_datos|schema cache|does not exist|PGRST20/i.test((e && (e.message || e.code)) || '');
+    box.innerHTML = cab + '<div class="aviso err">' + esc(falta ? 'Falta ejecutar 223_gps_entrega_masiva_y_recursos.sql en Supabase.' : esSinSenal(e) ? '📵 Sin señal y sin datos guardados de esta empresa.' : (e.message || String(e))) + '</div>';   // xss-ok: cab armado con esc; mensaje con esc
+    return;
+  }
+  if (S.sec !== 'gps' || GPS.vista !== 'empresa' || GPS.form || !$('gps-cuerpo')) return;
+  const eqs = D.equipos || [], sin = eqs.filter(g => !g.recurso_id).length, l = GPS.soloSin ? eqs.filter(g => !g.recurso_id) : eqs;
+  const sups = D.supervisores || [];
+  const kpi = (v, t, c, on, solo) => '<button data-gps-solo="' + esc(solo) + '" class="' + (on ? 'on' : '') + '" style="--c:' + esc(c) + ';"><b>' + Number(v) + '</b><span>' + esc(t) + '</span></button>';   // xss-ok: condición de la clase on; valores con esc / Number
+  $('gps-cuerpo').innerHTML = cab +   // xss-ok: cab armado con esc
+    '<div class="gps-kpis">' + kpi(eqs.length, 'Entregados', '#0F172A', !GPS.soloSin, '0') + kpi(eqs.length - sin, 'Con recurso', '#16A34A', false, '0') + kpi(sin, 'Sin recurso', sin ? '#DC2626' : '#94A3B8', GPS.soloSin, '1') + '</div>' +   // xss-ok: argumentos de kpi(), que escapa por dentro
+    '<div class="muted" style="margin:0 2px 8px;">👷 Supervisor: ' + esc(sups.map(s => s.nombre + (s.telefono ? ' · ' + s.telefono : '')).join(' / ') || 'sin supervisor registrado') +
+      (GPS.empDatos[GPS.emp].viejo ? ' · 📵 datos del ' + esc(insFechaHora(GPS.empDatos[GPS.emp].viejo)) : '') + '</div>' +   // xss-ok: condición; fecha con esc
+    (sin ? '<div class="aviso">⚠️ ' + Number(sin) + ' GPS sin recurso: toca cada uno para indicar a qué recurso se entregó.</div>' : (eqs.length ? '<div class="aviso ok">✅ Todos los GPS de la empresa tienen recurso.</div>' : '')) +   // xss-ok: condiciones; número con Number
+    (l.map(g => '<div class="card acc gps-eq" data-gps-rec="' + esc(g.id) + '" style="--c:' + (g.recurso_id ? '#16A34A' : '#DC2626') + ';padding:10px 12px;' + (g.recurso_id ? '' : 'background:#FEF2F2;') + '"><div style="flex:1;min-width:0;">' +   // xss-ok: colores fijos según condición; id con esc
+      '<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="cod">' + esc((g.tipo === 'spot' ? '🧍 ' : '🚙 ') + g.id) + '</span>' + gpsChip(g.estado) + '</div>' +   // xss-ok: gpsChip escapa por dentro
+      (g.recurso_id ? '<div>🎯 ' + esc([g.recurso_clave, g.recurso_tipo, g.area_nombre].filter(Boolean).join(' · ')) + '</div>' : '<div class="ins-mal">⚠️ Falta el recurso · toca para asignarlo</div>') +   // xss-ok: condición; texto con esc
+      '<div class="muted">' + esc([g.tipo === 'spot' ? 'N° ' + g.serie : 'HG ' + g.serie, g.patente, g.contacto_nombre, g.contacto_telefono].filter(Boolean).join(' · ')) + '</div>' +
+      (g._pend ? '<div class="ins-mal">📵 Cambio pendiente de enviar</div>' : '') + '</div></div>').join('') ||   // xss-ok: condición; texto fijo
+      '<div class="vacio">' + (eqs.length ? 'Ningún GPS sin recurso. ✅' : 'Esta empresa no tiene GPS entregados.') + '</div>') +   // xss-ok: textos fijos
+    '<p class="muted" style="text-align:center;"><a href="#" data-gps-recargar="1">🔄 Actualizar</a></p>';
+}
+
+// ── 🎯 Recurso de un GPS ya entregado
+async function gpsNuevoRecurso(id) {
+  const g = (GPS.equipos || []).find(x => x.id === id); if (!g) return;
+  if (!gpsAsignado(g)) return toast('El ' + id + ' no está entregado a una empresa.');
+  if (g._pend) return toast('📵 El ' + id + ' tiene un cambio pendiente de enviar: espera a tener señal.');
+  const e = gpsEmpDe(g); if (!e) return toast('La empresa del ' + id + ' no está en el catálogo de empresas.');
+  cerrarAvance();
+  try { await gpsCargarEmpresa(e.id); } catch (er) { return toast(/gps_empresa_datos|schema cache|PGRST20/i.test((er && er.message) || '') ? 'Falta ejecutar el SQL 223 en Supabase.' : '📵 Sin señal y sin los recursos de ' + e.nombre + ' guardados.'); }
+  const ge = ((GPS.empDatos[e.id].d || {}).equipos || []).find(x => x.id === id) || g;
+  const b = $('gps-guardar'); if (b) b.removeAttribute('id');
+  GPS.form = { accion: 'recurso', equipo_id: id, id: insUuid(), empresa_id: e.id, empresa: e.nombre, tipo: g.tipo, recurso_id: ge.recurso_id || '', pat: ge.patente || '',
+    cont: ge.contacto_nombre || '', tel: ge.contacto_telefono || '', cargo: ge.cargo || '', fotos: [], firmado: false };
+  S.sec = 'gps'; pintar();
+}
+function gpsPintarRecursoForm() {
+  const F = GPS.form, D = (GPS.empDatos[F.empresa_id] || {}).d || { equipos: [], recursos: [] }, recs = D.recursos || [];
+  const otrosDe = rid => (D.equipos || []).filter(x => x.recurso_id === rid && x.id !== F.equipo_id).map(x => x.id);
+  const porArea = new Map(); recs.forEach(r => { const a = r.area_nombre || 'Sin área'; if (!porArea.has(a)) porArea.set(a, []); porArea.get(a).push(r); });
+  const opciones = '<option value="">— Sin recurso (solo la empresa) —</option>' + [...porArea.entries()].map(([a, rs]) => '<optgroup label="' + esc(a) + '">' + rs.map(r => { const o = otrosDe(r.id);
+    return '<option value="' + esc(r.id) + '"' + (r.id === F.recurso_id ? ' selected' : '') + '>' + esc(r.clave + ' · ' + (r.tipo_recurso || '') + (o.length ? ' (ya tiene ' + o.join(', ') + ')' : '')) + '</option>'; }).join('') + '</optgroup>').join('');   // xss-ok: condición del selected; textos con esc
+  const rec = recs.find(r => r.id === F.recurso_id);
+  let h = '<div class="card" style="border-left:5px solid #16A34A;display:flex;align-items:center;gap:8px;"><div style="flex:1;"><b style="font-size:16px;">' + esc('🎯 Recurso del ' + F.equipo_id) + '</b><div class="muted">' + esc(F.empresa) + '</div></div><button class="btn btn-mini" data-gps-cancelar="1">✕ Cancelar</button></div>';
+  h += '<div class="card"><label>Recurso al que se entregó</label><select id="gps-rrec">' + opciones + '</select>' +   // xss-ok: opciones armadas con esc
+    '<div class="muted" id="gps-rarea" style="margin-top:4px;">' + esc(rec ? '🧭 ' + (rec.area_nombre || '') : (recs.length ? '' : 'La empresa no tiene recursos en tu alcance.')) + '</div></div>';
+  h += '<div class="card"><div class="muted" style="margin-bottom:4px;">Se completan con lo cargado en el recurso; puedes corregirlos.</div>' +
+    (F.tipo === 'teltonika' ? '<label>Patente del vehículo</label><input id="gps-pat" autocomplete="off" placeholder="ABCD-12" value="' + esc(F.pat) + '">' : '') +
+    '<label>Nombre del contacto</label><input id="gps-cont" autocomplete="name" value="' + esc(F.cont) + '">' +
+    '<label>Celular</label><input id="gps-tel" inputmode="tel" value="' + esc(F.tel) + '">' +
+    '<label>Cargo</label><input id="gps-cargo" list="gps-dl-cargo2" value="' + esc(F.cargo) + '"><datalist id="gps-dl-cargo2"><option value="Supervisor"><option value="Jefe de Brigada"><option value="Conductor"><option value="Vigía"></datalist></div>';
+  h += '<div id="gps-err" class="aviso err" style="display:none;"></div><div class="ins-pie"><button class="btn" data-gps-cancelar="1" style="flex:1;">Cancelar</button><button class="btn btn-p" id="gps-guardar" style="flex:2;">✅ Guardar</button></div>';
+  $('m-cuerpo').innerHTML = h;
+}
+function gpsRecursoElegido(rid) {
+  const F = GPS.form, D = (GPS.empDatos[F.empresa_id] || {}).d || {}, r = (D.recursos || []).find(x => x.id === rid);
+  F.recurso_id = rid;
+  if (r) {
+    if (F.tipo === 'teltonika' && r.patente) F.pat = r.patente;
+    if (r.contacto_nombre) F.cont = r.contacto_nombre;
+    if (r.contacto_telefono) F.tel = r.contacto_telefono;
+    [['gps-pat', 'pat'], ['gps-cont', 'cont'], ['gps-tel', 'tel']].forEach(([id, k]) => { if ($(id)) $(id).value = F[k] || ''; });
+  }
+  if ($('gps-rarea')) $('gps-rarea').textContent = r ? '🧭 ' + (r.area_nombre || '') : '';
+}
+async function gpsGuardarRecurso() {
+  const F = GPS.form;
+  const p = { id: F.id, accion: 'recurso', equipo_id: F.equipo_id, empresa_id: F.empresa_id, fecha: new Date().toISOString(), origen_app: 'pwa', recurso_id: F.recurso_id || null,
+    contacto_nombre: String(F.cont || '').trim() || null, contacto_telefono: String(F.tel || '').trim() || null, cargo: String(F.cargo || '').trim() || null };
+  if (F.tipo === 'teltonika') p.patente = String(F.pat || '').trim().toUpperCase() || null;
+  if (await gpsEnviarOEncolar({ p, fotos: [], firma: null }, '✅ Recurso del ' + F.equipo_id + ' actualizado')) { GPS.vista = 'empresa'; pintar(); }
+}
+
+// ── 📦 Entrega masiva
+function gpsNuevoLote() {
+  const b = $('gps-guardar'); if (b) b.removeAttribute('id');
+  GPS.form = { accion: 'lote', lote_id: insUuid(), empresa_id: GPS.emp || '', tipo: 'teltonika', sel: [], desde: '', hasta: '', cargo: 'Supervisor', cont: '', tel: '', nom: '', rut: '', obs: '',
+    tocado: {}, fotos: [], firmado: false };
+  pintar();
+}
+const gpsLoteDisp = () => (GPS.equipos || []).filter(g => g.tipo === GPS.form.tipo && g.estado === 'disponible' && !g._pend)
+  .sort((a, b) => gpsNumero(a.id) - gpsNumero(b.id) || String(a.id).localeCompare(String(b.id)));
+function gpsPintarLote() {
+  const F = GPS.form; let n = 0; const paso = t => '<div class="ins-paso"><i>' + (++n) + '</i>' + t + '</div>';   // xss-ok: títulos de paso: constantes del código
+  let h = '<div class="card" style="border-left:5px solid #2563EB;display:flex;align-items:center;gap:8px;"><b style="flex:1;font-size:16px;">📦 Entrega masiva de GPS</b><button class="btn btn-mini" data-gps-cancelar="1">✕ Cancelar</button></div>';
+  h += '<div class="card">' + paso('Empresa (EESS) que recibe') + '<select id="gps-emp"><option value="">Elige la empresa…</option>' +
+    (GPS.empresas || []).map(e => '<option value="' + esc(e.id) + '"' + (e.id === F.empresa_id ? ' selected' : '') + '>' + esc(e.nombre) + '</option>').join('') + '</select></div>';   // xss-ok: condición del selected; textos con esc
+  h += '<div class="card">' + paso('GPS a entregar') + '<div class="ins-filtros">' + [['teltonika', GPS_TIPOS.teltonika], ['spot', GPS_TIPOS.spot]].map(([k, t]) => '<button data-gps-ltipo="' + esc(k) + '" class="' + (F.tipo === k ? 'on' : '') + '">' + esc(t) + '</button>').join('') + '</div>' +   // xss-ok: condición de la clase on; textos con esc
+    '<div class="gps-rango"><label>Desde<input id="gps-desde" autocomplete="off" placeholder="' + (F.tipo === 'spot' ? 'SP-001' : 'TK-137') + '" value="' + esc(F.desde) + '"></label><label>Hasta<input id="gps-hasta" autocomplete="off" placeholder="' + (F.tipo === 'spot' ? 'SP-010' : 'TK-146') + '" value="' + esc(F.hasta) + '"></label>' +   // xss-ok: placeholders fijos según condición; valores con esc
+    '<button class="btn" data-gps-rango="1">✔ Marcar</button></div>' +
+    '<div class="fila" style="margin:6px 0;"><button class="btn btn-mini" data-gps-ltodos="1">Todos los disponibles</button><button class="btn btn-mini" data-gps-lninguno="1">Ninguno</button></div>' +
+    '<div class="muted" id="gps-lcuenta"></div><div class="gps-lote" id="gps-llista"></div></div>';
+  h += '<div class="card">' + paso('Contacto (supervisor de la empresa)') + '<div id="gps-lsup-w" style="display:none;"><label>Supervisor</label><select id="gps-lsup"></select></div>' +
+    '<label>Cargo</label><input id="gps-cargo" value="' + esc(F.cargo) + '">' +
+    '<label>Nombre del contacto</label><input id="gps-cont" autocomplete="name" value="' + esc(F.cont) + '">' +
+    '<label>Celular</label><input id="gps-tel" inputmode="tel" value="' + esc(F.tel) + '"></div>';
+  h += '<div class="card">' + paso('Quién recibe') + '<label>Nombre completo</label><input id="gps-nom" autocomplete="name" value="' + esc(F.nom) + '">' +
+    '<label>RUT</label><input id="gps-rut" autocomplete="off" placeholder="12.345.678-9" value="' + esc(F.rut) + '"><div id="gps-rut-msg"></div></div>';
+  h += '<div class="card">' + paso('Fotos (opcional)') + '<div class="fila"><button class="btn" data-gps-foto="camara">📷 Cámara</button><button class="btn" data-gps-foto="galeria">🖼️ Galería</button></div>' +
+    '<input type="file" id="gps-f-cam" accept="image/*" capture="environment" style="display:none;"><input type="file" id="gps-f-gal" accept="image/*" multiple style="display:none;">' +
+    '<div class="ins-fotos" id="gps-fotos"></div></div>';
+  h += '<div class="card">' + paso('Firma de quien recibe (una para toda la entrega)') + '<canvas id="gps-firma" class="ins-firma"></canvas>' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;"><span id="gps-firma-msg" class="muted">Firma con el dedo dentro del recuadro</span><button class="btn btn-mini" data-gps-borrar-firma="1">🧽 Borrar</button></div></div>';
+  h += '<div class="card">' + paso('Observación') + '<textarea id="gps-obs" rows="2" maxlength="300" placeholder="Opcional">' + esc(F.obs) + '</textarea>' +
+    '<div class="muted" style="margin-top:4px;">El recurso de cada GPS se asigna después en 🏢 Por empresa (o lo hace el supervisor en la App Bitácora).</div></div>';
+  h += '<div id="gps-err" class="aviso err" style="display:none;"></div><div class="ins-pie"><button class="btn" data-gps-cancelar="1" style="flex:1;">Cancelar</button><button class="btn btn-p" id="gps-guardar" style="flex:2;">✅ Entregar</button></div>';
+  $('m-cuerpo').innerHTML = h;
+  gpsLotePintarLista(); gpsPintarFotos(); gpsFirmaMontar();
+  if (F.empresa_id) gpsLotePonSup(0);
+}
+function gpsLotePintarLista() {
+  const F = GPS.form, l = gpsLoteDisp(), box = $('gps-llista'); if (!box) return;
+  F.sel = F.sel.filter(id => l.some(g => g.id === id));
+  box.innerHTML = l.map(g => '<label class="' + (F.sel.includes(g.id) ? 'on' : '') + '"><input type="checkbox" data-gps-l="' + esc(g.id) + '"' + (F.sel.includes(g.id) ? ' checked' : '') + '>' + esc(g.id) + '</label>').join('') ||   // xss-ok: condiciones de clase / checked; id con esc
+    '<div class="muted">No hay ' + (F.tipo === 'spot' ? 'Spot' : 'Teltonika') + ' disponibles.</div>';   // xss-ok: texto fijo según condición
+  gpsLoteContar();
+}
+function gpsLoteContar() {
+  const F = GPS.form, s = F.sel.slice().sort((a, b) => gpsNumero(a) - gpsNumero(b)), emp = (GPS.empresas || []).find(e => e.id === F.empresa_id);
+  if ($('gps-lcuenta')) $('gps-lcuenta').textContent = gpsLoteDisp().length + ' disponible(s) · ' + s.length + ' elegido(s)' + (s.length ? ': ' + (s.length > 10 ? s.slice(0, 5).join(', ') + ' … ' + s.slice(-2).join(', ') : s.join(', ')) : '');
+  if ($('gps-guardar')) $('gps-guardar').textContent = '✅ Entregar ' + (s.length || '') + ' GPS' + (emp ? ' a ' + emp.nombre : '');
+}
+function gpsLotePonSup(idx) {   // supervisor idx de la empresa: contacto y quien recibe, salvo lo que ya se escribió
+  const F = GPS.form, sups = gpsSupsDe(F.empresa_id), w = $('gps-lsup-w'), sel = $('gps-lsup'); if (!w || !sel) return;
+  idx = Math.min(Number(idx) || 0, Math.max(0, sups.length - 1));
+  w.style.display = sups.length > 1 ? '' : 'none';
+  sel.innerHTML = sups.map((s, j) => '<option value="' + Number(j) + '"' + (j === idx ? ' selected' : '') + '>' + esc(s.nombre + (s.telefono ? ' · ' + s.telefono : '')) + '</option>').join('');   // xss-ok: condición del selected; texto con esc
+  const s = sups[idx] || null;
+  [['gps-cont', 'cont', s && s.nombre], ['gps-tel', 'tel', s && s.telefono], ['gps-nom', 'nom', s && s.nombre]].forEach(([id, k, v]) => { if (!F.tocado[id]) { F[k] = v || ''; if ($(id)) $(id).value = F[k]; } });
+}
+function gpsLoteRango() {
+  const F = GPS.form, a = gpsNumero(F.desde), b = gpsNumero(F.hasta || F.desde);
+  if (isNaN(a) || isNaN(b)) return toast('Escribe el rango, ej.: desde TK-137 hasta TK-146');
+  const lo = Math.min(a, b), hi = Math.max(a, b), pref = F.tipo === 'spot' ? 'SP' : 'TK';
+  const enRango = (GPS.equipos || []).filter(g => g.tipo === F.tipo && gpsNumero(g.id) >= lo && gpsNumero(g.id) <= hi);
+  const ok = enRango.filter(g => g.estado === 'disponible' && !g._pend), no = enRango.filter(g => !ok.includes(g));
+  F.sel = [...new Set(F.sel.concat(ok.map(g => g.id)))];
+  gpsLotePintarLista();
+  if (no.length) alert(pref + '-' + lo + ' a ' + pref + '-' + hi + ': se marcaron ' + ok.length + '.\nNo disponibles (quedan fuera): ' +
+    no.map(g => g.id + ' (' + ((GPS_ESTADOS[g.estado] || {}).t || g.estado) + (g.empresa_nombre ? ' · ' + g.empresa_nombre : '') + ')').join(', '));
+  else toast('✔ ' + ok.length + ' GPS marcados');
+}
+async function gpsGuardarLote() {
+  const F = GPS.form, err = m => { const e = $('gps-err'); e.textContent = m; e.style.display = ''; e.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  $('gps-err').style.display = 'none';
+  const emp = (GPS.empresas || []).find(e => e.id === F.empresa_id), ids = F.sel.slice().sort((a, b) => gpsNumero(a) - gpsNumero(b));
+  const nom = String(F.nom || '').trim(), rut = String(F.rut || '').trim();
+  if (!emp) return err('Elige la empresa (EESS) que recibe los GPS.');
+  if (!ids.length) return err('Marca al menos un GPS (rango o casillas).');
+  if (nom.length < 4) return err('Escribe el nombre completo de quien recibe.');
+  if (!insRutValido(rut)) return err('El RUT no es válido (revisa el dígito verificador).');
+  if (!F.firmado) return err('Falta la firma: que firme con el dedo en el recuadro.');
+  if (!confirm('¿Entregar ' + ids.length + ' GPS a ' + emp.nombre + '?\n' + ids.join(', '))) return;
+  const p = { lote_id: F.lote_id, accion: 'lote', empresa_id: emp.id, items: ids.map(id => ({ id: insUuid(), equipo_id: id })), fecha: new Date().toISOString(), origen_app: 'pwa',
+    cargo: String(F.cargo || '').trim() || null, contacto_nombre: String(F.cont || '').trim() || null, contacto_telefono: String(F.tel || '').trim() || null,
+    recibe_nombre: nom, recibe_rut: insRutFmt(rut), observacion: String(F.obs || '').trim() || null };
+  const mov = { p, fotos: F.fotos.slice(), firma: await gpsFirmaBlob() };
+  if (await gpsEnviarOEncolar(mov, '✅ ' + ids.length + ' GPS entregados a ' + emp.nombre)) { GPS.vista = 'empresa'; GPS.emp = emp.id; GPS.soloSin = false; pintar(); }
+}
+
 function gpsPendienteHtml(it) {
   const p = (it.mov && it.mov.p) || {};
-  return '<div class="pend-item"><div><b>🛰️ ' + esc((GPS_MOVS[p.accion] || p.accion) + ' · ' + (p.equipo_id || '')) + '</b> · ' + esc(insFechaHora(p.fecha)) + '</div>' +
+  return '<div class="pend-item"><div><b>🛰️ ' + esc((GPS_MOVS[p.accion] || p.accion) + ' · ' + (p.equipo_id || (p.items || []).map(x => x.equipo_id).join(', '))) + '</b> · ' + esc(insFechaHora(p.fecha)) + '</div>' +
     (p.recibe_nombre ? '<div class="muted">✍️ ' + esc(p.recibe_nombre) + '</div>' : '') +
     (it.error ? '<div class="pend-err">Último intento: ' + esc(it.error) + '</div>' : '') +
     '<div class="pend-acc"><button class="av-btn" data-desc="' + esc(it.id) + '">Descartar</button></div></div>';
@@ -3605,8 +3869,16 @@ document.addEventListener('DOMContentLoaded', () => {
     if (t.closest('[data-gps-recargar]')) { e.preventDefault(); $('gps-cuerpo').innerHTML = '<div class="vacio">Actualizando…</div>'; return gpsCargar(true).then(pintarGps); }   // xss-ok: texto fijo
     const md = t.closest('[data-gps-media]'); if (md) { e.preventDefault(); return gpsVerMedia(md.dataset.gpsMedia); }
     const im = t.closest('[data-ins-ver]'); if (im) return window.open(im.dataset.insVer, '_blank', 'noopener');
+    // v1.12.0: 📦 entrega masiva · 🏢 GPS por empresa (recurso de cada GPS)
+    if (t.closest('[data-gps-lote]') && !GPS.form) return gpsNuevoLote();
+    const rr = t.closest('[data-gps-rec]'); if (rr && !GPS.form) return gpsNuevoRecurso(rr.dataset.gpsRec);
+    const so = t.closest('[data-gps-solo]'); if (so && !GPS.form) { GPS.soloSin = so.dataset.gpsSolo === '1'; return gpsPintarEmpresa(); }
     const eq = t.closest('[data-gps-eq]'); if (eq && !GPS.form) return gpsAbrirEquipo(eq.dataset.gpsEq);
     if (!GPS.form) return;
+    const lt = t.closest('[data-gps-ltipo]'); if (lt) { GPS.form.tipo = lt.dataset.gpsLtipo; GPS.form.sel = []; document.querySelectorAll('[data-gps-ltipo]').forEach(b => b.classList.toggle('on', b === lt)); return gpsLotePintarLista(); }
+    if (t.closest('[data-gps-rango]')) return gpsLoteRango();
+    if (t.closest('[data-gps-ltodos]')) { GPS.form.sel = gpsLoteDisp().map(g => g.id); return gpsLotePintarLista(); }
+    if (t.closest('[data-gps-lninguno]')) { GPS.form.sel = []; return gpsLotePintarLista(); }
     if (t.closest('[data-gps-cancelar]')) { if ((GPS.form.firmado || GPS.form.nom) && !confirm('¿Descartar este registro?')) return; GPS.form = null; return pintar(); }
     const fo = t.closest('[data-gps-foto]'); if (fo) return $(fo.dataset.gpsFoto === 'camara' ? 'gps-f-cam' : 'gps-f-gal').click();
     const qf = t.closest('[data-gps-qfoto]'); if (qf) { GPS.form.fotos.splice(Number(qf.dataset.gpsQfoto), 1); return gpsPintarFotos(); }
@@ -3614,9 +3886,22 @@ document.addEventListener('DOMContentLoaded', () => {
     if (t.closest('#gps-guardar')) return gpsGuardar();
   });
   $('m-cuerpo').addEventListener('change', e => {
+    if (S.sec === 'gps' && !GPS.form && e.target.id === 'gps-emp-sel') { GPS.emp = e.target.value; return gpsPintarEmpresa(); }   // v1.12.0
     if (S.sec !== 'gps' || !GPS.form) return;
     const t = e.target, F = GPS.form;
-    if (t.id === 'gps-emp') { F.empresa_id = t.value; return gpsPintarRecursos(); }
+    // v1.12.0: entrega masiva
+    if (F.accion === 'lote') {
+      if (t.id === 'gps-emp') { F.empresa_id = t.value; gpsLotePonSup(0); return gpsLoteContar(); }
+      if (t.id === 'gps-lsup') { F.tocado = {}; return gpsLotePonSup(t.value); }
+      if (t.dataset.gpsL) { const s = new Set(F.sel); if (t.checked) s.add(t.dataset.gpsL); else s.delete(t.dataset.gpsL); F.sel = [...s]; t.parentElement.classList.toggle('on', t.checked); return gpsLoteContar(); }
+    }
+    if (t.id === 'gps-rrec') return gpsRecursoElegido(t.value);   // v1.12.0: recurso de un GPS ya entregado
+    if (t.id === 'gps-emp') {
+      F.empresa_id = t.value; gpsPintarRecursos();
+      const s = gpsSupsDe(F.empresa_id)[0];   // v1.12.0: supervisor de la empresa por defecto (solo en campos vacíos)
+      if (s) [['gps-cont', 'cont', s.nombre], ['gps-tel', 'tel', s.telefono], ['gps-nom', 'nom', s.nombre]].forEach(([id, k, v]) => { if (!F[k] && v && $(id)) { F[k] = v; $(id).value = v; } });
+      return;
+    }
     if (t.id === 'gps-rec') {   // el recurso define la empresa y propone la patente
       F.recurso_id = t.value;
       const r = (GPS.recursos || []).find(x => x.id === t.value); if (!r) return;
@@ -3633,8 +3918,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const t = e.target;
     if (t.id === 'gps-q') { GPS.f.q = t.value; clearTimeout(GPS.tq); GPS.tq = setTimeout(() => gpsPintarEquipos(true), 250); return; }
     if (!GPS.form) return;
-    const campo = { 'gps-cargo': 'cargo', 'gps-cont': 'cont', 'gps-tel': 'tel', 'gps-pat': 'pat', 'gps-nom': 'nom', 'gps-rut': 'rut', 'gps-obs': 'obs', 'gps-cond': 'cond', 'gps-ubic': 'ubic' }[t.id];
+    const campo = { 'gps-cargo': 'cargo', 'gps-cont': 'cont', 'gps-tel': 'tel', 'gps-pat': 'pat', 'gps-nom': 'nom', 'gps-rut': 'rut', 'gps-obs': 'obs', 'gps-cond': 'cond', 'gps-ubic': 'ubic', 'gps-desde': 'desde', 'gps-hasta': 'hasta' }[t.id];
     if (campo) GPS.form[campo] = t.value;
+    if (GPS.form.accion === 'lote' && ['gps-cont', 'gps-tel', 'gps-nom'].includes(t.id)) GPS.form.tocado[t.id] = !!t.value;   // v1.12.0: lo escrito no se pisa con el supervisor
     if (t.id === 'gps-rut') {
       const m = $('gps-rut-msg'), v = t.value.trim();
       m.innerHTML = !v ? '' : insRutValido(v) ? '<span class="ins-ok">✅ RUT válido · ' + esc(insRutFmt(v)) + '</span>' : (insRutLimpio(v).length >= 8 ? '<span class="ins-mal">❌ RUT no válido</span>' : '');   // xss-ok: condición; RUT con esc

@@ -255,7 +255,7 @@ function descargarInformePdf_() {
     doc.line(M, ALTO - 9, ANCHO - M, ALTO - 9);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5);
     doc.setTextColor(148, 163, 184);
-    doc.text('SIG Copamiento Territorial  ·  ' + inf.comuna +
+    doc.text('Copamiento Territorial  ·  ' + inf.comuna +
       (inf.filtrado ? '  ·  Filtrado por institución' : ''), M, ALTO - 5);
     doc.text('Página ' + i + ' de ' + total, ANCHO - M, ALTO - 5, { align: 'right' });
   }
@@ -306,7 +306,7 @@ function descargarInformeHtml_() {
   inf.generado.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) + '</h2>' +
 graficosInforme_() +
 tablasInforme_() +
-'<footer>SIG Copamiento Territorial · Influencia de recursos ' + inf.bufferInfluencia +
+'<footer>Copamiento Territorial · Influencia de recursos ' + inf.bufferInfluencia +
 ' m · Zona de ocurrencia ' + inf.bufferAmeba + ' m · Las superficies descuentan los solapes entre recursos.</footer>' +
 '</div></body></html>';
 

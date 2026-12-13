@@ -1,7 +1,8 @@
 {
-  "version": "1.11.1",
-  "fecha": "2026-12-10",
+  "version": "1.12.0",
+  "fecha": "2026-12-12",
   "notas": [
+    "🛰️ GPS: 📦 Entrega masiva (marca un rango, ej. TK-137 al TK-146, con una sola firma; el supervisor de la empresa queda como contacto por defecto) y 🏢 Por empresa: los GPS de cada EESS, los que aún no tienen recurso destacados, y asignar el recurso de cada uno con su patente y contacto.",
     "📱 Menú más simple: abajo quedan hasta 5 botones y el resto está en «Más». La pantalla ya no se agranda con doble toque ni pellizco (los mapas sí hacen zoom).",
     "🛰️ Nuevo menú GPS (solo Administrador), aparte de la ropa: los Teltonika y Spot con su estado y a quién están asignados (EESS, recurso, contacto, patente). Asignar con nombre, RUT y firma de quien recibe, registrar devoluciones y cambios de estado. 👕 Insumos pasa a llamarse Ropa y la Camisa Roja / Amarilla ya no se separa con o sin logo.",
     "📦 Nuevo menú Insumos (solo Administrador): stock de ropa y botas por talla y de GPS, entregas y préstamos a las EESS con fotos, firma y RUT de quien retira, y devoluciones. El ingreso de stock se registra con su guía de despacho o factura (número, proveedor, fecha y foto).",

@@ -444,7 +444,7 @@ function setActiveComuna(comunaId, esCargaInicial) {
   const miToken = comunaRequestToken;
 
   document.getElementById('comuna-label').textContent = cfg.comuna;
-  document.getElementById('region-label').textContent = cfg.region;
+  document.getElementById('region-label').textContent = cfg.region || '';   // vacío = se oculta (css/01 :empty)
   actualizarEstrellaFavorito_();
   cargarLogoMunicipalComuna_(comunaId).then(() => { if (state.recursos && state.recursos.length) renderRecursosEnMapa(); });
   // Varias comunas: recargar límites (recrea capas -> estilos siempre correctos)

@@ -1854,7 +1854,7 @@ async function descargarResumenGestionPdf_() {
   for (let i = 1; i <= n; i++) {
     doc.setPage(i);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(148, 163, 184);
-    doc.text('SIG Copamiento Territorial · Gestión de Recursos · Datos personales: uso interno', M, H - 5);
+    doc.text('Copamiento Territorial · Gestión de Recursos · Datos personales: uso interno', M, H - 5);
     doc.text('Hoja ' + i + ' de ' + n, W - M, H - 5, { align: 'right' });
   }
   const nombre = 'resumen_recursos_' + (areas.length === 1 ? normalizarBusqueda_(areas[0]).toUpperCase().replace(/[^\w.-]+/g, '_') + '_' : '') + hoy + '.pdf';

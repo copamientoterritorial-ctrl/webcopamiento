@@ -22,7 +22,7 @@
 
 .brand-col .brand-pill{align-self:stretch;}
 /* Logo municipal grande bajo el brand (solo imagen; solo en Dashboard).
-   El ancho se iguala por JS al del bloque "SIG Copamiento Territorial". */
+   El ancho se iguala por JS al del bloque "Copamiento Territorial". */
 #logo-municipal-grande{
   position:absolute;top:70px;left:16px;z-index:400;width:200px;
   display:flex;flex-direction:column;align-items:center;justify-content:center;

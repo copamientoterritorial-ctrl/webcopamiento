@@ -3,7 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SIG · Copamiento Territorial</title>
+<title>Copamiento Territorial</title>
+<!-- Ícono del sistema (12-12-2026): favicon.svg; .ico y apple-touch-icon.png salen de herramientas/generar_favicon.ps1 -->
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0F172A">
 <!-- Librerías de CDN con versión FIJA + integrity (auditoría 03 · D1, 08-12-2026): si el CDN entrega otro archivo, el navegador no lo
      ejecuta. Para cambiar de versión: recalcular el sha384 del archivo nuevo (ver ESTADO «Seguridad del navegador»). -->
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb" crossorigin="anonymous" />
@@ -345,6 +350,7 @@
       <div id="turnos-vista-cal">
       <div class="turnos-toolbar">
         <select id="turnos-area-select" title="Área de relacionamiento"></select>
+        <select id="turnos-sector-select" title="Filtrar por sector del área elegida" disabled><option value="">🧩 Sector: elige un área</option></select>
         <select id="turnos-tipo-select" title="Filtrar por tipo de recurso"><option value="">Todos los tipos</option></select>
         <select id="turnos-recurso-select" title="Ir directo a un recurso por su clave radial"><option value="">📻 Todas las claves</option></select>
         <input type="search" id="turnos-busqueda" placeholder="Buscar clave radial, ID o tipo…">
@@ -390,6 +396,7 @@
         <div class="turnos-toolbar">
           <select id="seg-subg" title="Subgerencia"></select>
           <select id="seg-area" title="Área"></select>
+          <select id="seg-sector" title="Sector del área elegida" disabled><option value="">🧩 Sector: elige un área</option></select>
           <select id="seg-estado" title="Estado">
             <option value="">Todos los estados</option>
             <option value="pendiente">🔴 Falta actualizar</option>
@@ -414,6 +421,7 @@
         <div class="turnos-toolbar">
           <select id="sem-subg" title="Subgerencia"></select>
           <select id="sem-area" title="Área"></select>
+          <select id="sem-sector" title="Sector del área elegida" disabled><option value="">🧩 Sector: elige un área</option></select>
           <div class="sep"></div>
           <div class="turnos-nav">
             <button id="sem-prev" title="Semana anterior">‹</button>
@@ -765,6 +773,7 @@
       <div class="pat-toolbar-right" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <div class="tg-pinceles" id="tg-pinceles"></div>
         <span class="turnos-estado" id="tg-estado">—</span>
+        <button class="turnos-btn" id="tg-reporte" title="Reporte de los turnos de un día para copiar y pegar en un correo (solo Administrador)" style="display:none;">✉️ Reporte para correo</button>
         <button class="turnos-btn" id="tg-excel" title="Descargar el mes a Excel">⬇️ Excel</button>
       </div>
     </div>
@@ -1006,8 +1015,9 @@
           </svg>
         </div>
         <div class="brand-text">
-          <b>SIG Copamiento Territorial</b>
-          <span id="region-label">—</span>
+          <b>Copamiento Territorial</b>
+          <span id="region-label"></span><!-- vacío = oculto (css/01 :empty); se llena con la región de la comuna elegida -->
+
         </div>
       </div>
 
@@ -1084,7 +1094,6 @@
             <button class="vista-subitem" data-vista="ppadetalle" id="tab-ppadetalle" style="display:none;"><span class="vs-ico">📄</span><span><b>Detalle del PPA</b><small>Acciones por área y sector · ficha y avances</small></span></button>
             <button class="vista-subitem" data-vista="ppasector" id="tab-ppasector" style="display:none;"><span class="vs-ico">🧩</span><span><b>Avance por sector</b><small>Medidas, por vencer, vencidas y % a la fecha</small></span></button>
             <button class="vista-subitem" data-vista="ppaavance" id="tab-ppaavance" style="display:none;"><span class="vs-ico">📊</span><span><b>Tablero de Avance</b><small>Avance por área, sector y grupo, con mapa de acciones</small></span></button>
-            <button class="vista-subitem" data-vista="pparesumen" id="tab-pparesumen" style="display:none;"><span class="vs-ico">🧾</span><span><b>Resumen del PPA</b><small>Totales por subgerencia, área, grupo y causa</small></span></button>
             <button class="vista-subitem" data-vista="ppagestion" id="tab-ppagestion" style="display:none;"><span class="vs-ico">🧭</span><span><b>Tablero de Gestión</b><small>Semáforo por área, atrasadas y plazos próximos</small></span></button>
             <div class="vista-subsep"></div>
             <button class="vista-subitem" data-vista="ppametas" id="tab-ppametas" style="display:none;"><span class="vs-ico">🎯</span><span><b>Metas por fecha</b><small>Metas por quincena y mes de cada acción</small></span></button>
@@ -1560,7 +1569,24 @@
   <!-- CARGA -->
   <div id="loading-overlay">
     <div class="loading-box">
-      <div class="spinner"></div>
+      <!-- Ícono del sistema animado (12-12-2026): misma figura que favicon.svg; el pincho rebota y los anillos de cobertura se expanden (css/02 .carga-*) -->
+      <svg class="carga-logo" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="carga-grad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#1D4ED8"/>
+            <stop offset="1" stop-color="#60A5FA"/>
+          </linearGradient>
+        </defs>
+        <rect width="64" height="64" rx="14" fill="url(#carga-grad)"/>
+        <ellipse class="carga-onda" cx="32" cy="45" rx="22" ry="8" fill="none" stroke="#fff" stroke-width="2.6"/>
+        <ellipse class="carga-onda carga-onda2" cx="32" cy="45" rx="22" ry="8" fill="none" stroke="#fff" stroke-width="2.6"/>
+        <ellipse class="carga-base" cx="32" cy="45" rx="12" ry="4.5" fill="none" stroke="#fff" stroke-opacity="0.8" stroke-width="3"/>
+        <g class="carga-pin">
+          <path d="M32 45C32 45 21 33.5 21 24A11 11 0 0 1 43 24C43 33.5 32 45 32 45Z" fill="#fff"/>
+          <circle cx="32" cy="24" r="4.2" fill="#1D4ED8"/>
+        </g>
+      </svg>
+      <div class="carga-titulo">Copamiento Territorial</div>
       <p id="loading-overlay-text">Cargando…</p>
     </div>
   </div>
@@ -1602,12 +1628,20 @@
       <div class="login-panel-izq">
 
         <div class="login-izq-content">
+          <!-- Ícono del sistema (12-12-2026): misma figura que favicon.svg y la pantalla de carga -->
           <div class="login-izq-logo">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M9 3 3 5v16l6-2 6 2 6-2V3l-6 2-6-2Z" stroke="white" stroke-width="1.6" stroke-linejoin="round" fill="none" opacity="0.65"/>
-              <path d="M9 3v16M15 5v16" stroke="white" stroke-width="1.6" opacity="0.65"/>
-              <path d="M12 8c-2.2 0-4 1.7-4 3.9 0 2.9 4 7.1 4 7.1s4-4.2 4-7.1C16 9.7 14.2 8 12 8Z" fill="white"/>
-              <circle cx="12" cy="11.8" r="1.6" fill="#60A5FA"/>
+            <svg width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <defs>
+                <linearGradient id="login-grad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#1D4ED8"/>
+                  <stop offset="1" stop-color="#60A5FA"/>
+                </linearGradient>
+              </defs>
+              <rect width="64" height="64" rx="14" fill="url(#login-grad)"/>
+              <ellipse cx="32" cy="45" rx="22" ry="8" fill="none" stroke="#fff" stroke-opacity="0.45" stroke-width="3"/>
+              <ellipse cx="32" cy="45" rx="12" ry="4.5" fill="none" stroke="#fff" stroke-opacity="0.8" stroke-width="3"/>
+              <path d="M32 45C32 45 21 33.5 21 24A11 11 0 0 1 43 24C43 33.5 32 45 32 45Z" fill="#fff"/>
+              <circle cx="32" cy="24" r="4.2" fill="#1D4ED8"/>
             </svg>
           </div>
           <h2 class="login-izq-titulo">Copamiento<br>Territorial</h2>

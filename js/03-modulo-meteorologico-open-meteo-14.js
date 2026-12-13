@@ -1297,7 +1297,7 @@ async function meteoCapturar_() {
       cab.style.cssText = 'display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:0 0 12px;padding:0 0 10px;border-bottom:2px solid #15803D;font-family:system-ui,sans-serif;';
       cab.innerHTML = '<div><div style="font-size:18px;font-weight:800;color:' + (oscuro ? '#F1F5F9' : '#0F172A') + ';">🌤️ El tiempo en ' + escapeHtml_(state.meteoResumenComuna || 'la región') + '</div>' +
         '<div style="font-size:12px;color:#64748B;">' + escapeHtml_(ahora) + ' (hora de Chile)</div></div>' +
-        '<div style="font-size:11px;color:#64748B;text-align:right;">SIG Copamiento Territorial<br>Fuente: Open-Meteo</div>';
+        '<div style="font-size:11px;color:#64748B;text-align:right;">Copamiento Territorial<br>Fuente: Open-Meteo</div>';
       c.insertBefore(cab, c.firstChild);
     },
   });
@@ -1341,7 +1341,7 @@ function meteoEnlazarCompartir_(cont) {
           else {
             const archivo = new File([blob], nombre, { type: 'image/png' });
             if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
-              try { await navigator.share({ files: [archivo], title: 'El tiempo en ' + (state.meteoResumenComuna || 'la región'), text: '🌤️ El tiempo en ' + (state.meteoResumenComuna || 'la región') + ' · SIG Copamiento Territorial' }); }
+              try { await navigator.share({ files: [archivo], title: 'El tiempo en ' + (state.meteoResumenComuna || 'la región'), text: '🌤️ El tiempo en ' + (state.meteoResumenComuna || 'la región') + ' · Copamiento Territorial' }); }
               catch (err) { if (err && err.name !== 'AbortError') throw err; }
             } else {
               try { await meteoCopiarImagen_(blob); toast('📋 Este navegador no comparte directo: la imagen quedó copiada, pégala con Ctrl+V en WhatsApp'); }
@@ -1903,6 +1903,8 @@ const AUD_CAPACIDADES = [
   ['🌲 Planificador CMPC', 'Gestión de Recursos: eliminar recurso (sin rutas)', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', 'Descargas geográficas: recursos, rutas, SIGEI y entidades en KML / GeoJSON', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', '📦 Insumos: stock por talla, entregas y préstamos a las EESS con fotos y firma (web y App Prevención, SQL 216)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
+  ['🌲 Planificador CMPC', '🛰️ GPS: entrega masiva, GPS por empresa y tablero (web y App Prevención, SQL 222 / 223)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
+  ['🌲 Planificador CMPC', '🛰️ GPS de la empresa: ver y asignar el recurso de cada GPS (App Bitácora, SQL 223)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Gestión Patrullajes SIGEI', 'patrullajes', 'editar', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Comunas Prioritarias: consultar', 'prioridad', 'ver', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Comunas Prioritarias: editar parámetros y responsables', 'prioridad', 'editar', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
@@ -1952,6 +1954,8 @@ const AUD_SUP_SI = {
   'Gestión de Recursos: 📋 plantilla y ⬆️ carga masiva de personas (SQL 149)': 'Su empresa en sus áreas',
   'Bitácora (Reportabilidad): Aperturas, Actividades con fotos, Mapa con ruta asignada e Indicadores, con Excel (js/42, SQL 188/192/193)': 'Su empresa en sus áreas (consulta)',
   'App Bitácora: ver la ubicación en vivo y el recorrido del día de los recursos (SQL 195)': 'Su empresa en sus áreas',
+  // 12-12-2026 (SQL 223): GPS entregados a su empresa; asigna el recurso solo entre los de su empresa en sus áreas
+  '🛰️ GPS de la empresa: ver y asignar el recurso de cada GPS (App Bitácora, SQL 223)': 'Su empresa en sus áreas',
 };
 AUD_CAPACIDADES.forEach(f => { if (f[4].length === 8) f[4].splice(7, 0, AUD_SUP_SI[f[1]] || 'no'); });
 state.audp = { vista: 'matriz', q: '', perfil: '', permPerfil: null, permUsuario: null };

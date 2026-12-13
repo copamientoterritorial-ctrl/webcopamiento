@@ -874,14 +874,15 @@ function sgPpaUnidades_(R) {
 }
 function sgPpaHtmlAreas_(R) {
   const S = state.sg, U = sgPpaUnidades_(R);
-  if (!U.u.length) { S.ppaDist = Object.assign(S.ppaDist || {}, { a: null }); return '<h4 class="sg-ppa-h4">🧭 Control por área</h4><div class="tb-vacio">No hay acciones del PPA en ' + (sgPpaSubg_() ? 'la subgerencia' : 'las áreas') + '.</div>'; }
+  if (!U.u.length) { S.ppaDist = Object.assign(S.ppaDist || {}, { a: null }); return '<h4 class="sg-ppa-h4">🧭 Avance por área</h4><div class="tb-vacio">No hay acciones del PPA en ' + (sgPpaSubg_() ? 'la subgerencia' : 'las áreas') + '.</div>'; }
   const porMed = [...U.u].sort((p, q) => q.total - p.total);
   const col = {}; porMed.forEach((x, i) => { col[x.k] = SG_PPA_UCOL[i % SG_PPA_UCOL.length]; });
   const quien = U.tipo === 'sector' ? 'sector' : 'área';
   const cfg = { pre: 'a', quien, u: U.u, col, total: R.T.total,
     alClic: (x, filtro) => { if (U.tipo === 'area' && filtro == null) { S.ppaArea = x.k; S.ppaGrupo = ''; sgPpaRepintar_(); } else sgPpaModalPendientes_(x.k, filtro || 'todas'); } };
   S.ppaDist = Object.assign(S.ppaDist || {}, { a: cfg });
-  return '<h4 class="sg-ppa-h4">🧭 Control por ' + quien + (U.tipo === 'sector' ? ' · ' + escapeHtml_(aTitulo_(R.areas[0].nombre)) : '') + '</h4>' + sgPpaHtmlDist_(cfg);
+  // 12-12-2026: antes «Control por …» (pedido del usuario)
+  return '<h4 class="sg-ppa-h4">🧭 Avance por ' + quien + (U.tipo === 'sector' ? ' · ' + escapeHtml_(aTitulo_(R.areas[0].nombre)) : '') + '</h4>' + sgPpaHtmlDist_(cfg);
 }
 /** Las 3 tarjetas (dona de medidas · avance general / a la fecha · estado de las medidas) para cualquier conjunto de unidades (áreas, sectores o
  *  grupos). cfg = { pre (prefijo de los canvas), quien, u: [{k, etq, total, pct, pctGen, …sgPpaResumir_}], col: {k: color}, total, alClic(x, filtro) }. */

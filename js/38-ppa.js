@@ -2,7 +2,7 @@
  * Menú «📋 PPA ▾» (1ª etapa: solo Administrador, para revisar y validar):
  *   ppadetalle  📄 Detalle del PPA      — acciones con filtros, ficha por acción (metas y avances), registrar avance
  *   ppaavance   📊 Tablero de Avance    — desde 26-11-2026 = el tablero de 📈 Seguimiento › PPA (js/07 renderSgPpa_('ppa')), también Jefes / GRT
- *   pparesumen  🧾 Resumen del PPA      — totales por subgerencia, área, grupo, acción general y causa
+ *   (pparesumen 🧾 Resumen del PPA: QUITADO el 12-12-2026 a pedido del usuario)
  *   ppametas    🎯 Metas por fecha      — grilla editable de metas Q1 / Q2 / Mensual por mes (solo Admin)
  *   ppagestion  🧭 Tablero de Gestión   — KPI, semáforo por área, evolución acumulada, atrasadas y plazos próximos
  * Datos: v_ppa, ppa_metas, ppa_avances (cada avance con su FECHA: la base calcula mes y quincena, Q1 = 1-15, Q2 = 16-fin).
@@ -12,7 +12,7 @@
  *   - por mes: la meta Mensual; si no tiene, Q1 + Q2;
  *   - «exigible a la fecha» = metas de las quincenas YA TERMINADAS (la quincena en curso aún no vence). */
 const PPA_SUBS = {
-  ppadetalle: { t: '📄 Detalle del PPA' }, ppaavance: { t: '📊 Tablero de Avance' }, pparesumen: { t: '🧾 Resumen del PPA' },
+  ppadetalle: { t: '📄 Detalle del PPA' }, ppaavance: { t: '📊 Tablero de Avance' },
   ppametas: { t: '🎯 Metas por fecha' }, ppagestion: { t: '🧭 Tablero de Gestión' }, ppasector: { t: '🧩 Avance por sector' },
   ppareporte: { t: '📈 Reporte del área' },
 };
@@ -141,6 +141,40 @@ function ppaBotonMeses_(visibles) {
     (state.ppa.mTodosMeses ? '📅 Solo meses con metas' : '📅 Ver todos los meses (' + ocultos + ' sin metas ocultos)') + '</button>';
 }
 function ppaAvanceSlot_(id, mes, per) { return state.ppa.avMap.get(id + '|' + mes + '|' + per) || 0; }
+/** 🎯 Avance de UNA celda de meta (12-12-2026, pedido del usuario: «saber en el mismo tablero si la meta del mes ya marcó avance»).
+ *  per = 'Q1' | 'Q2' | 'M' (M = todo el mes). Estado: ok (avance ≥ meta) · falta (período terminado sin cumplir) · parcial (en curso o futuro con
+ *  algo de avance) · pend (en curso o futuro sin avance) · extra (avance sin meta en esa celda) · '' (sin meta ni avance). */
+function ppaSlotAvance_(id, mes, per, meta) {
+  const av = ppaAvanceSlot_(id, mes, per), m = Number(meta) || 0, h = ppaHoy_();
+  const ini = per === 'Q2' ? mes.slice(0, 8) + '16' : mes;
+  const fin = per === 'Q1' ? mes.slice(0, 8) + '15' : mes.slice(0, 8) + String(ppaUltimoDia_(mes)).padStart(2, '0');
+  const regs = (state.ppa.avPorId.get(id) || []).filter(v => String(v.mes).slice(0, 10) === mes && (per === 'M' || 'Q' + v.quincena === per));
+  const est = !(m > 0) ? (av > 0 ? 'extra' : '') : av >= m ? 'ok' : fin < h ? 'falta' : av > 0 ? 'parcial' : 'pend';
+  return { av, meta: m, est, ini, fin, regs, enCurso: ini <= h && h <= fin };
+}
+const PPA_AV_EST = {
+  ok:      { ico: '✅', t: 'Cumplida' },
+  parcial: { ico: '◐', t: 'Con avance, falta completar' },
+  pend:    { ico: '⏳', t: 'Programada, sin avance aún' },
+  falta:   { ico: '⚠️', t: 'Plazo terminado sin cumplir' },
+  extra:   { ico: '➕', t: 'Avance sin meta en esta fecha' },
+};
+/** Insignia «✅ 2/2» bajo la meta de la celda (título con el detalle: plazo y registros). Vacío si no hay meta ni avance. */
+function ppaHtmlSlotAvance_(id, mes, per, meta) {
+  const x = ppaSlotAvance_(id, mes, per, meta);
+  if (!x.est) return '';
+  const E = PPA_AV_EST[x.est];
+  const tit = E.t + ' · ' + (per === 'M' ? 'mes' : per) + ' ' + ppaFechaTxt_(x.ini) + ' al ' + ppaFechaTxt_(x.fin) +
+    ' · meta ' + ppaNum_(x.meta) + ', avance ' + ppaNum_(x.av) + (x.regs.length ? ' (' + x.regs.length + ' registro' + (x.regs.length > 1 ? 's' : '') + ': ' +
+    x.regs.map(v => ppaFechaTxt_(v.fecha) + ' × ' + ppaNum_(v.cantidad)).join(', ') + ')' : '') + (x.enCurso ? ' · en curso' : '');
+  return '<span class="ppa-av ppa-av-' + x.est + '" title="' + escapeHtml_(tit) + '">' + E.ico + ' ' + // xss-ok: est = clave fija de PPA_AV_EST, ico constante
+    (x.est === 'extra' ? '+' + ppaNum_(x.av) : ppaNum_(x.av) + '/' + ppaNum_(x.meta)) + '</span>'; // xss-ok: solo números (ppaNum_)
+}
+/** Leyenda de las insignias de avance. */
+function ppaHtmlLeyendaAvance_() {
+  return '<div class="ppa-av-ley">Avance de cada meta: ' + Object.keys(PPA_AV_EST).map(k => '<span class="ppa-av ppa-av-' + k + '">' + PPA_AV_EST[k].ico + ' ' + PPA_AV_EST[k].t + '</span>').join('') +
+    '<small>Pasa el mouse sobre una insignia para ver el plazo y los registros.</small></div>';
+}
 /** Celdas de meta que valen según la FRECUENCIA de la acción (07-11-2026):
  *  Quincenal / Semanal → Q1 y Q2 · Mensual → Mes (vence en la Q2) · sin frecuencia → ninguna (bloqueada hasta definirla). */
 function ppaSlotsPermitidos_(a) {
@@ -318,7 +352,7 @@ function ppaRenderCuerpo_() {
   const pestanas = '<div class="ppa-pestanas">' + Object.keys(PPA_SUBS).filter(ppaSubVisible_).map(k => '<button data-ppa-sub="' + k + '" class="' + (k === S.sub ? 'on' : '') + '">' + PPA_SUBS[k].t + '</button>').join('') +
     '<span class="ppa-per">' + escapeHtml_(S.periodo.nombre) + ' · ' + ppaFechaTxt_(S.periodo.fecha_inicio) + ' al ' + ppaFechaTxt_(S.periodo.fecha_fin) +
     (ppaQuincenaActual_() ? ' · hoy: <b>' + ppaQuincenaActual_().etq + '</b>' : '') + '</span></div>';
-  const html = { ppadetalle: ppaHtmlDetalle_, ppaavance: () => '<div id="sg-ppa-host" class="sg-ppa-host"></div>', pparesumen: ppaHtmlResumen_, ppametas: ppaEsAdmin_() ? ppaHtmlMetas_ : ppaHtmlMetasJefe_, ppagestion: ppaHtmlGestion_, ppasector: ppaHtmlSector_, ppareporte: ppaHtmlReporte_ }[S.sub](lista);
+  const html = { ppadetalle: ppaHtmlDetalle_, ppaavance: () => '<div id="sg-ppa-host" class="sg-ppa-host"></div>', ppametas: ppaEsAdmin_() ? ppaHtmlMetas_ : ppaHtmlMetasJefe_, ppagestion: ppaHtmlGestion_, ppasector: ppaHtmlSector_, ppareporte: ppaHtmlReporte_ }[S.sub](lista);
   // Conserva el scroll al re-dibujar (edición de metas y de acciones)
   const wrapAnt = cuerpo.querySelector('.ppa-tabla-wrap'), scroll = [cuerpo.scrollTop, wrapAnt ? wrapAnt.scrollTop : 0, wrapAnt ? wrapAnt.scrollLeft : 0];
   cuerpo.innerHTML = pestanas + '<div class="ppa-vista">' + html + '</div>';
@@ -340,9 +374,10 @@ function ppaHtmlMetasJefe_(lista) {
   const qs = ppaQuincenas_().filter(q => meses.includes(q.mes));
   if (!lista.length) return '<div class="tb-vacio">No hay acciones con estos filtros.</div>';
   return '<div class="tb-card"><h3>🎯 Detalle con sus metas</h3><p class="tb-sub">Meta de cada quincena según la frecuencia de la acción (la meta mensual vence en la Q2) y, ' +
-      'debajo, lo que lleva. <b style="color:#DC2626;">En rojo</b>: quincena terminada sin cumplir. <b style="color:#2563EB;">En azul</b>: la quincena en curso. Clic en una acción: su ficha.</p>' +
+      'debajo, el avance frente a la meta. <b style="color:#DC2626;">En rojo</b>: quincena terminada sin cumplir. <b style="color:#2563EB;">En azul</b>: la quincena en curso. Clic en una acción: su ficha.</p>' +
     (ppaBotonMeses_(meses) ? '<div class="ppa-mchips">' + ppaBotonMeses_(meses) + '</div>' : '') +
     (lista.length > MAX ? '<div class="gr-aviso" style="margin:8px 0;">Se muestran ' + MAX + ' de ' + lista.length + ' acciones: filtra por sector o plan para ver el resto.</div>' : '') +
+    ppaHtmlLeyendaAvance_() +
     '<div class="ppa-tabla-wrap" style="max-height:calc(100vh - 360px);"><table class="tb-tabla ppa-metas ppa-metas-jefe"><thead><tr><th rowspan="2">Acción</th><th rowspan="2">Plan (grupo)</th><th rowspan="2">Frec.</th>' +
       meses.map(m => '<th colspan="2">' + ppaMesTxt_(m, true) + '</th>').join('') +
       '<th rowspan="2">Meta<small>período</small></th><th rowspan="2">Debe llevar<small>a hoy</small></th><th rowspan="2">Lleva</th><th rowspan="2">Estado</th></tr><tr>' +
@@ -352,9 +387,12 @@ function ppaHtmlMetasJefe_(lista) {
         return '<tr class="ppa-fila" data-ppa-id="' + id + '"><td class="ppa-acc"><b>' + id + '</b> ' + escapeHtml_(a.accion) + '<small>' + escapeHtml_(a.sector || 'Toda el área') + '</small></td>' +
           '<td><small>' + escapeHtml_(a.grupo || '—') + '</small></td><td>' + escapeHtml_(a.frecuencia || '—') + '</td>' +
           qs.map(q => {
-            const m = ppaMetaQ_(id, q.mes, q.per), av = ppaAvanceSlot_(id, q.mes, q.per);
+            // 12-12-2026: insignia de avance; acción Mensual = la meta vence en la Q2 y cuenta el avance de TODO el mes (en la Q1 no se repite)
+            const mensual = a.frecuencia === 'Mensual', per = mensual && q.per === 'Q2' ? 'M' : q.per;
+            const m = ppaMetaQ_(id, q.mes, q.per), av = ppaAvanceSlot_(id, q.mes, per);
             const falta = q.fin < h && m > 0 && av < m, enCurso = qAct && qAct.mes === q.mes && qAct.per === q.per;
-            return '<td class="' + (falta ? 'ppa-falta' : '') + (enCurso ? ' ppa-qact' : '') + '">' + (m || av ? '<b>' + (m ? ppaNum_(m) : '·') + '</b><small>' + ppaNum_(av) + '</small>' : '') + '</td>';
+            const insignia = mensual && q.per === 'Q1' ? '' : ppaHtmlSlotAvance_(id, q.mes, per, m);
+            return '<td class="' + (falta ? 'ppa-falta' : '') + (enCurso ? ' ppa-qact' : '') + '">' + (m ? '<b>' + ppaNum_(m) + '</b>' : '') + insignia + '</td>'; // xss-ok: número + insignia ya escapada
           }).join('') +
           '<td class="cel">' + ppaNum_(ppaMetaPeriodo_(id)) + '</td><td class="cel">' + ppaNum_(ppaExigible_(id)) + '</td><td class="cel">' + ppaNum_(ppaAvanceTotal_(id)) + '</td>' +
           '<td>' + ppaChipEstado_(ppaEstado_(id)) + '</td></tr>';
@@ -655,7 +693,34 @@ function ppaPedirEliminar_(ids) {
 function ppaNuevaBase_() {
   const S = state.ppa, f = S.f;
   return { id_area: f.area || '', id_sector: f.area && f.sector && f.sector !== '0' ? f.sector : '', ag: f.ag || '', gp: f.grupo || '', causa: '', causaNueva: '',
-           accion: '', frecuencia: 'Mensual', plazo: S.periodo.fecha_fin, meta_general: '', metas: {} };
+           agNueva: '', gpNueva: '', accion: '', frecuencia: 'Mensual', plazo: S.periodo.fecha_fin, meta_general: '', metas: {} };
+}
+/* ➕ Acción general (AG-##) / Grupo / Plan (GP-##) nuevos (SQL 226, 12-12-2026; solo Administrador).
+ * El id lo asigna la base: siguiente al mayor usado (en grupos cuenta también los homologados: GP-11 → GP-10 no se reutiliza).
+ * Si ya hay uno con el mismo nombre (sin tildes / mayúsculas), la base devuelve ese y no crea otro. */
+const PPA_CAT_NUEVO = {
+  ag: { campo: 'ag', texto: 'agNueva', lista: 'ag', idCol: 'id_accion_general', etq: 'acción general', nueva: '➕ Nueva acción general…', ph: 'Nombre de la nueva acción general' },
+  gp: { campo: 'gp', texto: 'gpNueva', lista: 'gp', idCol: 'id_grupo', etq: 'grupo / plan', nueva: '➕ Nuevo grupo / plan…', ph: 'Nombre del nuevo grupo / plan' },
+};
+const PPA_MSG_226 = '⚠️ Falta ejecutar en Supabase el SQL 226 (agregar acciones generales y grupos del PPA).';
+async function ppaCrearCatalogo_(tipo) {
+  const S = state.ppa, N = S.nueva, C = PPA_CAT_NUEVO[tipo];
+  if (!N || !C || !ppaEsAdmin_()) return;
+  const nombre = String(N[C.texto] || '').replace(/\s+/g, ' ').trim();
+  if (!nombre) { mostrarToast_('⚠️ Escribe el nombre de la nueva ' + C.etq + '.'); return; }
+  const b = document.getElementById('ppa-n-' + tipo + '-crear');
+  if (b) { b.disabled = true; b.textContent = 'Creando…'; }
+  const { data, error } = await supabaseClient.rpc('ppa_agregar_catalogo', { p_tipo: tipo, p_nombre: nombre });
+  if (error) {
+    mostrarToast_(ppaFalta217_(error) ? PPA_MSG_226 : 'No se pudo crear: ' + error.message);
+    if (b) { b.disabled = false; b.textContent = '✅ Crear'; }
+    return;
+  }
+  const lista = S.cat[C.lista];
+  if (!lista.some(x => x[C.idCol] === data.id)) lista.push({ [C.idCol]: data.id, nombre: data.nombre });
+  N[C.campo] = data.id; N[C.texto] = '';
+  mostrarToast_(data.existia ? 'ℹ️ Ya existía «' + data.nombre + '» como ' + data.id + ': quedó elegida.' : '✅ Creada ' + data.id + ' · ' + data.nombre + '.');
+  ppaAbrirNueva_();
 }
 function ppaAbrirNueva_() {
   if (!ppaEsAdmin_()) return;
@@ -677,8 +742,13 @@ function ppaAbrirNueva_() {
     '<div class="ppa-nform">' +
       '<label>Área *<select id="ppa-n-area">' + opts(areas, N.id_area, 'Elige el área…') + '</select></label>' +
       '<label>Sector<select id="ppa-n-sector"></select></label>' +
-      '<label>Acción general *<select id="ppa-n-ag">' + opts(ags, N.ag, 'Elige…') + '</select></label>' +
-      '<label>Grupo / plan *<select id="ppa-n-gp">' + opts(gps, N.gp, 'Elige…') + '</select></label>' +
+      ['ag', 'gp'].map(tipo => { const C = PPA_CAT_NUEVO[tipo], esN = N[C.campo] === '__nueva', t = escapeHtml_(tipo);
+        return '<label>' + (tipo === 'ag' ? 'Acción general *' : 'Grupo / plan *') + '<select id="ppa-n-' + t + '">' + opts(tipo === 'ag' ? ags : gps, N[C.campo], 'Elige…') + // xss-ok: opts escapa valor y texto
+          '<option value="__nueva"' + (esN ? ' selected' : '') + '>' + escapeHtml_(C.nueva) + '</option></select>' +
+          '<span class="ppa-n-cat" id="ppa-n-' + t + '-nueva" style="' + (esN ? '' : 'display:none;') + '">' + // xss-ok: t escapado, estilo constante
+            '<input id="ppa-n-' + t + '-nombre" placeholder="' + escapeHtml_(C.ph) + '" maxlength="200" value="' + escapeHtml_(N[C.texto] || '') + '">' + // xss-ok: t escapado
+            '<button type="button" class="turnos-btn" id="ppa-n-' + t + '-crear">✅ Crear</button>' + // xss-ok: t escapado
+            '<small id="ppa-n-' + t + '-id">ID: se asigna solo (correlativo)</small></span></label>'; }).join('') + // xss-ok: t escapado
       '<label>Causa a gestionar<select id="ppa-n-causa">' + opts(causas, N.causa, '—') + '<option value="__nueva"' + (N.causa === '__nueva' ? ' selected' : '') + '>➕ Nueva causa…</option></select>' +
         '<input id="ppa-n-causa-nueva" placeholder="Nombre de la nueva causa" value="' + escapeHtml_(N.causaNueva) + '" style="margin-top:4px;' + (N.causa === '__nueva' ? '' : 'display:none;') + '"></label>' +
       '<label>Frecuencia *<select id="ppa-n-frec">' + opts([['Mensual', 'Mensual (una meta por mes)'], ['Quincenal', 'Quincenal (Q1 y Q2)'], ['Semanal', 'Semanal (Q1 y Q2)']], N.frecuencia) + '</select></label>' +
@@ -729,8 +799,23 @@ function ppaAbrirNueva_() {
   });
   $('ppa-n-area').onchange = e => { N.id_area = e.target.value; pintarSectores(); };
   $('ppa-n-sector').onchange = e => { N.id_sector = e.target.value; };
-  $('ppa-n-ag').onchange = e => { N.ag = e.target.value; };
-  $('ppa-n-gp').onchange = e => { N.gp = e.target.value; };
+  ['ag', 'gp'].forEach(t => {
+    const C = PPA_CAT_NUEVO[t];
+    const pedirId = () => supabaseClient.rpc('ppa_siguiente_catalogo', { p_tipo: t }).then(({ data, error }) => {
+      const el = document.getElementById('ppa-n-' + t + '-id'); if (!el) return;
+      el.textContent = error ? (ppaFalta217_(error) ? '⚠️ falta ejecutar el SQL 226' : 'ID: se asigna solo al crear') : 'Se creará como ' + data + ' (correlativo)';
+    });
+    $('ppa-n-' + t).onchange = e => {
+      N[C.campo] = e.target.value;
+      const esN = N[C.campo] === '__nueva';
+      $('ppa-n-' + t + '-nueva').style.display = esN ? '' : 'none';
+      if (esN) { $('ppa-n-' + t + '-nombre').focus(); pedirId(); }
+    };
+    $('ppa-n-' + t + '-nombre').oninput = e => { N[C.texto] = e.target.value; };
+    $('ppa-n-' + t + '-nombre').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ppaCrearCatalogo_(t); } };
+    $('ppa-n-' + t + '-crear').onclick = () => ppaCrearCatalogo_(t);
+    if (N[C.campo] === '__nueva') pedirId();
+  });
   $('ppa-n-causa').onchange = e => { N.causa = e.target.value; $('ppa-n-causa-nueva').style.display = N.causa === '__nueva' ? '' : 'none'; if (N.causa === '__nueva') $('ppa-n-causa-nueva').focus(); };
   $('ppa-n-causa-nueva').oninput = e => { N.causaNueva = e.target.value; };
   $('ppa-n-accion').oninput = e => { N.accion = e.target.value; };
@@ -757,7 +842,10 @@ function ppaAbrirNueva_() {
   };
   $('ppa-n-limpiar').onclick = () => { N.metas = {}; pintarMetas(); };
   const guardar = async otra => {
-    const falta = !N.id_area ? 'Elige el área.' : !N.ag ? 'Elige la acción general.' : !N.gp ? 'Elige el grupo / plan.' : !N.accion.trim() ? 'Escribe la descripción de la acción.'
+    const falta = !N.id_area ? 'Elige el área.' : !N.ag ? 'Elige la acción general.' : !N.gp ? 'Elige el grupo / plan.'
+      : N.ag === '__nueva' ? 'Crea la nueva acción general (✅ Crear) o elige una de la lista.'
+      : N.gp === '__nueva' ? 'Crea el nuevo grupo / plan (✅ Crear) o elige uno de la lista.'
+      : !N.accion.trim() ? 'Escribe la descripción de la acción.'
       : N.causa === '__nueva' && !N.causaNueva.trim() ? 'Escribe el nombre de la nueva causa (o elige una de la lista).'
       : N.meta_general !== '' && N.meta_general != null && !(Number(N.meta_general) >= 0) ? 'La meta general debe ser un número ≥ 0.' : '';
     if (falta) { mostrarToast_('⚠️ ' + falta); return; }
@@ -904,33 +992,6 @@ function ppaGraficoAvance_(lista) {
   }));
 }
 
-/* ── 🧾 Resumen ───────────────────────────────────────────────────────── */
-function ppaHtmlResumen_(lista) {
-  const tabla = (titulo, clave, nombre) => {
-    const g = new Map();
-    lista.forEach(a => { const k = a[clave] ?? '—'; if (!g.has(k)) g.set(k, { n: a[nombre] || 'Sin dato', ids: [] }); g.get(k).ids.push(a.id_ppa); });
-    const filas = [...g.values()].map(x => ({ n: x.n, c: x.ids.length, t: x.ids.reduce((s, id) => s + ppaMetaPeriodo_(id), 0),
-      e: x.ids.reduce((s, id) => s + ppaExigible_(id), 0), a: x.ids.reduce((s, id) => s + ppaAvanceTotal_(id), 0),
-      crit: x.ids.filter(id => ppaEstado_(id) === 'critica').length })).sort((x, y) => y.c - x.c);
-    return '<div class="tb-card"><h3>' + titulo + '</h3><div class="ppa-tabla-wrap" style="max-height:360px;"><table class="tb-tabla"><thead><tr><th>' + titulo.replace(/^\S+\s/, '') + '</th>' +
-      '<th>Acciones</th><th>Meta período</th><th>Exigible</th><th>Avance</th><th>% a la fecha</th><th>Críticas</th></tr></thead><tbody>' +
-      filas.map(f => { const p = ppaPct_(f.a, f.e); return '<tr><td>' + escapeHtml_(f.n) + '</td><td class="cel">' + f.c + '</td><td class="cel">' + ppaNum_(f.t) + '</td><td class="cel">' + ppaNum_(f.e) +
-        '</td><td class="cel">' + ppaNum_(f.a) + '</td><td class="cel" style="color:' + ppaColorPct_(p) + '">' + (p == null ? '—' : p + ' %') + '</td><td class="cel" style="color:#DC2626;">' + (f.crit || '') + '</td></tr>'; }).join('') +
-      '</tbody></table></div></div>';
-  };
-  const k = ppaKpis_(lista);
-  const sinMetas = lista.filter(a => !ppaMetaPeriodo_(a.id_ppa)).length;
-  const fueraPlazo = lista.filter(a => a.plazo && (a.plazo < state.ppa.periodo.fecha_inicio || a.plazo > state.ppa.periodo.fecha_fin)).length;
-  const sinFrec = lista.filter(a => !a.frecuencia).length;
-  return ppaHtmlKpis_(k) +
-    '<div class="tb-card" style="margin-top:12px;"><h3>🔎 Calidad de los datos</h3><p class="tb-sub">Para revisar y validar antes de abrir el módulo a las áreas.</p>' +
-      '<div class="ppa-calidad"><span><b>' + sinMetas + '</b> acciones sin metas</span><span><b>' + fueraPlazo + '</b> con plazo fuera del período</span>' +
-      '<span><b>' + sinFrec + '</b> sin frecuencia</span><span><b>' + lista.filter(a => a.id_sector == null).length + '</b> de toda el área (sin sector)</span></div></div>' +
-    '<div class="ppa-grid2" style="margin-top:12px;">' + tabla('🏢 Subgerencia', 'id_subg', 'subgerencia') + tabla('🧭 Área', 'id_area', 'area_nombre') +
-      tabla('🗂️ Grupo del plan', 'id_grupo', 'grupo') + tabla('🧩 Acción general', 'id_accion_general', 'accion_general') +
-      tabla('⚠️ Causa a gestionar', 'id_causa', 'causa') + tabla('🔁 Frecuencia', 'frecuencia', 'frecuencia') + '</div>';
-}
-
 /* ── 🎯 Metas por fecha (solo Administrador) ──────────────────────────── */
 /* Reglas (07-11-2026):
  *  - La FRECUENCIA decide qué celdas se editan: Quincenal / Semanal → Q1 y Q2; Mensual → Mes. El resto queda bloqueado (gris).
@@ -972,6 +1033,7 @@ function ppaHtmlMetas_(lista) {
       '<span class="ppa-sep"></span><button class="turnos-btn gr-btn-guardar" id="ppa-m-guardar"' + (S.cambios.size ? '' : ' disabled') + '>💾 Guardar cambios (' + S.cambios.size + ')</button>' +
       '<button class="turnos-btn" id="ppa-m-descartar"' + (S.cambios.size ? '' : ' disabled') + '>Descartar</button></div>' : '') +
     (filtradas.length > MAX ? '<div class="gr-aviso" style="margin:8px 0;">La grilla muestra ' + MAX + ' de ' + filtradas.length + ' acciones: filtra por área o sector para ver el resto (el «Aplicar» y la plantilla sí alcanzan a todas las filtradas).</div>' : '') +
+    ppaHtmlLeyendaAvance_() +
     (!filtradas.length ? '<div class="tb-vacio">No hay acciones en este grupo.</div>' :
     '<div class="ppa-tabla-wrap" style="max-height:calc(100vh - 380px);"><table class="tb-tabla ppa-metas"><thead><tr><th rowspan="2">Acción</th><th rowspan="2">Frec.</th>' +
       meses.map(m => '<th colspan="3">' + ppaMesTxt_(m, true) + '</th>').join('') + '<th rowspan="2">Meta gral.<small>total</small></th><th rowspan="2">Distribuido</th><th rowspan="2">Dif.</th></tr><tr>' +
@@ -988,7 +1050,8 @@ function ppaHtmlMetas_(lista) {
             const libre = ed && perm.includes(s.per);
             const tit = !perm.length ? 'Bloqueada: la acción no tiene frecuencia' : !perm.includes(s.per) ? 'Bloqueada: frecuencia ' + a.frecuencia + (v != null ? ' (este valor no cuenta en el plan)' : '') : '';
             return '<td class="' + (s.per === 'M' ? 'ppa-colm ' : '') + (cam ? 'ppa-cambio ' : '') + (perm.includes(s.per) ? '' : 'ppa-bloq') + '"' + (tit ? ' title="' + tit + '"' : '') + '>' +
-              (libre ? '<input type="number" min="0" step="1" data-ppa-meta="' + k + '" value="' + (v == null ? '' : v) + '">' : (v == null ? '' : '<span>' + v + '</span>')) + '</td>';
+              (libre ? '<input type="number" min="0" step="1" data-ppa-meta="' + k + '" value="' + (v == null ? '' : v) + '">' : (v == null ? '' : '<span>' + v + '</span>')) +
+              (perm.includes(s.per) ? ppaHtmlSlotAvance_(a.id_ppa, s.mes, s.per, v) : '') + '</td>';   // xss-ok: insignia escapada (avance de la meta, 12-12-2026)
           }).join('') +
           '<td class="cel">' + (mg == null ? '<span style="color:#7C3AED;" title="Sin Meta gral.: defínela en ✏️ Editar datos">—</span>' : ppaNum_(mg)) + '</td>' +
           '<td class="cel" style="color:' + (est === 'difiere' ? '#DC2626' : est === 'ok' ? '#16A34A' : 'var(--text-tertiary)') + ';' + (est === 'difiere' ? 'background:#FEE2E2;' : '') + '">' + (perm.length ? ppaNum_(dist) : '—') + '</td>' +

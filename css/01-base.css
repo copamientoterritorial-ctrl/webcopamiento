@@ -181,6 +181,9 @@ body{
 .brand-text{line-height:1.15;}
 .brand-text b{display:block;font-size:13px;font-weight:700;letter-spacing:0.2px;}
 .brand-text span{display:block;font-size:10.5px;color:#94A3B8;font-weight:500;}
+/* 12-12-2026: sin región (antes un «—» de relleno) el nombre queda solo y centrado; el bloque marca + nombre va al centro de la píldora */
+.brand-text span:empty{display:none;}
+.brand-pill{justify-content:center;}
 
 .topbar-right{display:flex;align-items:center;gap:10px;}
 .comuna-select{
@@ -364,3 +367,6 @@ body.modo-area-trabajo #comuna-select, body.modo-area-trabajo #comuna-badge, bod
 .loc-m span{font-style:italic;font-weight:600;color:#7C2D12;}
 .loc-s span,.loc-n span{font-size:10px;color:#6B7280;}
 .loc-f span,.loc-i span{font-size:10px;font-style:italic;color:#52525B;}
+/* 🛣️ Nombres de caminos siguiendo la curva del camino (CapaCaminos_, js/01, 12-12-2026): <svg> con textPath */
+.cam-svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;}
+.cam-txt{font:500 11px Inter,system-ui,sans-serif;fill:#52525B;letter-spacing:.2px;stroke:#fff;stroke-width:3px;stroke-linejoin:round;paint-order:stroke;}
