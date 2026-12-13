@@ -1429,8 +1429,8 @@ const ST = {
   abierta: { c: '#16A34A', t: '🟢 Abierta', s: '🟢' },
   cerrada: { c: '#2563EB', t: '✅ Cerrada', s: '✅' },
   otro:    { c: '#7C3AED', t: '', s: '' },
-  falta:   { c: '#DC2626', t: '⚠️ Sin apertura · de turno', s: '⚠️' },
-  sin:     { c: '#94A3B8', t: 'Sin apertura · sin turno', s: '·' },
+  falta:   { c: '#DC2626', t: '⚠️ Sin apertura (de turno)', s: '⚠️' },
+  sin:     { c: '#7C3AED', t: '🏠 Día libre (sin turno)', s: '🏠' },   // v1.9.1: sin turno y sin apertura = día libre
   noini:   { c: '#64748B', t: '⏳ Sin iniciar operación', s: '⏳' }   // v1.9.1: aún no llega su fecha de inicio de operación
 };
 const estadoCat = c => S.cat.estados.find(e => e.codigo === c);
@@ -1770,11 +1770,11 @@ function filtrosHtml() {
   const areas = [...new Map(S.recursos.filter(r => r.id_area != null).map(r => [String(r.id_area), r.area])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'es'));
   const tipos = [...new Map(S.recursos.map(r => [r.tipo_codigo, r.tipo_nombre])).entries()];
   return '<div class="filtros">' +
-    (areas.length > 1 ? '<select id="f-area"><option value="">Todas las áreas</option>' + areas.map(a => '<option value="' + esc(a[0]) + '"' + (S.filtros.area === a[0] ? ' selected' : '') + '>' + esc(a[1]) + '</option>').join('') + '</select>' : '') +
+    (areas.length > 1 ? '<select id="f-area"><option value="">' + (S.ctx && S.ctx.rol === 'admin' ? 'Todas las áreas' : 'Todas mis áreas') + '</option>' + areas.map(a => '<option value="' + esc(a[0]) + '"' + (S.filtros.area === a[0] ? ' selected' : '') + '>' + esc(a[1]) + '</option>').join('') + '</select>' : '') +
     '<select id="f-tipo"' + (areas.length > 1 ? '' : ' style="grid-column:1 / -1;"') + '><option value="">Todos los tipos</option>' + tipos.map(t => '<option value="' + esc(t[0]) + '"' + (S.filtros.tipo === t[0] ? ' selected' : '') + '>' + esc(t[1]) + '</option>').join('') + '</select>' +
     '<input id="f-q" type="search" placeholder="🔎 Buscar clave, código, empresa o comuna" value="' + esc(S.filtros.q) + '"></div>';
 }
-const ORDEN_ST = { falta: 0, abierta: 1, sin: 2, otro: 3, cerrada: 4, noini: 5 };
+const ORDEN_ST = { falta: 0, abierta: 1, cerrada: 2, otro: 3, sin: 4, noini: 5 };
 // «Mi jornada»: primera vista de la cuenta de recurso. Estado de HOY de un vistazo y la acción que corresponde.
 function pintarInicio() {
   const propios = S.recursos.filter(r => r.propio);
@@ -1830,13 +1830,13 @@ function inicioRecursoHtml(r) {
 function pintarDia() {
   const f = S.fecha, lista = recursosFiltrados().map(r => ({ r, st: estadoRecurso(r, f) }));
   // v1.9.1 (pedido del usuario): mismos estados que la web y la App Prevención, y suman el total de recursos:
-  // Abiertas + Cerradas + Sin apertura (de turno o sin turno) + Libre / otro + Sin iniciar operación = Recursos
-  const grupoKpi = k => k === 'falta' || k === 'sin' ? 'sinap' : k;
+  // Sin apertura (de turno) + Abiertas + Cerradas + Día libre / otro (sin turno o apertura sin servicio) + Sin iniciar operación = Recursos
+  const grupoKpi = k => k === 'falta' ? 'sinap' : k === 'sin' ? 'otro' : k;
   const n = k => lista.filter(x => grupoKpi(x.st.k) === k).length;
   const sup = esSupervisor();
   const kp = [['', 'Recursos', lista.length, '#0F172A'], ['abierta', sup ? 'Jornadas iniciadas' : 'Abiertas', n('abierta'), ST.abierta.c],
-    ['cerrada', sup ? 'Jornadas finalizadas' : 'Cerradas', n('cerrada'), ST.cerrada.c], ['sinap', 'Sin apertura', n('sinap'), ST.falta.c],
-    ['otro', 'Libre / otro', n('otro'), ST.otro.c], ['noini', 'Sin iniciar operación', n('noini'), ST.noini.c]];
+    ['cerrada', sup ? 'Jornadas finalizadas' : 'Cerradas', n('cerrada'), ST.cerrada.c], ['sinap', 'Sin apertura (de turno)', n('sinap'), ST.falta.c],
+    ['otro', '🏠 Día libre / otro', n('otro'), ST.otro.c], ['noini', 'Sin iniciar operación', n('noini'), ST.noini.c]];
   if (S.filtros.kpi === 'falta') S.filtros.kpi = 'sinap';   // filtro guardado de la versión anterior
   const vis = S.filtros.kpi ? lista.filter(x => grupoKpi(x.st.k) === S.filtros.kpi) : lista;
   // v1.6.0 / v1.6.1: Área › recursos ACTIVOS (jornada iniciada o finalizada) primero y luego los sin activar › prioridad del tipo
@@ -2039,7 +2039,7 @@ function pintarSemana() {
     html += '<div class="aviso info">🧩 Actividades de la semana: <b class="' + clasePct(g) + '">' + g + ' %</b> del turno registrado en promedio · ' +
       comp + ' de ' + pcts.length + ' jornadas al 100 %.</div>';
   }
-  html += '<div class="leyenda"><span>🟢 Abierta</span><span>✅ Cerrada</span><span>⚠️ Sin apertura estando de turno</span><span>🏠 Día libre</span><span>📞 Disponible</span><span>🩺 Licencia</span><span>🌴 Vacaciones</span><span>· Sin apertura</span><span>⏳ Sin iniciar operación</span><span>⏳ Por enviar</span>' +
+  html += '<div class="leyenda"><span>🟢 Abierta</span><span>✅ Cerrada</span><span>⚠️ Sin apertura estando de turno</span><span>🏠 Día libre</span><span>📞 Disponible</span><span>🩺 Licencia</span><span>🌴 Vacaciones</span><span>🏠 Día libre (sin turno)</span><span>⏳ Sin iniciar operación</span><span>⏳ Por enviar</span>' +
     '<span class="pct-ok">% = turno registrado con actividades (100 % completo)</span><span class="pct-med">50–99 %</span><span class="pct-bajo">menos de 50 %</span></div>';
   if (!lista.length) html += '<div class="vacio">Sin recursos.</div>';
   $('m-cuerpo').innerHTML = html;
@@ -2331,7 +2331,7 @@ async function fundosEnMapaForm() {
 function pintarMapaTab() {
   const f = S.fecha;
   $('m-cuerpo').innerHTML = fechaNavHtml() + filtrosHtml() + '<div class="mapa-tab" id="mt"></div>' +
-    '<div class="leyenda"><span style="color:' + ST.abierta.c + '">● Abierta</span><span style="color:' + ST.cerrada.c + '">● Cerrada</span><span style="color:' + ST.falta.c + '">● Sin apertura (de turno)</span><span style="color:' + ST.otro.c + '">● Libre / otro</span><span style="color:' + ST.sin.c + '">○ Sin apertura</span><span>Punto lleno = ubicación de la apertura · hueco = punto base del recurso</span>' +
+    '<div class="leyenda"><span style="color:' + ST.abierta.c + '">● Abierta</span><span style="color:' + ST.cerrada.c + '">● Cerrada</span><span style="color:' + ST.falta.c + '">● Sin apertura (de turno)</span><span style="color:' + ST.otro.c + '">● Libre / otro</span><span style="color:' + ST.sin.c + '">○ Día libre (sin turno)</span><span>Punto lleno = ubicación de la apertura · hueco = punto base del recurso</span>' +
     '<span style="color:#EA580C;">📡 En vivo (azul = tu recurso · gris = más de 15 min sin enviar)</span><span>┅ Recorrido del día</span><span>● Actividad (color por tipo)</span></div>';
   const cont = $('mt');
   if (typeof L === 'undefined') { cont.innerHTML = '<div class="vacio">Mapa no disponible sin conexión.</div>'; return; }

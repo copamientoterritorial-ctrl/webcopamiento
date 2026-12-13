@@ -141,6 +141,26 @@ const AY_GUIAS = [
     tour: 'escenarios',
   },
   {
+    // 13-12-2026 (js/47): solo Administrador. Consulta; para editar lleva al Planificador de la comuna o al modo Área.
+    k: 'alertasarea', ico: '🧭', c: '#065F46', titulo: 'Planificador de Alertas por Área', sub: 'Rutas CMPC, SIGEI y de recursos internos de un área',
+    perfiles: ['admin'],
+    intro: 'Muestra un <b>área de relacionamiento completa</b> sin elegir comuna: las rutas de CMPC de todas sus comunas (color por tipo de recurso), ' +
+      'las rutas SIGEI del área y la ruta de cada recurso interno, con los escenarios 🟢 Normal, 🟡 Amarilla y 🔴 Roja como en el Planificador por comuna. Es solo consulta.',
+    paraTi: { admin: ['Solo tú tienes esta opción. Para editar, usa ✏️ en la tabla «Por comuna» (abre el Planificador de esa comuna) o <b>✏️ Editar en modo Área</b>.'] },
+    flujo: [['Planificador por Área', 'Gestión SIG ▾'], ['Elige el área', 'agrupadas por subgerencia'], ['Escenarios', 'arriba del mapa'], ['Capas y tipos', 'panel derecho'], ['Excel o ✏️', 'resumen o editar']],
+    pasos: [
+      ['Abre la vista', '<b>Gestión SIG ▾ › Planificador de Alertas por Área</b>.', ['<span class="m">🗺️ Gestión SIG ▾</span>', '<span class="fl">›</span>', '<span class="m az">🧭 Planificador de Alertas por Área</span>']],
+      ['Elige el área', 'Con el selector del encabezado o con los botones del panel. El mapa se encuadra en el área y deja en gris lo de afuera.', ['<span class="m">🧭 Elige un área… ▾</span>']],
+      ['Enciende los escenarios', 'Arriba del mapa. Con varios a la vez: Normal en línea continua, Amarilla segmentada y Roja punteada.', ['<span class="m v">🟢 Normal</span>', '<span class="m a">🟡 Alerta Amarilla</span>', '<span class="m r">🔴 Alerta Roja</span>']],
+      ['Elige capas y tipos', 'Rutas CMPC, rutas de recursos internos (borde blanco), rutas SIGEI, otras instituciones, recursos y comunas. «CMPC por tipo de recurso» filtra por Brigada, Vigía…', ['<span class="m">🌲 Rutas CMPC</span>', '<span class="m">🔗 Recursos internos</span>', '<span class="m">🚓 SIGEI</span>']],
+      ['Revisa los recursos sin ruta', 'El bloque «Recursos internos y su ruta» muestra cuántos tienen ruta en Normal y lista los que no.', ['<span class="m r">🔴 Sin ruta</span>']],
+      ['Descarga o edita', '<b>⬇️ Descargar Excel</b> (por comuna, rutas CMPC, recursos internos, SIGEI y otras instituciones) o ✏️ para ir a planificar.', ['<span class="m">⬇️ Descargar Excel</span>', '<span class="m osc">✏️ Editar en modo Área</span>']],
+    ],
+    notas: [
+      ['tip', '💡 Datos', ['Copamiento del área = el mismo del interruptor ÁREA; el de cada comuna = el de Comunas Prioritarias.', 'Las rutas SIGEI son las del área homologada del catastro (mismo criterio que Descargas geográficas).', 'La ruta de un recurso interno es la que tiene asociada como «Recurso asociado»; puede estar en una comuna de otra área.']],
+    ],
+  },
+  {
     k: 'copamiento', ico: '🚨', c: '#DC2626', titulo: 'Realizar un copamiento de recursos', sub: 'Periodo Crítico a partir de un plan de alerta',
     perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'grd', 'visor'],
     paraTi: {
@@ -350,7 +370,7 @@ const AY_GUIAS = [
   },
   {
     k: 'implementacion', ico: '🪜', c: '#B45309', titulo: 'Implementación por comuna', sub: '7 etapas en las comunas de implementación',
-    perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+    perfiles: ['admin'],   // 13-12-2026: el menú es solo del Administrador
     intro: 'Control interno del avance del sistema en las comunas de implementación, en <b>7 etapas</b>: 1. Bajada Autoridades Regionales · 2. Capacitación Jefes de Área · 3. Bajar Sistema GRT · 4. Construcción Plan CMPC · 5. Bajada a Alcalde · 6. Bajada Sistema GRD · 7. GRD en Sistema Copamiento.',
     paraTi: {
       admin: ['Solo tú marcas las etapas: clic en cada casilla de la tabla (se guarda la fecha y quién la marcó).'],
@@ -417,7 +437,7 @@ const AY_GUIAS = [
   },
   {
     k: 'agradmin', ico: '🌾', c: '#4D7C0F', titulo: 'Administración Agricultores', sub: 'Predios de agricultores en el mapa · capas y descargas',
-    perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'asoc'],
+    perfiles: ['admin', 'asoc'],   // 13-12-2026: sin menú para Jefe / Subgerente / GRT
     intro: 'Capa de <b>predios de agricultores</b> (polígonos) con agricultor, celular, cultivo, superficie, riesgo, fundo CMPC vecino, área, sector y gestor. La primera capa cargada es <b>Nacimiento</b>.',
     paraTi: {
       admin: ['Sube capas con <b>⬆️ Subir GeoJSON</b> (en WGS84 / EPSG:4326). Si la capa ya existe con ese nombre, se reemplaza completa. <b>🗑️ Eliminar capa</b> borra la capa elegida en el filtro.'],

@@ -1109,7 +1109,7 @@ async function entrarAlSistemaInterno_() {
   if (itemProp) itemProp.style.display = puedePropagar_() ? 'flex' : 'none';
   // btn-recursos-area-rapido eliminado del DOM
   document.getElementById('tab-admin').style.display = state.perfil.perfil === 'Administrador' ? '' : 'none';
-  document.getElementById('tab-patrullajes').style.display = esAdminOJefe_() ? '' : 'none';
+  document.getElementById('tab-patrullajes').style.display = state.perfil.perfil === 'Administrador' ? '' : 'none';   // 13-12-2026: el Jefe de Área ya no la ve (MENUS_SIN_JEFE, js/15)
   { const tt = document.getElementById('tab-turnos'); if (tt) tt.style.display = puedeGestionarTurnos_() || esSupervisor_() ? '' : 'none'; }
   // Permisos por usuario (SQL 83): restringen menús, opciones y capas.
   await cargarMisPermisos_();

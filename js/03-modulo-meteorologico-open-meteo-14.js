@@ -1863,6 +1863,7 @@ const AUD_CAPACIDADES = [
   ['🌲 Planificador CMPC', 'Cambiar la comuna de un recurso (🏘️, SQL 143)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🧭 Planificador de Alertas', 'Comunas que comparte una ruta (🔗 Comparte, SQL 141)', 'planificador_mapa', 'editar', ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'Amarilla y Roja, sin CMPC', 'no', 'no']],
   ['🧭 Planificador de Alertas', 'Modo Área (interruptor ÁREA)', 'planificador_mapa', 'ver', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
+  ['🧭 Planificador de Alertas', 'Planificador de Alertas por Área: rutas CMPC, SIGEI y de recursos internos de cualquier área (consulta, js/47)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Comunas de una ruta SIGEI (🔗 Comunas, SQL 141)', null, null, ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🧭 Planificador de Alertas', 'Traspasar rutas SIGEI a las alertas', 'planificador_mapa', 'editar', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🧭 Planificador de Alertas', 'Sumar el área de influencia de un comité (Red de Prevención) al copamiento', 'planificador_mapa', 'editar', ['si', 'si', 'si', 'si', 'Amarilla y Roja', 'no', 'no']],
@@ -1880,6 +1881,7 @@ const AUD_CAPACIDADES = [
   ['📄 Informe', 'Ver y descargar el informe de copamiento', 'informe', 'ver', ['si', 'si', 'si', 'si', 'si', 'si', 'no']],
   ['📅 Turnos', 'Calendario de turnos de recursos', 'turnos', 'editar', ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['📅 Turnos', 'Calendario de turnos de recursos: ver (solo consulta)', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
+  ['📅 Turnos', 'Calendario de turnos de recursos: cambiar días PASADOS (anteriores a hoy) (SQL 228)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['📋 Bitácora', 'App Bitácora: ver la ubicación en vivo y el recorrido del día de los recursos (SQL 195)', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['📋 Bitácora', 'Eliminar una apertura (web y App Bitácora; la cuenta del recurso, solo la suya abierta y sin actividades) (SQL 219)', null, null, ['si (también con actividades)', 'Sin actividades, sus áreas', 'Sin actividades, sus áreas', 'Sin actividades, sus áreas', 'no', 'no', 'no']],
   ['📋 PPA', 'Ver el PPA: Detalle, Metas (consulta) y 🧩 Avance por sector, con fotos y ubicación de las acciones', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
@@ -1897,7 +1899,7 @@ const AUD_CAPACIDADES = [
   ['🗺️ Gestión SIG', 'Planificación Territorial Comuna: ver entidades, incendios registrados, exportar y tablero (SQL 151)', 'mapa', 'ver', ['si', 'si', 'si', 'si', 'si', 'si', 'no']],
   ['🗺️ Gestión SIG', 'Planificación Territorial Comuna: dibujar / importar / editar entidades e incendios', 'planificador_mapa', 'editar', ['si', 'si', 'si', 'si', 'Su comuna', 'no', 'no']],
   ['🗺️ Gestión SIG', 'Planificación Territorial Comuna: catálogo de entidades', null, null, ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
-  ['🛡️ Prevención', '🌾 Administración Agricultores: ver predios y descargar (SQL 150; también la Asociación)', null, null, ['si', 'si', 'si', 'si', 'no', 'no', 'si']],
+  ['🛡️ Prevención', '🌾 Administración Agricultores: ver predios y descargar (SQL 150; también la Asociación)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'si']],   // 13-12-2026: sin menú para Jefe / Subgerente / GRT
   ['🛡️ Prevención', '🌾 Administración Agricultores: subir / eliminar capas de predios', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', 'Gestión de Recursos: nuevo recurso, carga Excel, empresas', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', 'Gestión de Recursos: eliminar recurso (sin rutas)', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
@@ -1905,14 +1907,14 @@ const AUD_CAPACIDADES = [
   ['🌲 Planificador CMPC', '📦 Insumos: stock por talla, entregas y préstamos a las EESS con fotos y firma (web y App Prevención, SQL 216)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', '🛰️ GPS: entrega masiva, GPS por empresa y tablero (web y App Prevención, SQL 222 / 223)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', '🛰️ GPS de la empresa: ver y asignar el recurso de cada GPS (App Bitácora, SQL 223)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
-  ['🚓 Prevención', 'Gestión Patrullajes SIGEI', 'patrullajes', 'editar', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
+  ['🚓 Prevención', 'Gestión Patrullajes SIGEI', 'patrullajes', 'editar', ['si', 'no', 'no', 'no', 'no', 'no', 'no']],   // 13-12-2026: solo Admin
   ['🚓 Prevención', 'Comunas Prioritarias: consultar', 'prioridad', 'ver', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Comunas Prioritarias: editar parámetros y responsables', 'prioridad', 'editar', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
-  ['🚓 Prevención', 'Acciones de Riesgo (Central de Transporte)', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
-  ['🚓 Prevención', 'Reportes de la App de Patrullaje (estado y respuesta al patrullero)', null, null, ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
+  ['🚓 Prevención', 'Acciones de Riesgo (Central de Transporte)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],   // 13-12-2026: solo Admin
+  ['🚓 Prevención', 'Reportes de la App de Patrullaje (estado y respuesta al patrullero)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],   // 13-12-2026: solo Admin
   ['🚓 Prevención', '🛰️ Monitor de Patrullaje: monitor en vivo (patrulleros y reportes), aprobar patrulleros de la App y asignar rutas en el mapa con periodo crítico (SQL 210 / 212)', null, null, ['si', 'no', 'no', 'no', 'Sus comunas', 'no', 'no']],
-  ['🚓 Prevención', 'Implementación por comuna (7 etapas, 24 comunas) — marcar etapas', null, null, ['si', 'no (solo lectura)', 'no (solo lectura)', 'no (solo lectura)', 'no', 'no', 'no']],
-  ['🚓 Prevención', 'Implementación por comuna — ver avance', null, null, ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
+  ['🚓 Prevención', 'Implementación por comuna (7 etapas, 24 comunas) — marcar etapas', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
+  ['🚓 Prevención', 'Implementación por comuna — ver avance', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],   // 13-12-2026: solo Admin
   ['🚓 Prevención', 'Bosques recreativos: consultar', null, null, ['si', 'Su subgerencia', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Bosques recreativos: administración, acceso e inversión', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Bosques recreativos: crear o eliminar bosques', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],

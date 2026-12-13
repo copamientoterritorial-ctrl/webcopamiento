@@ -430,6 +430,10 @@ body.tema-oscuro .turno-celda.libre .tc{background:#713F12;color:#FDE68A;}
 .turno-celda.pasado .tc{opacity:.6;}
 .turno-celda.inicio .tc{box-shadow:inset 3px 0 0 var(--cobalt);}
 .turno-celda.bloqueado{cursor:not-allowed;}
+/* 🔒 Día pasado para quien no es Administrador (13-12-2026): se ve el valor, atenuado, y no se puede cambiar */
+.turno-celda.cerrado{cursor:not-allowed;}
+.turno-celda.cerrado .tc{opacity:.45;filter:grayscale(.6);}
+.turno-celda.cerrado:hover .tc{outline:none;}
 .turno-celda.bloqueado .tc{background:repeating-linear-gradient(135deg,transparent 0 4px,rgba(148,163,184,0.35) 4px 6px);color:transparent;}
 .turno-celda.bloqueado:hover .tc{outline:none;}
 .turnos-leyenda{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:10px;font-size:11.5px;color:var(--text-secondary);}

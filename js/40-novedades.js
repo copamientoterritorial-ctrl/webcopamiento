@@ -6,6 +6,29 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-13-planificador-alertas-area', fecha: '13-12-2026', titulo: 'Planificador de Alertas por Área',
+    items: [
+      { ico: '🧭', t: 'Nuevo: Gestión SIG › Planificador de Alertas por Área', perfiles: ['admin'],
+        d: 'Eliges un <b>área de relacionamiento</b> (sin elegir comuna) y ves en un mapa: las <b>rutas CMPC</b> de todas sus comunas con color por tipo ' +
+           'de recurso, las <b>rutas SIGEI</b> del área y las <b>rutas de los recursos internos</b> (la ruta asociada a cada recurso, y cuáles no tienen). ' +
+           'Los escenarios 🟢 Normal, 🟡 Amarilla y 🔴 Roja se encienden arriba del mapa, como en el Planificador por comuna. Trae el copamiento del área ' +
+           'y de cada comuna, un resumen por escenario y Excel. Es solo consulta: ✏️ abre el Planificador de la comuna o el modo Área para editar.' }
+    ]
+  },
+  {
+    id: '2026-12-13-turnos-pasado-bitacora-area', fecha: '13-12-2026', titulo: 'Turnos, Bitácora y menú de Prevención',
+    items: [
+      { ico: '🔒', t: 'Turnos: los días pasados quedan cerrados', perfiles: ['subgerente', 'jefe', 'grt', 'sup'],
+        d: 'En el Calendario de Turnos ya no se pueden cambiar los días anteriores a hoy (se ven atenuados). Si hay que corregir uno, pídelo al Administrador.' },
+      { ico: '🔓', t: 'Turnos: solo tú corriges días pasados', perfiles: ['admin'],
+        d: 'En el Calendario de Turnos, los días anteriores a hoy solo los cambia el Administrador; los demás perfiles los ven cerrados.' },
+      { ico: '🧭', t: 'Bitácora: solo tus áreas', perfiles: ['subgerente', 'jefe', 'grt'],
+        d: 'La Bitácora (web y apps) muestra solo los recursos de tus áreas. Con una sola área, queda fija en ella.' },
+      { ico: '🧹', t: 'Menú Prevención más corto', perfiles: ['subgerente', 'jefe', 'grt'],
+        d: 'Gestión Patrullajes SIGEI, Acciones de Riesgo, Implementación por comuna, App de Patrullaje y Administración Agricultores ya no aparecen en tu menú.' }
+    ]
+  },
+  {
     id: '2026-12-13-bitacora-sin-iniciar', fecha: '13-12-2026', titulo: 'Recursos que aún no inician operación',
     items: [
       { ico: '🟢', t: 'Turnos: filtro «Operativos en el mes»', perfiles: ['admin', 'subgerente', 'jefe', 'grt', 'sup'],
@@ -13,7 +36,7 @@ const NOVEDADES = [
       { ico: '⏳', t: 'Columna «Sin iniciar operación» en Aperturas', perfiles: ['admin', 'subgerente', 'jefe', 'grt', 'sup'],
         d: 'Los recursos cuya fecha de inicio de operación aún no llega ya no aparecen como «Sin apertura»: van en su propia columna, con la fecha en que inician.' },
       { ico: '🧮', t: 'Aperturas: parte en el día de hoy y cuadra con el total', perfiles: ['admin', 'subgerente', 'jefe', 'grt', 'sup'],
-        d: 'Bitácora › Aperturas abre en el día de hoy. Sin apertura (de turno o sin turno) + Abierta + Cerrada + Sin servicio + Sin iniciar operación suman el total de recursos del área; arriba del tablero se ve la suma. Lo mismo en la App Bitácora y en la App Prevención › 📡 Bitácora.' }
+        d: 'Bitácora › Aperturas abre en el día de hoy. Sin apertura (de turno) + Abierta + Cerrada + Sin servicio + 🏠 Día libre (sin turno ese día) + Sin iniciar operación suman el total de recursos del área; arriba del tablero se ve la suma. Lo mismo en la App Bitácora y en la App Prevención › 📡 Bitácora.' }
     ]
   },
   {

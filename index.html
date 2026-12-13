@@ -707,6 +707,10 @@
        Asignación gráfica de rutas por periodo crítico, solicitudes de acceso de la App de Patrullaje y seguimiento en línea. -->
   <div id="monitorapp-panel"></div>
 
+  <!-- 🧭 Planificador de Alertas por Área (Gestión SIG ▾, 13-12-2026, js/47): SOLO Administrador. Consulta del Planificador de Alertas a nivel
+       de área de relacionamiento: rutas CMPC de todas sus comunas por escenario, rutas SIGEI del área y rutas de los recursos internos. -->
+  <div id="alertasarea-panel"></div>
+
   <!-- 🗺️ Descargas geográficas (Planificador CMPC ▾, 02-11-2026, solo Administrador): KML y GeoJSON de recursos, rutas
        asociadas, rutas SIGEI, entidades planificadas y límites de comunas, con filtros (js/34). -->
   <div id="descargas-panel">
@@ -1030,6 +1034,7 @@
           <button class="vista-tab vista-tab-grupo" title="Gestión SIG"><span class="vt-ico">🗺️</span><span class="vt-txt">Gestión SIG</span><span class="vt-caret">▾</span></button>
           <div class="vista-submenu">
             <button class="vista-subitem" data-vista="mapa" data-modo="planificador" id="sub-mapa-visor"><span class="vs-ico">🧭</span><span><b>Planificador de Alertas</b><small>Planifica Condiciones Normales, Alerta Amarilla y Roja</small></span></button>
+            <button class="vista-subitem" data-vista="alertasarea" id="sub-alertas-area" style="display:none;"><span class="vs-ico">🧭</span><span><b>Planificador de Alertas por Área</b><small>Rutas CMPC, SIGEI y de recursos internos de un área · solo Administrador</small></span></button>
             <button class="vista-subitem" data-vista="mapa" data-modo="emergencia" id="sub-emergencia"><span class="vs-ico">🚨</span><span><b>Modo Emergencia</b><small>Copamiento en terreno durante el Periodo Crítico</small></span></button>
             <button class="vista-subitem" data-vista="mapa" data-modo="territorial" id="sub-territorial" style="display:none;"><span class="vs-ico">🗺️</span><span><b>Planificación Territorial Comuna</b><small>Entidades de la comuna (puntos, líneas, áreas) e incendios registrados</small></span></button>
             <div class="vista-subsep"></div>
@@ -2573,5 +2578,6 @@
 <script src="js/44-auditoria-control.js"></script>
 <script src="js/45-monitor-rutas-municipio.js"></script>
 <script src="js/46-insumos.js"></script>
+<script src="js/47-planificador-alertas-area.js"></script>
 </body>
 </html>

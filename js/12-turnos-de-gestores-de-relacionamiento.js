@@ -797,6 +797,10 @@ function turnoPermitido_(r, iso) {
   const ini = inicioRecursoISO_(r);
   return !ini || iso >= ini;
 }
+/** 🔒 Días pasados (13-12-2026, pedido del usuario): solo el Administrador los cambia. La base aplica lo mismo (SQL 228). */
+function turnoPasadoBloqueado_(iso) {
+  return iso < fechaISO_(new Date()) && !(state.perfil && state.perfil.perfil === 'Administrador');
+}
 function recursoTurnoPorId_(id) {
   return state.turnosRecursos.find(r => String(r.id) === String(id)) || null;
 }
@@ -955,6 +959,7 @@ function iniciarListenersTurnos_() {
     const celda = e.target.closest('.turno-celda');
     if (!celda || e.button > 0) return;
     e.preventDefault();
+    if (celda.classList.contains('cerrado')) { mostrarToast_('🔒 Día pasado: solo el Administrador puede cambiar los turnos anteriores a hoy.'); return; }
     if (celda.classList.contains('bloqueado')) {
       const r = recursoTurnoPorId_(celda.dataset.rec);
       mostrarToast_('🔒 ' + ((r && r.tipo_recurso) || 'El recurso') + ' inicia operación el ' + formatoFechaCorta_(inicioRecursoISO_(r)) + '. No se puede asignar turno antes.');
@@ -968,7 +973,7 @@ function iniciarListenersTurnos_() {
     if (!turnosArrastre_) return;
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const celda = el && el.closest ? el.closest('.turno-celda') : null;
-    if (!celda || celda.classList.contains('bloqueado')) return;
+    if (!celda || celda.classList.contains('bloqueado') || celda.classList.contains('cerrado')) return;
     const clave = celda.dataset.rec + '|' + celda.dataset.fecha;
     if (turnosArrastre_.vistos.has(clave)) return;
     turnosArrastre_.vistos.add(clave);
@@ -1154,7 +1159,8 @@ function renderGridTurnos_() {
     const cls = ['turnos-dia-th'];
     if (iso === hoyISO) cls.push('hoy');
     if (d.getDay() === 0 || d.getDay() === 6) cls.push('finde');
-    html += '<th class="' + cls.join(' ') + '" data-fecha="' + iso + '" title="' + formatoFechaCorta_(iso) + ' — clic para marcar/desmarcar en todos los recursos visibles">' +
+    html += '<th class="' + cls.join(' ') + '" data-fecha="' + iso + '" title="' + formatoFechaCorta_(iso) +
+      (turnoPasadoBloqueado_(iso) ? ' — 🔒 día pasado: solo el Administrador lo cambia' : ' — clic para marcar/desmarcar en todos los recursos visibles') + '">' +
       '<div class="ds">' + TURNOS_DIAS[d.getDay()] + '</div><div class="dn">' + d.getDate() + '</div></th>';
   });
   html += '<th class="col-total" title="Días trabajados (en turno) / días que opera el recurso en el periodo, y % completado">Avance</th></tr></thead><tbody>';
@@ -1194,9 +1200,12 @@ function renderGridTurnos_() {
       if (ini && iso === ini) cls.push('inicio');
       if (iso === hoyISO) cls.push('hoy');
       if (iso < hoyISO) cls.push('pasado');
+      const cerrado = turnoPasadoBloqueado_(iso);   // 🔒 día pasado: solo el Administrador lo cambia
+      if (cerrado) cls.push('cerrado');
       if (d.getDay() === 0 || d.getDay() === 6) cls.push('finde');
       const titulo = !turnoPermitido_(r, iso) ? 'Bloqueado: inicia operación el ' + formatoFechaCorta_(ini)
-        : (ini && iso === ini ? 'Día de inicio de operación · ' : '') + formatoFechaCorta_(iso) + (activo ? ' · en turno' : ' · libre');
+        : (ini && iso === ini ? 'Día de inicio de operación · ' : '') + formatoFechaCorta_(iso) + (activo ? ' · en turno' : ' · libre') +
+          (cerrado ? ' · 🔒 día pasado (solo el Administrador lo cambia)' : '');
       html += '<td class="' + cls.join(' ') + '" data-rec="' + rid + '" data-fecha="' + iso + '" title="' + titulo + '"><div class="tc">' + (activo ? '✓' : permitido ? 'L' : '') + '</div></td>';
     });
     html += '<td class="col-total" data-total-rec="' + rid + '">' + celdaAvanceTurnos_(r, isos) + '</td></tr>';
@@ -1982,6 +1991,12 @@ function actualizarTotalesTurnos_() {
   renderKpisTurnos_();
 }
 
+// Cuenta los días pasados que se saltaron en una acción (para avisar una sola vez)
+let turnosPasadosOmitidos_ = 0;
+function avisarPasadosTurnos_() {
+  if (turnosPasadosOmitidos_) mostrarToast_('🔒 ' + turnosPasadosOmitidos_ + ' día(s) pasados no se cambiaron: solo el Administrador puede modificar días anteriores a hoy.');
+  turnosPasadosOmitidos_ = 0;
+}
 /** Cambia el estado local de un turno y lo encola para guardar. No toca el DOM. */
 function cambiarTurnoLocal_(rec, fecha, activo) {
   if (!puedeEditarModulo_('turnos')) {
@@ -1993,6 +2008,7 @@ function cambiarTurnoLocal_(rec, fecha, activo) {
   const clave = rec + '|' + fecha;
   const actual = !!state.turnosData[clave];
   if (actual === activo) return false;
+  if (turnoPasadoBloqueado_(fecha)) { turnosPasadosOmitidos_++; return false; }   // 🔒 solo cuenta lo que SÍ habría cambiado
   if (activo) state.turnosData[clave] = true; else delete state.turnosData[clave];
   if (fecha === fechaISO_(new Date())) {
     state.turnosHoy = state.turnosHoy || new Set();
@@ -2006,7 +2022,10 @@ function cambiarTurnoLocal_(rec, fecha, activo) {
 }
 
 function aplicarTurnoCelda_(celda, activo) {
-  if (!cambiarTurnoLocal_(celda.dataset.rec, celda.dataset.fecha, activo)) return;
+  turnosPasadosOmitidos_ = 0;
+  const ok = cambiarTurnoLocal_(celda.dataset.rec, celda.dataset.fecha, activo);
+  if (turnosPasadosOmitidos_) { turnosPasadosOmitidos_ = 0; mostrarToast_('🔒 Día pasado: solo el Administrador puede cambiar los turnos anteriores a hoy.'); }
+  if (!ok) return;
   celda.classList.toggle('activo', activo);
   celda.classList.toggle('libre', !activo);
   const div = celda.querySelector('.tc');
@@ -2014,6 +2033,7 @@ function aplicarTurnoCelda_(celda, activo) {
 }
 
 function alternarDiaCompletoTurnos_(iso) {
+  if (turnoPasadoBloqueado_(iso)) { mostrarToast_('🔒 Día pasado: solo el Administrador puede cambiar los turnos anteriores a hoy.'); return; }
   const recs = recursosTurnosVisibles_().filter(r => turnoPermitido_(r, iso));
   if (!recs.length) { mostrarToast_('Ningún recurso visible opera el ' + formatoFechaCorta_(iso) + '.'); return; }
   const todosActivos = recs.every(r => state.turnosData[r.id + '|' + iso]);
@@ -2030,6 +2050,7 @@ function aplicarFilaTurnos_(rec, modo) {
   if (!r) return;
   const fechas = fechasDelPeriodo_();
   let n = 0;
+  turnosPasadosOmitidos_ = 0;
   fechas.forEach(d => {
     const iso = fechaISO_(d);
     let valor;
@@ -2041,7 +2062,8 @@ function aplicarFilaTurnos_(rec, modo) {
   });
   renderGridTurnos_();
   if (n) guardarTurnosPendientes_();
-  else mostrarToast_('Sin cambios para este recurso en el periodo visible.');
+  if (turnosPasadosOmitidos_) avisarPasadosTurnos_();
+  else if (!n) mostrarToast_('Sin cambios para este recurso en el periodo visible.');
 }
 
 async function repetirSemanaAnteriorTurnos_() {
@@ -2061,6 +2083,7 @@ async function repetirSemanaAnteriorTurnos_() {
   const previo = new Set((data || []).filter(t => t.activo).map(t => t.recurso_id + '|' + String(t.fecha).slice(0, 10)));
   if (!previo.size) { mostrarToast_('La semana anterior no tiene turnos para estos recursos.'); return; }
   let n = 0, omitidos = 0;
+  turnosPasadosOmitidos_ = 0;
   recs.forEach(r => {
     fechas.forEach((d, i) => {
       const iso = fechaISO_(d);
@@ -2069,9 +2092,11 @@ async function repetirSemanaAnteriorTurnos_() {
       if (cambiarTurnoLocal_(String(r.id), iso, valor)) n++;
     });
   });
+  const pasados = turnosPasadosOmitidos_; turnosPasadosOmitidos_ = 0;
   renderGridTurnos_();
   if (n) await guardarTurnosPendientes_();
-  mostrarToast_('Semana replicada: ' + n + ' cambio(s)' + (omitidos ? ', ' + omitidos + ' día(s) omitidos por fecha de inicio.' : '.'));
+  mostrarToast_('Semana replicada: ' + n + ' cambio(s)' + (omitidos ? ', ' + omitidos + ' día(s) omitidos por fecha de inicio' : '') +
+    (pasados ? ', 🔒 ' + pasados + ' día(s) pasados sin cambiar (solo el Administrador)' : '') + '.');
 }
 
 async function guardarTurnosPendientes_() {

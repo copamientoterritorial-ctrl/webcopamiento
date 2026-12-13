@@ -152,6 +152,7 @@ function mostrarVista_(vista, modoMapa) {
   if (/^ppa/.test(vista) && !puedePpa_()) vista = 'dashboard';   // 📋 PPA (js/38)
   if (vista === 'admin' && state.perfil.perfil !== 'Administrador') vista = 'dashboard';
   if (vista === 'auditoria' && !puedeAuditoriaControl_()) vista = 'dashboard';   // 🔎 Auditoría y control (js/44, SQL 206)
+  if (vista === 'alertasarea' && !puedeAlertasArea_()) vista = 'dashboard';   // 🧭 Planificador de Alertas por Área (js/47, solo Admin)
   if (/^monitor/.test(vista) && !puedeMonitorApp_()) vista = 'dashboard';   // 🛰️ Monitor de Patrullaje ▾ (js/45, SQL 210 / 212)
   if (vista === 'patrullajes' && !esAdminOJefe_()) vista = 'dashboard';   // 17-10-2026: también Jefe de Área
   // Turnos y Planificador gráfico: según perfil + permisos por usuario (SQL 83).
@@ -235,6 +236,8 @@ function mostrarVista_(vista, modoMapa) {
   if (monP) monP.classList.toggle('show', /^monitor/.test(vista));
   const insP = document.getElementById('insumos-panel');   // 📦 Insumos (SQL 216, js/46)
   if (insP) insP.classList.toggle('show', vista === 'insumos');
+  const aaP = document.getElementById('alertasarea-panel');   // 🧭 Planificador de Alertas por Área (js/47)
+  if (aaP) aaP.classList.toggle('show', vista === 'alertasarea');
   document.body.classList.toggle('modo-dashboard', !esMapa);
   actualizarBotonLogoMunicipal_();
   const esVisor = esMapa && state.modoMapa === 'visor';
@@ -275,6 +278,7 @@ function mostrarVista_(vista, modoMapa) {
   else if (vista === 'auditoria') abrirAuditoriaControl_();
   else if (/^monitor/.test(vista)) abrirMonitorApp_(vista);
   else if (vista === 'insumos') abrirInsumos_();
+  else if (vista === 'alertasarea') abrirAlertasArea_();
   else setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 60);
 
   // Mostrar/ocultar controles del mapa según la vista activa

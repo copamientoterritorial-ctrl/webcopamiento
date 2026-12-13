@@ -12,6 +12,8 @@
 state.bt = state.bt || { vista: 'bitacora', desde: '', hasta: '', area: '', tipo: '', estado: '', clasif: '', grupo: '', recurso: '', q: '',
   filas: [], acts: [], recursos: [], kls: [], grupos: [], abierta: '', cargado: false, sinClasif: false };
 // 22-11-2026 (SQL 195): también el Supervisor de empresa (solo su empresa en sus áreas: lo decide el RLS con bit_puede_ver_recurso_)
+/** Solo el Administrador ve todas las áreas en la Bitácora (13-12-2026). */
+function btEsAdmin_() { return !!(state.perfil && state.perfil.perfil === 'Administrador'); }
 function puedeBitacoraWeb_() { return esAdminOJefe_() || (typeof esSupervisor_ === 'function' && esSupervisor_()); }
 const BT_VISTAS = [['bitacora', '📋', 'Aperturas'], ['bitacoraact', '🧩', 'Actividades'], ['bitacoramapa', '🗺️', 'Mapa'], ['bitacoraind', '📊', 'Indicadores']];
 
@@ -109,6 +111,14 @@ async function cargarBitacoraWeb_() {
       const rid = r => r.recurso_id != null ? r.recurso_id : (r.id != null ? r.id : r.recurso);
       s.filas = s.filas.filter(j => esRecursoSupervisado_(j.recurso_id)); s.acts = s.acts.filter(a => esRecursoSupervisado_(a.recurso_id));
       s.recursos = s.recursos.filter(r => esRecursoSupervisado_(rid(r)));
+    } else if (!btEsAdmin_()) {
+      // 13-12-2026 (pedido del usuario): Jefe de Área, Subgerente y GRT ven SOLO sus áreas (perfil_areas, por id o nombre: esMiArea_);
+      // todas las áreas solo el Administrador. El RLS puede dejar leer más (comunas compartidas), por eso se filtra aquí también.
+      s.recursos = s.recursos.filter(r => esMiArea_(r.area, r.id_area));
+      const ids = new Set(s.recursos.map(r => r.id));
+      s.filas = s.filas.filter(j => ids.has(j.recurso_id) || esMiArea_(j.area, j.id_area));
+      const jor = new Set(s.filas.map(j => j.id));
+      s.acts = s.acts.filter(a => jor.has(a.jornada_id) || ids.has(a.recurso_id));
     }
     s.cargado = true;
   } catch (e) {
@@ -158,7 +168,12 @@ function renderBitacoraWeb_() {
   ver('bt-recurso', v !== 'bitacoraind'); ver('bt-excel', v !== 'bitacoramapa');
   const areas = [...new Set(s.filas.map(j => j.area).concat(s.recursos.map(r => r.area)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
   if (s.area && !areas.some(a => areaClave_(a) === areaClave_(s.area))) s.area = '';
-  btOpciones_('bt-area', areas.map(a => [a, a]), 'Todas las áreas', s.area);
+  // Jefe / gestor con UNA sola área: queda fija en ella (sin «todas»); con varias: «Todas mis áreas». «Todas las áreas» = solo Administrador.
+  if (!btEsAdmin_() && areas.length === 1) {
+    s.area = areas[0];
+    const el = document.getElementById('bt-area');
+    if (el) el.innerHTML = '<option value="' + escapeHtml_(areas[0]) + '" selected>🧭 ' + escapeHtml_(areas[0]) + '</option>';   // xss-ok: escapeHtml_ en ambos valores
+  } else btOpciones_('bt-area', areas.map(a => [a, a]), btEsAdmin_() ? 'Todas las áreas' : 'Todas mis áreas', s.area);
   const tipos = [...new Set(s.filas.map(j => j.tipo_codigo).concat(s.recursos.map(r => r.tipo_codigo)).filter(Boolean))];
   btOpciones_('bt-tipo', tipos.map(t => [t, BT_TIPOS[t] || t]), 'Todos los tipos', s.tipo);
   const empresas = [...new Set(s.filas.map(j => j.empresa).concat(s.recursos.map(btEmpresaRec_)).map(e => String(e || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
@@ -211,15 +226,22 @@ function renderBtAperturas_(cu) {
   const orden = (a, b) => String(b.fecha_operativa).localeCompare(String(a.fecha_operativa)) || String(a.area || '').localeCompare(String(b.area || ''), 'es') ||
     String(a.clave_radial || '').localeCompare(String(b.clave_radial || ''), 'es', { numeric: true });
   const cols = [];
-  if (!s.estado) cols.push({ t: '⚠️ Sin apertura', c: '#DC2626', items: faltan.slice().sort((a, b) => (b.deTurno - a.deTurno) || b.f.localeCompare(a.f) ||
-    String(a.r.area || '').localeCompare(String(b.r.area || ''), 'es') ||
-    String(a.r.clave_radial || '').localeCompare(String(b.r.clave_radial || ''), 'es', { numeric: true })), falta: true });
+  // 13-12-2026 (pedido del usuario): el recurso sin apertura que NO está de turno ese día va a «🏠 Día libre»; en «Sin apertura» quedan
+  // solo los que el calendario tenía de turno.
+  const ordFalta = (a, b) => b.f.localeCompare(a.f) || String(a.r.area || '').localeCompare(String(b.r.area || ''), 'es') ||
+    String(a.r.clave_radial || '').localeCompare(String(b.r.clave_radial || ''), 'es', { numeric: true });
+  const deTurno = faltan.filter(x => x.deTurno), libres = faltan.filter(x => !x.deTurno);
+  if (!s.estado) cols.push({ t: '⚠️ Sin apertura (de turno)', c: '#DC2626', items: deTurno.slice().sort(ordFalta) });
   [['abierta', l.filter(j => btEstado_(j) === 'abierta')], ['cerrada', l.filter(j => btEstado_(j) === 'cerrada')]].forEach(([k, g]) => {
     if (g.length || !s.estado || s.estado === k) cols.push({ t: BT_ESTADOS[k].t, c: BT_ESTADOS[k].c, items: g.sort(orden) });
   });
   const otros = new Map();
   l.filter(j => btEstado_(j) === 'otro').forEach(j => { const k = ((j.estado_emoji || '') + ' ' + (j.estado || 'Sin servicio')).trim(); if (!otros.has(k)) otros.set(k, []); otros.get(k).push(j); });
-  [...otros.keys()].sort((a, b) => a.localeCompare(b, 'es')).forEach(k => cols.push({ t: k, c: BT_ESTADOS.otro.c, items: otros.get(k).sort(orden) }));
+  // 🏠 Día libre: si ya hay una columna de aperturas con estado «Día libre», los sin turno se suman a ella; si no, columna propia
+  const kLibre = [...otros.keys()].find(k => /d[ií]a libre/i.test(k));
+  [...otros.keys()].sort((a, b) => a.localeCompare(b, 'es')).forEach(k => cols.push({ t: k, c: BT_ESTADOS.otro.c,
+    items: otros.get(k).sort(orden).concat(k === kLibre ? libres.slice().sort(ordFalta) : []) }));
+  if (libres.length && !kLibre) cols.push({ t: '🏠 Día libre', c: BT_ESTADOS.otro.c, items: libres.slice().sort(ordFalta) });
   if (sinIni.length) cols.push({ t: '⏳ Sin iniciar operación', c: '#64748B', sinIni: true, items: sinIni.slice().sort((a, b) =>
     btIniOp_(a).localeCompare(btIniOp_(b)) || String(a.clave_radial || '').localeCompare(String(b.clave_radial || ''), 'es', { numeric: true })) });
   const tarjeta = j => {
@@ -232,17 +254,18 @@ function renderBtAperturas_(cu) {
       '<div class="bt-card-pie"><span class="bt-chip" style="--c:' + e.c + '">' + escapeHtml_(j.en_servicio ? e.t : ((j.estado_emoji || '') + ' ' + (j.estado || '')).trim()) + '</span>' +
         (j.turno ? '<span class="bt-card-turno">' + escapeHtml_(j.turno) + '</span>' : '') + '</div></button>';
   };
-  const tarjetaFalta = x => { const c = x.deTurno ? '#DC2626' : '#94A3B8'; return '<div class="bt-card falta" style="--c:' + c + '">' +   // xss-ok: color constante
+  const tarjetaFalta = x => { const c = x.deTurno ? '#DC2626' : BT_ESTADOS.otro.c; return '<div class="bt-card falta" style="--c:' + c + '">' +   // xss-ok: color constante
     '<div class="bt-card-top"><span class="bt-card-tipo">' + escapeHtml_(BT_TIPOS[x.r.tipo_codigo] || x.r.tipo_recurso || '') + '</span>' +
       (varios ? '<small>' + btFecha_(x.f).slice(0, 5) + '</small>' : '') + '</div>' +
     '<b class="bt-card-clave">' + escapeHtml_(x.r.clave_radial || x.r.codigo_ref || '') + '</b>' +
     '<div class="bt-card-emp">🏢 ' + escapeHtml_(btEmpresaRec_(x.r) || '—') + '</div>' +
-    '<div class="bt-card-pie"><span class="bt-chip" style="--c:' + c + '">' + (x.deTurno ? '⚠️ De turno' : '· Sin turno') + '</span></div></div>'; };   // xss-ok: color y texto constantes
+    '<div class="bt-card-pie"><span class="bt-chip" style="--c:' + c + '">' + (x.deTurno ? '⚠️ De turno' : '🏠 Sin turno') + '</span></div></div>'; };   // xss-ok: color y texto constantes
   // Cuadre del día (pedido del usuario): las columnas suman el total de recursos filtrados
   const nAb = l.filter(j => btEstado_(j) === 'abierta').length, nCe = l.filter(j => btEstado_(j) === 'cerrada').length, nOt = l.filter(j => btEstado_(j) === 'otro').length;
   const cuadre = s.estado ? '' : '<div class="muted" style="font-size:12.5px;margin:2px 2px 8px;"><b>' + (nAb + nCe + nOt + faltan.length + sinIni.length) + ' ' +   // xss-ok: solo números
-    (varios ? 'recurso-días' : 'recursos') + '</b> = ' + nAb + ' abiertas + ' + nCe + ' cerradas + ' + (nOt ? nOt + ' sin servicio + ' : '') + faltan.length + ' sin apertura (' +   // xss-ok: solo números
-    faltan.filter(x => x.deTurno).length + ' de turno) + ' + sinIni.length + ' sin iniciar operación' + (varios ? ' · elige un solo día para ver el total de recursos' : '') + '</div>';   // xss-ok: solo números
+    (varios ? 'recurso-días' : 'recursos') + '</b> = ' + deTurno.length + ' sin apertura (de turno) + ' + nAb + ' abiertas + ' + nCe + ' cerradas + ' +   // xss-ok: solo números
+    (nOt ? nOt + ' sin servicio + ' : '') + libres.length + ' día libre (sin turno) + ' + sinIni.length + ' sin iniciar operación' +   // xss-ok: solo números
+    (varios ? ' · elige un solo día para ver el total de recursos' : '') + '</div>';
   const tarjetaSinIni = r => '<div class="bt-card falta" style="--c:#64748B">' +
     '<div class="bt-card-top"><span class="bt-card-tipo">' + escapeHtml_(BT_TIPOS[r.tipo_codigo] || r.tipo_recurso || '') + '</span></div>' +
     '<b class="bt-card-clave">' + escapeHtml_(r.clave_radial || r.codigo_ref || '') + '</b>' +
@@ -250,9 +273,9 @@ function renderBtAperturas_(cu) {
     '<div class="bt-card-pie"><span class="bt-chip" style="--c:#64748B">⏳ Inicia ' + escapeHtml_(btFecha_(btIniOp_(r))) + '</span></div></div>';
   cu.innerHTML = cuadre + '<div class="bt-kanban">' + cols.map(col =>
     '<section class="bt-col" style="--c:' + col.c + '"><header><span>' + escapeHtml_(col.t) + '</span><b>' + col.items.length + '</b></header>' +
-    '<div class="bt-col-cuerpo">' + (col.items.length ? col.items.map(col.falta ? tarjetaFalta : col.sinIni ? tarjetaSinIni : tarjeta).join('') : '<div class="bt-col-vacia">—</div>') + '</div></section>').join('') + '</div>' +
+    '<div class="bt-col-cuerpo">' + (col.items.length ? col.items.map(x => x.r ? tarjetaFalta(x) : col.sinIni ? tarjetaSinIni(x) : tarjeta(x)).join('') : '<div class="bt-col-vacia">—</div>') + '</div></section>').join('') + '</div>' +
     '<div class="muted" style="font-size:11.5px;margin:6px 2px;">Toca una tarjeta para ver la ficha completa (dotación, actividades, patente, fundo…). ' +
-    '«Sin apertura» = recursos ya en operación sin apertura registrada ese día (⚠️ de turno según el calendario o · sin turno). ' +
+    '«Sin apertura» = recursos ya en operación, de turno según el calendario y sin apertura ese día. «🏠 Día libre» = sin turno ese día y sin apertura. ' +
     '«Sin iniciar operación» = recursos cuya fecha de inicio de operación aún no llega.</div>';
 }
 

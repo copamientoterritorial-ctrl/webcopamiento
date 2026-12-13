@@ -2442,12 +2442,14 @@ const BT_ST = {
   abierta: { t: '🟢 Abierta', c: '#16A34A', o: 1 },
   cerrada: { t: '✅ Cerrada', c: '#2563EB', o: 2 },
   libre:   { t: '🏠 Libre / otro', c: '#7C3AED', o: 3 },
-  sin:     { t: '· Sin turno', c: '#94A3B8', o: 4 },
+  sin:     { t: '🏠 Día libre (sin turno)', c: '#7C3AED', o: 4 },   // v1.13.1: sin turno y sin apertura = día libre
   noini:   { t: '⏳ Sin iniciar operación', c: '#64748B', o: 5 },   // v1.13.1: aún no llega su fecha de inicio de operación
-  sinap:   { t: '⚠️ Sin apertura (de turno o sin turno)', c: '#DC2626', o: 0 },   // v1.13.1: grupo del KPI = falta + sin
+  sinap:   { t: '⚠️ Falta apertura (de turno)', c: '#DC2626', o: 0 },   // grupo del KPI (filtros guardados de antes)
+  diali:   { t: '🏠 Día libre / otro', c: '#7C3AED', o: 3 },            // v1.13.1: grupo del KPI = libre + sin
 };
-// v1.13.1 (pedido del usuario): KPI iguales a la web y a la App Bitácora; Abiertas + Cerradas + Sin apertura + Libres + Sin iniciar = Recursos
-const btGrupoKpi = k => k === 'falta' || k === 'sin' ? 'sinap' : k;
+// v1.13.1 (pedido del usuario): KPI iguales a la web y a la App Bitácora; Falta apertura (de turno) + Abiertas + Cerradas + Día libre / otro
+// (sin turno o apertura sin servicio) + Sin iniciar = Recursos
+const btGrupoKpi = k => k === 'sinap' ? 'falta' : k === 'libre' || k === 'sin' ? 'diali' : k;
 function btPuede() { const a = RC.alcance || {}; return !!a.admin || /jefe de [aá]rea/i.test(a.perfil || ''); }
 function btSumarDias(iso, n) { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 const btHm = ts => { const d = new Date(ts); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -2545,13 +2547,14 @@ async function btPintarAperturas() {
   const ultPos = new Map(((vivo && vivo.recursos) || []).filter(x => x.ultima).map(x => [x.id, x.ultima]));
   const filas = btRecursosFiltrados().map(r => { const j = porRec.get(r.id) || null; return { r, j, k: btEstado(r, j, f), pos: ultPos.get(r.id) }; });
   const n = k => filas.filter(x => x.k === k || btGrupoKpi(x.k) === k).length;
-  if (BT.filtro === 'falta' || BT.filtro === 'sin') BT.filtro = 'sinap';
+  if (BT.filtro === 'sinap') BT.filtro = 'falta';
+  if (BT.filtro === 'sin' || BT.filtro === 'libre') BT.filtro = 'diali';
   const conServ = filas.filter(x => x.k === 'abierta' || x.k === 'cerrada'), deTurno = filas.filter(x => x.k !== 'sin' && x.k !== 'libre' && x.k !== 'noini').length;
   const cumpl = deTurno ? Math.round(conServ.length * 100 / deTurno) : null;
   const kp = (k, t, v, c) => '<div class="kpi kpi-btn" data-bt-filtro="' + k + '" style="border-left:4px solid ' + c + ';' + (BT.filtro === k && k ? 'background:color-mix(in srgb,' + c + ' 12%, var(--card));' : '') + '"><b style="color:' + c + ';">' + v + '</b><span>' + t + '</span></div>';
   let html = '<div class="kpis" style="grid-template-columns:repeat(3,1fr);margin-bottom:8px;">' +
     kp('', 'Recursos', filas.length, '#0F172A') + kp('abierta', 'Abiertas', n('abierta'), BT_ST.abierta.c) + kp('cerrada', 'Cerradas', n('cerrada'), BT_ST.cerrada.c) +
-    kp('sinap', 'Sin apertura (' + n('falta') + ' de turno)', n('sinap'), BT_ST.falta.c) + kp('libre', 'Libres / otro', n('libre'), BT_ST.libre.c) +
+    kp('falta', 'Falta apertura (de turno)', n('falta'), BT_ST.falta.c) + kp('diali', '🏠 Día libre / otro', n('diali'), BT_ST.diali.c) +
     kp('noini', 'Sin iniciar operación', n('noini'), BT_ST.noini.c) + '</div>';
   if (cumpl != null) html += '<div class="card" style="border-left:5px solid ' + (cumpl >= 90 ? '#16A34A' : cumpl >= 60 ? '#D97706' : '#DC2626') + ';"><b>' + cumpl + ' %</b> de los recursos de turno hicieron su apertura (' + conServ.length + ' de ' + deTurno + ')' +
     '<div class="barra" style="--c:' + (cumpl >= 90 ? '#16A34A' : cumpl >= 60 ? '#D97706' : '#DC2626') + ';"><i style="width:' + cumpl + '%"></i></div></div>';

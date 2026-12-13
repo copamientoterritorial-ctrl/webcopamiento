@@ -117,6 +117,11 @@ async function cargarMisPermisos_() {
 /* 🧩 Menús del sistema y QUIÉN los ve (19-10-2026). FUENTE ÚNICA: la usan los menús (aplicarPermisosMenu_) y
  * Administración › 🧩 Módulos por perfil, que la evalúa simulando cada perfil. Al agregar un menú, agregarlo AQUÍ.
  *   ver()   → si el menú aparece · nivel() → 'editar' | 'ver' (solo si ver()) · nota() → aclaración opcional */
+// 13-12-2026 (pedido del usuario): el perfil Jefe de Área (incluye Subgerente y GRT, que técnicamente son Jefe de Área) ya NO ve
+// estos menús de 🛡️ Prevención: Gestión Patrullajes SIGEI, Acciones de Riesgo, Implementación por comuna, App de Patrullaje y
+// Administración Agricultores. El Administrador sigue viéndolos; los demás perfiles, como antes.
+const MENUS_SIN_JEFE = ['tab-patrullajes', 'tab-riesgo', 'tab-implementacion', 'tab-appreportes', 'tab-agradmin'];
+function sinMenuJefe_() { const p = state.perfil && state.perfil.perfil; return p !== 'Administrador' && esJefeAreaPerfil_(p); }
 const MENU_MODULOS = [
   { id: 'tab-dashboard', grupo: '📊 Dashboard', nombre: 'Dashboard', ver: () => puedeVerModulo_('dashboard'), nivel: () => 'ver' },
   { id: 'tab-seguimiento', grupo: '📈 Seguimiento', nombre: 'Seguimiento de subgerencias', ver: () => puedeSeguimiento_(), nivel: () => 'ver',
@@ -124,16 +129,19 @@ const MENU_MODULOS = [
   { id: 'sub-mapa-visor', grupo: '🗺️ Gestión SIG', nombre: 'Planificador de Alertas (mapa)', ver: () => puedeVerModulo_('planificador_mapa') || puedeVerModulo_('mapa'),
     nivel: () => puedeEditarModulo_('planificador_mapa') && ['GRD', 'Administrador', 'Jefe de Área Relacionamiento'].includes(state.perfil && state.perfil.perfil) ? 'editar' : 'ver',
     nota: () => state.perfil && state.perfil.perfil === 'GRD' ? 'Edita Amarilla y Roja, sin CMPC' : (esAdminOJefe_() && state.perfil.perfil !== 'Administrador' ? 'Sus comunas/áreas' : '') },
+  // 🧭 Planificador de Alertas por Área (13-12-2026, js/47): solo el Administrador (no al simular); consulta de un área completa
+  { id: 'sub-alertas-area', grupo: '🗺️ Gestión SIG', nombre: 'Planificador de Alertas por Área (rutas CMPC, SIGEI y de recursos internos)',
+    ver: () => puedeAlertasArea_(), nivel: () => 'ver', nota: () => 'Todas las áreas · consulta' },
   { id: 'sub-emergencia', grupo: '🗺️ Gestión SIG', nombre: 'Modo Emergencia (Periodo Crítico)', ver: () => puedeVerModulo_('periodo_critico'), nivel: () => nivelPermiso_('periodo_critico') },
   { id: 'sub-territorial', grupo: '🗺️ Gestión SIG', nombre: 'Planificación Territorial Comuna (mapa)', ver: () => puedeTerritorial_(),
     nivel: () => terrPuedeEditarPerfil_() ? 'editar' : 'ver', nota: () => terrPuedeEditarPerfil_() && state.perfil.perfil !== 'Administrador' ? 'Sus comunas/áreas' : '' },
   { id: 'sub-informe', grupo: '🗺️ Gestión SIG', nombre: 'Informe', ver: () => puedeVerModulo_('informe'), nivel: () => 'ver' },
-  { id: 'tab-patrullajes', grupo: '🛡️ Prevención', nombre: 'Gestión Patrullajes SIGEI', ver: () => esAdminOJefe_() && puedeVerModulo_('patrullajes'), nivel: () => nivelPermiso_('patrullajes') },
+  { id: 'tab-patrullajes', grupo: '🛡️ Prevención', nombre: 'Gestión Patrullajes SIGEI', ver: () => !sinMenuJefe_() && esAdminOJefe_() && puedeVerModulo_('patrullajes'), nivel: () => nivelPermiso_('patrullajes') },
   { id: 'tab-prioridad', grupo: '🛡️ Prevención', nombre: 'Comunas Prioritarias', ver: () => puedeVerModulo_('prioridad'), nivel: () => nivelPermiso_('prioridad') },
-  { id: 'tab-riesgo', grupo: '🛡️ Prevención', nombre: 'Acciones de Riesgo', ver: () => puedeAccionesRiesgo_(), nivel: () => 'editar',
+  { id: 'tab-riesgo', grupo: '🛡️ Prevención', nombre: 'Acciones de Riesgo', ver: () => !sinMenuJefe_() && puedeAccionesRiesgo_(), nivel: () => 'editar',
     nota: () => state.perfil.perfil === 'Administrador' ? '' : 'Sus áreas' },
-  { id: 'tab-implementacion', grupo: '🛡️ Prevención', nombre: 'Implementación por comuna', ver: () => puedeImplementacion_(), nivel: () => imPuedeEditar_() ? 'editar' : 'ver' },
-  { id: 'tab-appreportes', grupo: '🛡️ Prevención', nombre: 'App de Patrullaje (en vivo, mapa vivo SIG y reportes)', ver: () => puedeReportesApp_(), nivel: () => 'editar' },
+  { id: 'tab-implementacion', grupo: '🛡️ Prevención', nombre: 'Implementación por comuna', ver: () => !sinMenuJefe_() && puedeImplementacion_(), nivel: () => imPuedeEditar_() ? 'editar' : 'ver' },
+  { id: 'tab-appreportes', grupo: '🛡️ Prevención', nombre: 'App de Patrullaje (en vivo, mapa vivo SIG y reportes)', ver: () => !sinMenuJefe_() && puedeReportesApp_(), nivel: () => 'editar' },
   // 🛰️ Monitor de Patrullaje ▾ (03-12-2026, SQL 210 / 212, js/45): menú propio; GRD de sus comunas y Administrador
   { id: 'tab-monitorvivo', grupo: '🛰️ Monitor de Patrullaje', nombre: 'Monitor en vivo (patrulleros en terreno y sus reportes)', ver: () => puedeMonitorApp_(),
     nivel: () => 'ver', nota: () => state.perfil && state.perfil.perfil === 'Administrador' ? 'Todas las comunas' : 'Sus comunas' },
@@ -143,7 +151,7 @@ const MENU_MODULOS = [
     nivel: () => 'editar', nota: () => state.perfil && state.perfil.perfil === 'Administrador' ? 'Todas las comunas' : 'Sus comunas' },
   { id: 'tab-bosques', grupo: '🛡️ Prevención', nombre: 'Gestión Bosque Recreativo', ver: () => puedeBosques_(), nivel: () => 'editar',
     nota: () => state.perfil.perfil === 'Administrador' ? '' : 'Su alcance' },
-  { id: 'tab-agradmin', grupo: '🛡️ Prevención', nombre: 'Administración Agricultores (predios)', ver: () => puedeAdminAgricultores_(),
+  { id: 'tab-agradmin', grupo: '🛡️ Prevención', nombre: 'Administración Agricultores (predios)', ver: () => !sinMenuJefe_() && puedeAdminAgricultores_(),
     nivel: () => agpEsAdmin_() ? 'editar' : 'ver', nota: () => agpEsAdmin_() ? 'Sube y elimina capas' : 'Solo consulta', asoc: true },
   { id: 'tab-turnos', grupo: '🌲 Planificador CMPC', nombre: 'Calendario de Turnos', ver: () => puedeVerModulo_('turnos'),
     nivel: () => (puedeGestionarTurnos_() || esSupervisor_()) && puedeEditarModulo_('turnos') ? 'editar' : 'ver', nota: () => esSupervisor_() ? 'Recursos de su empresa en sus áreas' : '' },
@@ -204,7 +212,7 @@ function aplicarPermisosMenu_() {
   // Botón 🔥 Crear Periodo Crítico dentro del mapa del Modo Emergencia
   document.body.classList.toggle('puede-crear-periodo', puedeEditarModulo_('periodo_critico') &&
     ['GRD', 'Administrador', 'Jefe de Área Relacionamiento'].includes(state.perfil && state.perfil.perfil));
-  ver('grupo-mapa', ['sub-mapa-visor', 'sub-emergencia', 'sub-territorial', 'sub-informe']
+  ver('grupo-mapa', ['sub-mapa-visor', 'sub-alertas-area', 'sub-emergencia', 'sub-territorial', 'sub-informe']
     .some(id => { const el = document.getElementById(id); return el && el.style.display !== 'none'; }));
   ver('grupo-cmpc', MENU_MODULOS.some(m => m.grupo === '🌲 Planificador CMPC' && menuVisible_(m)));
   actualizarBotonPlanificar_();
