@@ -831,6 +831,13 @@ function setEstadoTurnos_(tipo, texto) {
   el.textContent = texto;
 }
 
+// 🟢 Operativo en el periodo visible (13-12-2026, pedido del usuario): ya inició o inicia en CUALQUIER día del mes (o de la semana);
+// sin fecha de inicio cuenta como operativo (igual que turnoPermitido_). Si tiene fecha de término anterior al periodo, no.
+function turnosOperativoEnPeriodo_(r) {
+  const fechas = fechasDelPeriodo_(), desde = fechaISO_(fechas[0]), hasta = fechaISO_(fechas[fechas.length - 1]);
+  const ini = inicioRecursoISO_(r), fin = r && r.fecha_termino_operacion ? String(r.fecha_termino_operacion).slice(0, 10) : '';
+  return (!ini || ini <= hasta) && (!fin || fin >= desde);
+}
 function recursosTurnosVisibles_() {
   const tiposSel = valoresSel_('turnos-tipo-select');   // ☑️ varios tipos a la vez (22-10-2026)
   const recSel = state.turnosFiltroRecurso, sec = state.turnosFiltroSector;
@@ -838,6 +845,7 @@ function recursosTurnosVisibles_() {
   return state.turnosRecursos.filter(r => {
     if (recSel && String(r.id) !== String(recSel)) return false;   // un recurso por su clave radial
     if (sec && turnosSectorClave_(r) !== sec) return false;          // 🧩 sector del área (12-12-2026)
+    if (state.turnosSoloOperativos && !turnosOperativoEnPeriodo_(r)) return false;   // 🟢 operativos en el mes (13-12-2026)
     if (tiposSel.length && !tiposSel.includes(r.tipo_recurso || 'Sin tipo')) return false;
     if (!q) return true;
     const inst = (r.instituciones && r.instituciones.nombre) || '';
@@ -906,6 +914,12 @@ function iniciarListenersTurnos_() {
   });
   document.getElementById('turnos-recurso-select').addEventListener('change', (e) => {
     state.turnosFiltroRecurso = e.target.value; renderGridTurnos_();
+  });
+  // 🟢 Operativos en el mes (13-12-2026): se conserva al cambiar de área o de mes
+  document.getElementById('turnos-operativos-select').addEventListener('change', (e) => {
+    state.turnosSoloOperativos = e.target.value === 'op';
+    poblarClavesTurnos_();
+    renderGridTurnos_();
   });
   document.getElementById('turnos-pdf').addEventListener('click', generarPdfTurnosMensual_);
   const menuPano = document.getElementById('turnos-pano-menu');
@@ -1025,7 +1039,8 @@ function navegarTurnos_(dir) {
 function poblarClavesTurnos_() {
   const tiposSel = valoresSel_('turnos-tipo-select'), tipo = tiposSel.length === 1 ? tiposSel[0] : '';
   const sec = state.turnosFiltroSector;
-  const lista = state.turnosRecursos.filter(r => (!tiposSel.length || tiposSel.includes(r.tipo_recurso || 'Sin tipo')) && (!sec || turnosSectorClave_(r) === sec));
+  const lista = state.turnosRecursos.filter(r => (!tiposSel.length || tiposSel.includes(r.tipo_recurso || 'Sin tipo')) && (!sec || turnosSectorClave_(r) === sec) &&
+    (!state.turnosSoloOperativos || turnosOperativoEnPeriodo_(r)));
   if (state.turnosFiltroRecurso && !lista.some(r => String(r.id) === String(state.turnosFiltroRecurso))) state.turnosFiltroRecurso = '';
   document.getElementById('turnos-recurso-select').innerHTML =
     '<option value="">📻 ' + (tipo ? 'Todas las claves de ' + escapeHtml_(aTitulo_(tipo)) : tiposSel.length > 1 ? 'Todas las claves de ' + tiposSel.length + ' tipos' : 'Todas las claves') + ' (' + lista.length + ')</option>' +
@@ -1566,6 +1581,7 @@ function irAlCalendarioDesdeSeguimiento_(area, idRec) {
   const areas = turnosMisAreas_();
   state.turnosArea = areas.find(a => areaClave_(a) === areaClave_(area)) || area;
   state.turnosFiltroTipo = ''; state.turnosFiltroRecurso = idRec || ''; state.turnosFiltroSector = ''; document.getElementById('turnos-tipo-select').value = '';
+  state.turnosSoloOperativos = false; document.getElementById('turnos-operativos-select').value = '';   // que el recurso pedido se vea siempre
   state.turnosVista = 'mes'; state.turnosFechaBase = new Date(state.seg.mes);
   document.getElementById('turnos-area-select').value = state.turnosArea;
   cambiarModoTurnos_('cal');

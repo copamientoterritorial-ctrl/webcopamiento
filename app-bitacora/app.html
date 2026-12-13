@@ -1064,7 +1064,7 @@
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'sig-bitacora-app', detectSessionInUrl: false } });
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.9.1';
 const DOMINIO_CUENTAS = 'recursos.copamientoterritorial.cl';   // = Edge Function admin-cuentas-recurso y js/41 de la web
 const DIAS_CARGA = 14;   // aperturas que se descargan hacia atrás
 
@@ -1429,8 +1429,9 @@ const ST = {
   abierta: { c: '#16A34A', t: '🟢 Abierta', s: '🟢' },
   cerrada: { c: '#2563EB', t: '✅ Cerrada', s: '✅' },
   otro:    { c: '#7C3AED', t: '', s: '' },
-  falta:   { c: '#DC2626', t: '⚠️ Sin apertura', s: '⚠️' },
-  sin:     { c: '#94A3B8', t: 'Sin apertura', s: '·' }
+  falta:   { c: '#DC2626', t: '⚠️ Sin apertura · de turno', s: '⚠️' },
+  sin:     { c: '#94A3B8', t: 'Sin apertura · sin turno', s: '·' },
+  noini:   { c: '#64748B', t: '⏳ Sin iniciar operación', s: '⏳' }   // v1.9.1: aún no llega su fecha de inicio de operación
 };
 const estadoCat = c => S.cat.estados.find(e => e.codigo === c);
 const turnoCat = c => S.cat.turnos.find(t => t.codigo === c);
@@ -1504,15 +1505,19 @@ function indexar() {
 }
 const jornadaDe = (rid, f) => S.jIdx.get(rid + '|' + f) || null;
 // ¿Estaba de turno según el calendario del copamiento? true / false / null (sin dato)
+// v1.9.1: fecha de inicio de operación del recurso ('YYYY-MM-DD' o '' = ya opera). Antes de esa fecha no está de turno aunque el calendario traiga turnos.
+const iniOp = r => { const f = String((r && r.fecha_inicio_operacion) || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(f) ? f : ''; };
+const sinIniciar = (r, f) => { const ini = iniOp(r); return !!ini && f < ini; };
 function planDe(r, f, j) {
   if (j && j.plan_de_turno != null && !j._pend) return !!j.plan_de_turno;
+  if (sinIniciar(r, f)) return false;
   const hoy = hoyISO();
   if (f < sumarDias(hoy, -7) || f > sumarDias(hoy, 14)) return null;
   return (r.dias_de_turno || []).some(d => String(d).slice(0, 10) === f);
 }
 function estadoRecurso(r, f) {
   const j = jornadaDe(r.id, f), plan = planDe(r, f, j);
-  if (!j) return { k: plan ? 'falta' : 'sin', j, plan };
+  if (!j) return { k: sinIniciar(r, f) ? 'noini' : plan ? 'falta' : 'sin', j, plan };
   const e = estadoCat(j.estado_codigo);
   if (e && !e.en_servicio) return { k: 'otro', j, plan, e };
   return { k: cerradaDe(j) ? 'cerrada' : 'abierta', j, plan, e };
@@ -1769,7 +1774,7 @@ function filtrosHtml() {
     '<select id="f-tipo"' + (areas.length > 1 ? '' : ' style="grid-column:1 / -1;"') + '><option value="">Todos los tipos</option>' + tipos.map(t => '<option value="' + esc(t[0]) + '"' + (S.filtros.tipo === t[0] ? ' selected' : '') + '>' + esc(t[1]) + '</option>').join('') + '</select>' +
     '<input id="f-q" type="search" placeholder="🔎 Buscar clave, código, empresa o comuna" value="' + esc(S.filtros.q) + '"></div>';
 }
-const ORDEN_ST = { falta: 0, abierta: 1, sin: 2, otro: 3, cerrada: 4 };
+const ORDEN_ST = { falta: 0, abierta: 1, sin: 2, otro: 3, cerrada: 4, noini: 5 };
 // «Mi jornada»: primera vista de la cuenta de recurso. Estado de HOY de un vistazo y la acción que corresponde.
 function pintarInicio() {
   const propios = S.recursos.filter(r => r.propio);
@@ -1784,9 +1789,10 @@ function inicioRecursoHtml(r) {
   let html = '';
   if (!j) {
     const t = turnoCat(r.turno_sugerido);
+    const noIni = st.k === 'noini';
     html += '<div class="mj" style="--c:' + (st.plan ? '#B91C1C' : '#475569') + '"><div class="mj-rec">' + esc(nom) + ' · ' + esc(fmtDia(f)) + '</div>' +
-      '<div class="mj-est">' + (st.plan ? '⚠️ Sin apertura' : 'Sin apertura') + '</div>' +
-      '<div class="mj-sub">' + (st.plan ? 'Según el calendario estás <b>de turno</b> hoy.' : st.plan === false ? 'Según el calendario hoy estás <b>libre</b>.' : 'Aún no registras la jornada de hoy.') + '</div>' +
+      '<div class="mj-est">' + (noIni ? ST.noini.t : st.plan ? '⚠️ Sin apertura' : 'Sin apertura') + '</div>' +
+      '<div class="mj-sub">' + (noIni ? 'Este recurso inicia su operación el <b>' + esc(fmtFecha(iniOp(r))) + '</b>.' : st.plan ? 'Según el calendario estás <b>de turno</b> hoy.' : st.plan === false ? 'Según el calendario hoy estás <b>libre</b>.' : 'Aún no registras la jornada de hoy.') + '</div>' +
       (t ? '<div class="mj-datos"><div>Turno del recurso<b>' + esc(turnoTxt(t)) + '</b></div><div>Nómina<b>' + (r.nomina || []).length + ' personas</b></div></div>' : '') + '</div>';
     html += puedeEditar(r, null, f) ? '<button class="btn-xl" data-abrir-ap="' + esc(r.id) + '" data-f="' + f + '">▶️ Iniciar apertura</button>'
       : '<div class="aviso">No puedes abrir la jornada desde esta cuenta. Pídelo a tu Jefe de Área.</div>';
@@ -1823,11 +1829,16 @@ function inicioRecursoHtml(r) {
 }
 function pintarDia() {
   const f = S.fecha, lista = recursosFiltrados().map(r => ({ r, st: estadoRecurso(r, f) }));
-  const n = k => lista.filter(x => x.st.k === k).length;
+  // v1.9.1 (pedido del usuario): mismos estados que la web y la App Prevención, y suman el total de recursos:
+  // Abiertas + Cerradas + Sin apertura (de turno o sin turno) + Libre / otro + Sin iniciar operación = Recursos
+  const grupoKpi = k => k === 'falta' || k === 'sin' ? 'sinap' : k;
+  const n = k => lista.filter(x => grupoKpi(x.st.k) === k).length;
   const sup = esSupervisor();
-  const kp = [['', 'Recursos', lista.length, '#0F172A'], ['abierta', sup ? 'Jornadas iniciadas' : 'Abiertas', n('abierta'), ST.abierta.c], ['falta', 'Sin apertura', n('falta'), ST.falta.c],
-    ['otro', 'Libre / otro', n('otro'), ST.otro.c], ['cerrada', sup ? 'Jornadas finalizadas' : 'Cerradas', n('cerrada'), ST.cerrada.c]];
-  const vis = S.filtros.kpi ? lista.filter(x => x.st.k === S.filtros.kpi) : lista;
+  const kp = [['', 'Recursos', lista.length, '#0F172A'], ['abierta', sup ? 'Jornadas iniciadas' : 'Abiertas', n('abierta'), ST.abierta.c],
+    ['cerrada', sup ? 'Jornadas finalizadas' : 'Cerradas', n('cerrada'), ST.cerrada.c], ['sinap', 'Sin apertura', n('sinap'), ST.falta.c],
+    ['otro', 'Libre / otro', n('otro'), ST.otro.c], ['noini', 'Sin iniciar operación', n('noini'), ST.noini.c]];
+  if (S.filtros.kpi === 'falta') S.filtros.kpi = 'sinap';   // filtro guardado de la versión anterior
+  const vis = S.filtros.kpi ? lista.filter(x => grupoKpi(x.st.k) === S.filtros.kpi) : lista;
   // v1.6.0 / v1.6.1: Área › recursos ACTIVOS (jornada iniciada o finalizada) primero y luego los sin activar › prioridad del tipo
   // (orden de la lista desplegable) › clave
   const activo = x => (x.st.k === 'abierta' || x.st.k === 'cerrada') ? 0 : 1;
@@ -1836,7 +1847,7 @@ function pintarDia() {
   const variasAreas = new Set(vis.map(x => x.r.id_area)).size > 1;
   let html = holaHtml() + instalarHtml() + (sup ? gpsSupCardHtml() : '') + fechaNavHtml();
   if (!S.recursos.length) { $('m-cuerpo').innerHTML = html + '<div class="vacio">No tienes recursos de la Bitácora en tu alcance.</div>'; return; }
-  html += '<div class="kpis" style="grid-template-columns:repeat(5,1fr);">' + kp.map(k =>
+  html += '<div class="kpis" style="grid-template-columns:repeat(3,1fr);">' + kp.map(k =>
     '<div class="kpi' + (S.filtros.kpi === k[0] && k[0] ? ' on' : '') + '" data-kpi="' + k[0] + '" style="--c:' + k[3] + '"><b>' + k[2] + '</b><span>' + esc(k[1]) + '</span></div>').join('') + '</div>';
   html += filtrosHtml();
   if (S.filtros.kpi) html += '<div class="aviso info">Mostrando solo: <b>' + esc(kp.find(k => k[0] === S.filtros.kpi)[1]) + '</b> · <a href="#" data-kpi="">ver todos</a></div>';
@@ -1845,13 +1856,15 @@ function pintarDia() {
     if (variasAreas && r.area !== areaAct) {   // v1.6.0: un solo bloque por área (también con un filtro de estado)
       areaAct = r.area; const del = vis.filter(x => x.r.area === r.area);
       html += '<div class="grupo-t">🧭 ' + esc(r.area || 'Sin área') + ' <span style="font-weight:600;">· ' + del.length + ' recurso' + (del.length === 1 ? '' : 's') +
-        ' · 🟢 ' + del.filter(x => x.st.k === 'abierta').length + ' · ✅ ' + del.filter(x => x.st.k === 'cerrada').length + ' · ⚠️ ' + del.filter(x => x.st.k === 'falta').length + '</span></div>';
+        ' · 🟢 ' + del.filter(x => x.st.k === 'abierta').length + ' · ✅ ' + del.filter(x => x.st.k === 'cerrada').length + ' · ⚠️ ' + del.filter(x => x.st.k === 'falta' || x.st.k === 'sin').length +
+        (del.some(x => x.st.k === 'noini') ? ' · ⏳ ' + del.filter(x => x.st.k === 'noini').length : '') + '</span></div>';
     }
     const j = st.j, c = st.k === 'otro' ? ST.otro.c : ST[st.k].c;
     let det = '';
     const na = j ? actividadesDe(j.id).length : 0;
     if (j && j.en_servicio) det = '<div class="r-det">🕒 ' + esc(j.turno || '—') + ' · 👥 ' + (j.dotacion_n || 0) + (j.jefe_nombre ? ' · ⭐ ' + esc(j.jefe_nombre) : '') + (na ? ' · 🧩 ' + na + ' act.' : '') + (j.fundo_nombre ? '<br>🌲 ' + esc(j.fundo_nombre) : '') + '</div>';
     else if (j && j.observacion) det = '<div class="r-det muted">' + esc(j.observacion) + '</div>';
+    else if (st.k === 'noini') det = '<div class="r-det muted">Inicia su operación el ' + esc(fmtFecha(iniOp(r))) + '</div>';
     html += '<div class="rec" data-rec="' + esc(r.id) + '" style="--c:' + c + '"><div class="r-ico">' + (TIPO_EMOJI[r.tipo_codigo] || '🚩') + '</div><div class="r-cuerpo">' +
       '<div class="r-top"><span class="r-nom">' + esc(r.clave_radial || r.codigo_ref || 'Recurso') + '</span>' + chipEstado(st) + '</div>' +
       '<div class="r-sub">' + esc([r.tipo_nombre, r.empresa, r.comuna].filter(Boolean).join(' · ')) + '</div>' + det + chipsExtra(st) + '</div></div>';
@@ -2026,7 +2039,7 @@ function pintarSemana() {
     html += '<div class="aviso info">🧩 Actividades de la semana: <b class="' + clasePct(g) + '">' + g + ' %</b> del turno registrado en promedio · ' +
       comp + ' de ' + pcts.length + ' jornadas al 100 %.</div>';
   }
-  html += '<div class="leyenda"><span>🟢 Abierta</span><span>✅ Cerrada</span><span>⚠️ Sin apertura estando de turno</span><span>🏠 Día libre</span><span>📞 Disponible</span><span>🩺 Licencia</span><span>🌴 Vacaciones</span><span>· Sin apertura</span><span>⏳ Por enviar</span>' +
+  html += '<div class="leyenda"><span>🟢 Abierta</span><span>✅ Cerrada</span><span>⚠️ Sin apertura estando de turno</span><span>🏠 Día libre</span><span>📞 Disponible</span><span>🩺 Licencia</span><span>🌴 Vacaciones</span><span>· Sin apertura</span><span>⏳ Sin iniciar operación</span><span>⏳ Por enviar</span>' +
     '<span class="pct-ok">% = turno registrado con actividades (100 % completo)</span><span class="pct-med">50–99 %</span><span class="pct-bajo">menos de 50 %</span></div>';
   if (!lista.length) html += '<div class="vacio">Sin recursos.</div>';
   $('m-cuerpo').innerHTML = html;

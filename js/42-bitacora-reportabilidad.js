@@ -39,7 +39,8 @@ function btClasif_(a) {
 async function abrirBitacoraWeb_(vista) {
   const s = state.bt;
   if (vista) s.vista = vista;
-  if (!s.desde) { s.desde = btDiaISO_(-6); s.hasta = btDiaISO_(0); }
+  // 13-12-2026 (pedido del usuario): 📋 Aperturas parte en el día de HOY (la situación del día); las demás vistas, en los últimos 7 días
+  if (!s.desde) { s.desde = btDiaISO_(s.vista === 'bitacora' ? 0 : -6); s.hasta = btDiaISO_(0); }
   const p = document.getElementById('bitacora-panel'); if (!p) return;
   if (!p.dataset.montado) {
     p.dataset.montado = '1';
@@ -198,14 +199,20 @@ function renderBtAperturas_(cu) {
   // 01-12-2026 · Tablero en COLUMNAS por estado (pedido del usuario): cada tarjeta muestra solo tipo, clave, empresa, estado y turno;
   // el resto va en la ficha (`btFichaApertura_`). Columnas: ⚠️ de turno sin apertura · 🟢 abierta · ✅ cerrada · una por cada estado
   // sin servicio (día libre, licencia…). El filtro «Estado» deja una sola columna; «Empresa» filtra todas.
-  const faltan = (!s.estado ? btFaltantes_() : []).filter(x => !s.recurso || x.r.id === s.recurso)
-    .filter(x => { const q = normalizarBusqueda_(s.q || ''); return !q || normalizarBusqueda_([x.r.clave_radial, x.r.codigo_ref, btEmpresaRec_(x.r), x.r.area].join(' ')).includes(q); });
-  if (!l.length && !faltan.length) { cu.innerHTML = '<div class="tb-vacio">' + (s.filas.length ? 'Ninguna apertura coincide con los filtros.' : 'No hay aperturas registradas en estas fechas.') + '</div>'; return; }
+  const qN = normalizarBusqueda_(s.q || '');
+  const recOk = r => (!s.recurso || r.id === s.recurso) &&
+    (!qN || normalizarBusqueda_([r.clave_radial, r.codigo_ref, btEmpresaRec_(r), r.area].join(' ')).includes(qN));
+  // 13-12-2026 (pedido del usuario): «Sin apertura» = TODO recurso en operación sin apertura (de turno o no); los que aún no inician van
+  // en su propia columna. Así Sin apertura + Abierta + Cerrada + Sin servicio + Sin iniciar = total de recursos del día.
+  const faltan = (!s.estado ? btSinApertura_() : []).filter(x => recOk(x.r));
+  const sinIni = (!s.estado ? btSinIniciar_() : []).filter(recOk);
+  if (!l.length && !faltan.length && !sinIni.length) { cu.innerHTML = '<div class="tb-vacio">' + (s.filas.length ? 'Ninguna apertura coincide con los filtros.' : 'No hay aperturas registradas en estas fechas.') + '</div>'; return; }
   const varios = s.desde !== s.hasta;
   const orden = (a, b) => String(b.fecha_operativa).localeCompare(String(a.fecha_operativa)) || String(a.area || '').localeCompare(String(b.area || ''), 'es') ||
     String(a.clave_radial || '').localeCompare(String(b.clave_radial || ''), 'es', { numeric: true });
   const cols = [];
-  if (faltan.length) cols.push({ t: '⚠️ De turno sin apertura', c: '#DC2626', items: faltan.slice().sort((a, b) => b.f.localeCompare(a.f) ||
+  if (!s.estado) cols.push({ t: '⚠️ Sin apertura', c: '#DC2626', items: faltan.slice().sort((a, b) => (b.deTurno - a.deTurno) || b.f.localeCompare(a.f) ||
+    String(a.r.area || '').localeCompare(String(b.r.area || ''), 'es') ||
     String(a.r.clave_radial || '').localeCompare(String(b.r.clave_radial || ''), 'es', { numeric: true })), falta: true });
   [['abierta', l.filter(j => btEstado_(j) === 'abierta')], ['cerrada', l.filter(j => btEstado_(j) === 'cerrada')]].forEach(([k, g]) => {
     if (g.length || !s.estado || s.estado === k) cols.push({ t: BT_ESTADOS[k].t, c: BT_ESTADOS[k].c, items: g.sort(orden) });
@@ -213,6 +220,8 @@ function renderBtAperturas_(cu) {
   const otros = new Map();
   l.filter(j => btEstado_(j) === 'otro').forEach(j => { const k = ((j.estado_emoji || '') + ' ' + (j.estado || 'Sin servicio')).trim(); if (!otros.has(k)) otros.set(k, []); otros.get(k).push(j); });
   [...otros.keys()].sort((a, b) => a.localeCompare(b, 'es')).forEach(k => cols.push({ t: k, c: BT_ESTADOS.otro.c, items: otros.get(k).sort(orden) }));
+  if (sinIni.length) cols.push({ t: '⏳ Sin iniciar operación', c: '#64748B', sinIni: true, items: sinIni.slice().sort((a, b) =>
+    btIniOp_(a).localeCompare(btIniOp_(b)) || String(a.clave_radial || '').localeCompare(String(b.clave_radial || ''), 'es', { numeric: true })) });
   const tarjeta = j => {
     const e = BT_ESTADOS[btEstado_(j)];
     return '<button class="bt-card" data-bt-ficha="' + escapeHtml_(j.id) + '" style="--c:' + e.c + '" title="Ver la ficha completa">' +
@@ -223,17 +232,28 @@ function renderBtAperturas_(cu) {
       '<div class="bt-card-pie"><span class="bt-chip" style="--c:' + e.c + '">' + escapeHtml_(j.en_servicio ? e.t : ((j.estado_emoji || '') + ' ' + (j.estado || '')).trim()) + '</span>' +
         (j.turno ? '<span class="bt-card-turno">' + escapeHtml_(j.turno) + '</span>' : '') + '</div></button>';
   };
-  const tarjetaFalta = x => '<div class="bt-card falta" style="--c:#DC2626">' +
+  const tarjetaFalta = x => { const c = x.deTurno ? '#DC2626' : '#94A3B8'; return '<div class="bt-card falta" style="--c:' + c + '">' +   // xss-ok: color constante
     '<div class="bt-card-top"><span class="bt-card-tipo">' + escapeHtml_(BT_TIPOS[x.r.tipo_codigo] || x.r.tipo_recurso || '') + '</span>' +
       (varios ? '<small>' + btFecha_(x.f).slice(0, 5) + '</small>' : '') + '</div>' +
     '<b class="bt-card-clave">' + escapeHtml_(x.r.clave_radial || x.r.codigo_ref || '') + '</b>' +
     '<div class="bt-card-emp">🏢 ' + escapeHtml_(btEmpresaRec_(x.r) || '—') + '</div>' +
-    '<div class="bt-card-pie"><span class="bt-chip" style="--c:#DC2626">⚠️ Sin apertura</span></div></div>';
-  cu.innerHTML = '<div class="bt-kanban">' + cols.map(col =>
+    '<div class="bt-card-pie"><span class="bt-chip" style="--c:' + c + '">' + (x.deTurno ? '⚠️ De turno' : '· Sin turno') + '</span></div></div>'; };   // xss-ok: color y texto constantes
+  // Cuadre del día (pedido del usuario): las columnas suman el total de recursos filtrados
+  const nAb = l.filter(j => btEstado_(j) === 'abierta').length, nCe = l.filter(j => btEstado_(j) === 'cerrada').length, nOt = l.filter(j => btEstado_(j) === 'otro').length;
+  const cuadre = s.estado ? '' : '<div class="muted" style="font-size:12.5px;margin:2px 2px 8px;"><b>' + (nAb + nCe + nOt + faltan.length + sinIni.length) + ' ' +   // xss-ok: solo números
+    (varios ? 'recurso-días' : 'recursos') + '</b> = ' + nAb + ' abiertas + ' + nCe + ' cerradas + ' + (nOt ? nOt + ' sin servicio + ' : '') + faltan.length + ' sin apertura (' +   // xss-ok: solo números
+    faltan.filter(x => x.deTurno).length + ' de turno) + ' + sinIni.length + ' sin iniciar operación' + (varios ? ' · elige un solo día para ver el total de recursos' : '') + '</div>';   // xss-ok: solo números
+  const tarjetaSinIni = r => '<div class="bt-card falta" style="--c:#64748B">' +
+    '<div class="bt-card-top"><span class="bt-card-tipo">' + escapeHtml_(BT_TIPOS[r.tipo_codigo] || r.tipo_recurso || '') + '</span></div>' +
+    '<b class="bt-card-clave">' + escapeHtml_(r.clave_radial || r.codigo_ref || '') + '</b>' +
+    '<div class="bt-card-emp">🏢 ' + escapeHtml_(btEmpresaRec_(r) || '—') + '</div>' +
+    '<div class="bt-card-pie"><span class="bt-chip" style="--c:#64748B">⏳ Inicia ' + escapeHtml_(btFecha_(btIniOp_(r))) + '</span></div></div>';
+  cu.innerHTML = cuadre + '<div class="bt-kanban">' + cols.map(col =>
     '<section class="bt-col" style="--c:' + col.c + '"><header><span>' + escapeHtml_(col.t) + '</span><b>' + col.items.length + '</b></header>' +
-    '<div class="bt-col-cuerpo">' + (col.items.length ? col.items.map(col.falta ? tarjetaFalta : tarjeta).join('') : '<div class="bt-col-vacia">—</div>') + '</div></section>').join('') + '</div>' +
+    '<div class="bt-col-cuerpo">' + (col.items.length ? col.items.map(col.falta ? tarjetaFalta : col.sinIni ? tarjetaSinIni : tarjeta).join('') : '<div class="bt-col-vacia">—</div>') + '</div></section>').join('') + '</div>' +
     '<div class="muted" style="font-size:11.5px;margin:6px 2px;">Toca una tarjeta para ver la ficha completa (dotación, actividades, patente, fundo…). ' +
-    '«De turno sin apertura» = días de turno del calendario (hasta hoy) sin apertura registrada.</div>';
+    '«Sin apertura» = recursos ya en operación sin apertura registrada ese día (⚠️ de turno según el calendario o · sin turno). ' +
+    '«Sin iniciar operación» = recursos cuya fecha de inicio de operación aún no llega.</div>';
 }
 
 /** Ficha de una apertura (01-12-2026): todo lo que no va en la tarjeta, en una ventana. */
@@ -497,13 +517,31 @@ async function btRutasTodas_(map, lim, ajustar) {
 
 // ── 📊 Indicadores ──────────────────────────────────────────────────────────────────────────────────────
 // Días de turno sin apertura: según el calendario del copamiento que entrega bit_mis_recursos (ventana hoy −7 … hoy + 14)
-function btFaltantes_() {
-  const s = state.bt, hoy = btDiaISO_(0), conAp = new Set(s.filas.map(j => j.recurso_id + '|' + j.fecha_operativa)), out = [];
-  s.recursos.filter(r => btEnArea_(s, r.area) && btEnEmpresa_(s, btEmpresaRec_(r)) && (!s.tipo || r.tipo_codigo === s.tipo)).forEach(r => (r.dias_de_turno || []).forEach(d => {
-    const f = String(d).slice(0, 10);
-    if (f >= s.desde && f <= s.hasta && f <= hoy && !conAp.has(r.id + '|' + f)) out.push({ r, f });
-  }));
+// 13-12-2026: cada recurso y día del rango (hasta hoy) SIN apertura, ya en operación (desde su fecha de inicio). deTurno = el calendario
+// del copamiento lo tiene de turno ese día (bit_mis_recursos trae los turnos de hoy −7 … hoy + 14; antes de eso queda como sin turno).
+// Con Abiertas + Cerradas + Sin servicio + Sin iniciar suma el total de recursos de cada día (pedido del usuario).
+function btSumarDia_(iso, n) { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function btSinApertura_() {
+  const s = state.bt, hoy = btDiaISO_(0), conAp = new Set(s.filas.map(j => j.recurso_id + '|' + j.fecha_operativa)), out = [], dias = [];
+  for (let f = s.desde; f && f <= s.hasta && f <= hoy && dias.length < 400; f = btSumarDia_(f, 1)) dias.push(f);
+  s.recursos.filter(r => btEnArea_(s, r.area) && btEnEmpresa_(s, btEmpresaRec_(r)) && (!s.tipo || r.tipo_codigo === s.tipo)).forEach(r => {
+    const ini = btIniOp_(r), turnos = new Set((r.dias_de_turno || []).map(d => String(d).slice(0, 10)));
+    dias.forEach(f => { if ((!ini || f >= ini) && !conAp.has(r.id + '|' + f)) out.push({ r, f, deTurno: turnos.has(f) }); });
+  });
   return out;
+}
+// Días de turno sin apertura (Indicadores): los de btSinApertura_ que el calendario tenía de turno
+function btFaltantes_() { return btSinApertura_().filter(x => x.deTurno); }
+// Fecha de inicio de operación del recurso ('YYYY-MM-DD' o '' si no tiene: se considera en operación)
+function btIniOp_(r) {
+  const f = String((r && r.fecha_inicio_operacion) || '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(f) ? f : '';
+}
+// Recursos que aún no inician operación al último día del rango (o a hoy, si el rango llega más allá) y sin apertura en el rango
+function btSinIniciar_() {
+  const s = state.bt, hoy = btDiaISO_(0), ref = s.hasta < hoy ? s.hasta : hoy, conAp = new Set(s.filas.map(j => j.recurso_id));
+  return s.recursos.filter(r => btEnArea_(s, r.area) && btEnEmpresa_(s, btEmpresaRec_(r)) && (!s.tipo || r.tipo_codigo === s.tipo) &&
+    btIniOp_(r) > ref && !conAp.has(r.id));
 }
 function btIndicadores_() {
   const s = state.bt, ap = btFiltradas_({ todo: true }), acts = btActsFiltradas_({ todo: true }), falt = btFaltantes_();

@@ -6,6 +6,17 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-13-bitacora-sin-iniciar', fecha: '13-12-2026', titulo: 'Recursos que aún no inician operación',
+    items: [
+      { ico: '🟢', t: 'Turnos: filtro «Operativos en el mes»', perfiles: ['admin', 'subgerente', 'jefe', 'grt', 'sup'],
+        d: 'En el Calendario de Turnos, el filtro «🟢 Operativos en el mes» deja solo los recursos que ya operan o que inician en cualquier día del mes visible.' },
+      { ico: '⏳', t: 'Columna «Sin iniciar operación» en Aperturas', perfiles: ['admin', 'subgerente', 'jefe', 'grt', 'sup'],
+        d: 'Los recursos cuya fecha de inicio de operación aún no llega ya no aparecen como «Sin apertura»: van en su propia columna, con la fecha en que inician.' },
+      { ico: '🧮', t: 'Aperturas: parte en el día de hoy y cuadra con el total', perfiles: ['admin', 'subgerente', 'jefe', 'grt', 'sup'],
+        d: 'Bitácora › Aperturas abre en el día de hoy. Sin apertura (de turno o sin turno) + Abierta + Cerrada + Sin servicio + Sin iniciar operación suman el total de recursos del área; arriba del tablero se ve la suma. Lo mismo en la App Bitácora y en la App Prevención › 📡 Bitácora.' }
+    ]
+  },
+  {
     id: '2026-12-12-ppa-catalogos', fecha: '12-12-2026', titulo: 'PPA: crear Acción general y Grupo / Plan',
     items: [
       { ico: '➕', t: 'Nueva Acción general o Grupo / Plan al agregar una acción', perfiles: ['admin'],
