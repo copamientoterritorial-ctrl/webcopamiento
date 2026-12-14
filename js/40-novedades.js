@@ -6,13 +6,29 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-13-usuarios-en-3-vistas', fecha: '13-12-2026', titulo: 'Usuarios en 3 vistas y RUT de los supervisores',
+    items: [
+      { ico: '👥', t: 'Administración › Usuarios separados en 3 vistas', perfiles: ['admin'],
+        d: '<b>👥 Usuarios Copamiento Territorial</b> (las cuentas de la plataforma), <b>🔑 Usuarios de Recursos CMPC</b> (cuentas de la App Bitácora) y ' +
+           '<b>👷 Usuarios de Supervisores</b> (Supervisores de empresa, agrupados por empresa, con las empresas que aún no tienen supervisor).' },
+      { ico: '🪪', t: 'RUT de cada supervisor', perfiles: ['admin'],
+        d: 'En 👷 Usuarios de Supervisores (o al editar la cuenta) registras el <b>RUT</b> de cada supervisor. En la App Prevención, al entregar GPS, ' +
+           '«Quién recibe» propone a los supervisores de la empresa con su RUT ya cargado.' }
+    ]
+  },
+  {
     id: '2026-12-13-planificador-alertas-area', fecha: '13-12-2026', titulo: 'Planificador de Alertas por Área',
     items: [
-      { ico: '🧭', t: 'Nuevo: Gestión SIG › Planificador de Alertas por Área', perfiles: ['admin'],
-        d: 'Eliges un <b>área de relacionamiento</b> (sin elegir comuna) y ves en un mapa: las <b>rutas CMPC</b> de todas sus comunas con color por tipo ' +
-           'de recurso, las <b>rutas SIGEI</b> del área y las <b>rutas de los recursos internos</b> (la ruta asociada a cada recurso, y cuáles no tienen). ' +
-           'Los escenarios 🟢 Normal, 🟡 Amarilla y 🔴 Roja se encienden arriba del mapa, como en el Planificador por comuna. Trae el copamiento del área ' +
-           'y de cada comuna, un resumen por escenario y Excel. Es solo consulta: ✏️ abre el Planificador de la comuna o el modo Área para editar.' }
+      { ico: '🧭', t: 'Nuevo: Gestión SIG › Planificador de Alertas por Área (visor de patrullaje SIGEI)', perfiles: ['admin'],
+        d: 'Muestra el panorama completo de las <b>rutas SIGEI</b>: todas las áreas, una subgerencia o un área. Eliges <b>un escenario a la vez</b> ' +
+           '(🟢 Normal, 🟡 Alerta Amarilla o 🔴 Alerta Roja) y en el mapa cada ruta se ve <b>activada</b> (color del escenario) o <b>sin activar</b> (gris). ' +
+           'El panel dice cuántas se activan, por subgerencia, área y sector, y lista las rutas. Los fundos CMPC quedan de fondo.' },
+      { ico: '⏫', t: 'Sumar una ruta SIGEI al copamiento desde el mismo mapa', perfiles: ['admin'],
+        d: 'Toca una ruta sin activar › <b>⏫ Sumar al copamiento</b>: se propone la comuna donde cae la mayor parte de la ruta, eliges institución, tipo y escenarios. ' +
+           '<b>📊 Resumen de todas las áreas</b>: cuántas rutas se activan en cada escenario por subgerencia, área y sector, con Excel.' },
+      { ico: '⏬', t: 'Sacar una ruta del copamiento desde el mapa', perfiles: ['admin'],
+        d: 'Toca una ruta activada (o ⏬ en la lista de Activadas) › <b>⏬ Sacar del copamiento</b> y marca los escenarios. Sale <b>solo esa ruta SIGEI</b>: ' +
+           'sigue en el mapa y las demás rutas no cambian (si su copia en el plan también cubre otras rutas, no se saca y se avisa). Se puede <b>↶ deshacer</b>.' }
     ]
   },
   {

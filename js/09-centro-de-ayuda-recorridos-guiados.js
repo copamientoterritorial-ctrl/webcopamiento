@@ -141,23 +141,24 @@ const AY_GUIAS = [
     tour: 'escenarios',
   },
   {
-    // 13-12-2026 (js/47): solo Administrador. Consulta; para editar lleva al Planificador de la comuna o al modo Área.
-    k: 'alertasarea', ico: '🧭', c: '#065F46', titulo: 'Planificador de Alertas por Área', sub: 'Rutas CMPC, SIGEI y de recursos internos de un área',
+    // 13-12-2026 (js/47, v2): solo Administrador. Visor de patrullaje SIGEI; desde el mapa se suma una ruta al copamiento de su comuna.
+    k: 'alertasarea', ico: '🧭', c: '#065F46', titulo: 'Planificador de Alertas por Área', sub: 'Visor de patrullaje SIGEI por escenario',
     perfiles: ['admin'],
-    intro: 'Muestra un <b>área de relacionamiento completa</b> sin elegir comuna: las rutas de CMPC de todas sus comunas (color por tipo de recurso), ' +
-      'las rutas SIGEI del área y la ruta de cada recurso interno, con los escenarios 🟢 Normal, 🟡 Amarilla y 🔴 Roja como en el Planificador por comuna. Es solo consulta.',
-    paraTi: { admin: ['Solo tú tienes esta opción. Para editar, usa ✏️ en la tabla «Por comuna» (abre el Planificador de esa comuna) o <b>✏️ Editar en modo Área</b>.'] },
-    flujo: [['Planificador por Área', 'Gestión SIG ▾'], ['Elige el área', 'agrupadas por subgerencia'], ['Escenarios', 'arriba del mapa'], ['Capas y tipos', 'panel derecho'], ['Excel o ✏️', 'resumen o editar']],
+    intro: 'Muestra el <b>panorama completo de las rutas SIGEI</b> de todas las áreas, de una subgerencia o de un área, en <b>un escenario a la vez</b>. ' +
+      'Cada ruta se ve <b>activada</b> (está en el plan de ese escenario, con el color del escenario) o <b>sin activar</b> (gris punteado). Los fundos CMPC quedan de fondo.',
+    paraTi: { admin: ['Solo tú tienes esta opción. Desde el mapa puedes sumar una ruta al copamiento de la comuna donde cae, o sacarla.'] },
+    flujo: [['Planificador por Área', 'Gestión SIG ▾'], ['Qué mirar', 'todas, subgerencia o área'], ['Escenario', 'uno a la vez'], ['Toca una ruta', 'estado, ⏫ y ⏬'], ['Resumen o Excel', 'todas las áreas']],
     pasos: [
-      ['Abre la vista', '<b>Gestión SIG ▾ › Planificador de Alertas por Área</b>.', ['<span class="m">🗺️ Gestión SIG ▾</span>', '<span class="fl">›</span>', '<span class="m az">🧭 Planificador de Alertas por Área</span>']],
-      ['Elige el área', 'Con el selector del encabezado o con los botones del panel. El mapa se encuadra en el área y deja en gris lo de afuera.', ['<span class="m">🧭 Elige un área… ▾</span>']],
-      ['Enciende los escenarios', 'Arriba del mapa. Con varios a la vez: Normal en línea continua, Amarilla segmentada y Roja punteada.', ['<span class="m v">🟢 Normal</span>', '<span class="m a">🟡 Alerta Amarilla</span>', '<span class="m r">🔴 Alerta Roja</span>']],
-      ['Elige capas y tipos', 'Rutas CMPC, rutas de recursos internos (borde blanco), rutas SIGEI, otras instituciones, recursos y comunas. «CMPC por tipo de recurso» filtra por Brigada, Vigía…', ['<span class="m">🌲 Rutas CMPC</span>', '<span class="m">🔗 Recursos internos</span>', '<span class="m">🚓 SIGEI</span>']],
-      ['Revisa los recursos sin ruta', 'El bloque «Recursos internos y su ruta» muestra cuántos tienen ruta en Normal y lista los que no.', ['<span class="m r">🔴 Sin ruta</span>']],
-      ['Descarga o edita', '<b>⬇️ Descargar Excel</b> (por comuna, rutas CMPC, recursos internos, SIGEI y otras instituciones) o ✏️ para ir a planificar.', ['<span class="m">⬇️ Descargar Excel</span>', '<span class="m osc">✏️ Editar en modo Área</span>']],
+      ['Abre la vista', '<b>Gestión SIG ▾ › Planificador de Alertas por Área</b>. Parte con todas las áreas.', ['<span class="m">🗺️ Gestión SIG ▾</span>', '<span class="fl">›</span>', '<span class="m az">🧭 Planificador de Alertas por Área</span>']],
+      ['Elige qué mirar', 'En el selector del encabezado: 🌐 todas las áreas, una subgerencia o un área. También puedes tocar una fila de la tabla del panel.', ['<span class="m">🌐 Todas las áreas ▾</span>']],
+      ['Elige el escenario', 'Arriba del mapa, uno a la vez. El panel dice cuántas rutas se activan en ese escenario y cuántas no.', ['<span class="m v">🟢 Normal</span>', '<span class="m a">🟡 Alerta Amarilla</span>', '<span class="m r">🔴 Alerta Roja</span>']],
+      ['Revisa la lista', 'Pestañas ⚪ Sin activar y ✅ Activadas: toca una ruta para ir a ella en el mapa.', ['<span class="m">⚪ Sin activar</span>', '<span class="m">✅ Activadas</span>']],
+      ['Suma una ruta al copamiento', 'Toca una ruta sin activar › <b>⏫ Sumar al copamiento</b>. Se propone la comuna donde cae la mayor parte de la ruta; eliges institución, tipo de recurso y escenarios.', ['<span class="m">⏫ Sumar al copamiento</span>']],
+      ['Saca una ruta del copamiento', 'Toca una ruta activada (o ⏬ en la lista de Activadas) › <b>⏬ Sacar del copamiento</b> y marca los escenarios (viene marcado el que miras). Sale solo esa ruta SIGEI: sigue en el mapa y las demás rutas no cambian. Si su copia en el plan también cubre otras rutas, o si otra ruta del plan pasa por el mismo camino, ese escenario no se puede marcar y se explica por qué. Puedes <b>↶ Deshacer</b> enseguida, o recuperarla en 🗑️ Recuperar del Planificador de esa comuna (7 días).', ['<span class="m">⏬ Sacar del copamiento</span>', '<span class="m">↶ Deshacer</span>']],
+      ['Resumen y Excel', '<b>📊 Resumen de todas las áreas</b>: rutas que se activan en cada escenario por subgerencia, área y sector. <b>⬇️ Excel</b> descarga lo que estás mirando.', ['<span class="m">📊 Resumen de todas las áreas</span>', '<span class="m">⬇️ Excel</span>']],
     ],
     notas: [
-      ['tip', '💡 Datos', ['Copamiento del área = el mismo del interruptor ÁREA; el de cada comuna = el de Comunas Prioritarias.', 'Las rutas SIGEI son las del área homologada del catastro (mismo criterio que Descargas geográficas).', 'La ruta de un recurso interno es la que tiene asociada como «Recurso asociado»; puede estar en una comuna de otra área.']],
+      ['tip', '💡 Datos', ['Activada = la ruta está en el plan de ese escenario (se sumó al copamiento o una ruta planificada la cubre).', 'Las rutas SIGEI son las del área homologada del catastro (mismo criterio que Descargas geográficas).', '✏️ Editar en modo Área aparece cuando miras un área.']],
     ],
   },
   {

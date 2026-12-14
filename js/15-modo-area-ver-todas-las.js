@@ -129,9 +129,9 @@ const MENU_MODULOS = [
   { id: 'sub-mapa-visor', grupo: '🗺️ Gestión SIG', nombre: 'Planificador de Alertas (mapa)', ver: () => puedeVerModulo_('planificador_mapa') || puedeVerModulo_('mapa'),
     nivel: () => puedeEditarModulo_('planificador_mapa') && ['GRD', 'Administrador', 'Jefe de Área Relacionamiento'].includes(state.perfil && state.perfil.perfil) ? 'editar' : 'ver',
     nota: () => state.perfil && state.perfil.perfil === 'GRD' ? 'Edita Amarilla y Roja, sin CMPC' : (esAdminOJefe_() && state.perfil.perfil !== 'Administrador' ? 'Sus comunas/áreas' : '') },
-  // 🧭 Planificador de Alertas por Área (13-12-2026, js/47): solo el Administrador (no al simular); consulta de un área completa
-  { id: 'sub-alertas-area', grupo: '🗺️ Gestión SIG', nombre: 'Planificador de Alertas por Área (rutas CMPC, SIGEI y de recursos internos)',
-    ver: () => puedeAlertasArea_(), nivel: () => 'ver', nota: () => 'Todas las áreas · consulta' },
+  // 🧭 Planificador de Alertas por Área (13-12-2026, js/47): solo el Administrador (no al simular); visor de patrullaje SIGEI + ⏫ sumar al copamiento
+  { id: 'sub-alertas-area', grupo: '🗺️ Gestión SIG', nombre: 'Planificador de Alertas por Área (visor de patrullaje SIGEI)',
+    ver: () => puedeAlertasArea_(), nivel: () => 'editar', nota: () => 'Todas las áreas · suma y saca rutas SIGEI del copamiento' },
   { id: 'sub-emergencia', grupo: '🗺️ Gestión SIG', nombre: 'Modo Emergencia (Periodo Crítico)', ver: () => puedeVerModulo_('periodo_critico'), nivel: () => nivelPermiso_('periodo_critico') },
   { id: 'sub-territorial', grupo: '🗺️ Gestión SIG', nombre: 'Planificación Territorial Comuna (mapa)', ver: () => puedeTerritorial_(),
     nivel: () => terrPuedeEditarPerfil_() ? 'editar' : 'ver', nota: () => terrPuedeEditarPerfil_() && state.perfil.perfil !== 'Administrador' ? 'Sus comunas/áreas' : '' },

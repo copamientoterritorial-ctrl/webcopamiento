@@ -300,8 +300,12 @@
       <aside class="admin-menu">
         <div class="admin-menu-title">Administración</div>
         <button class="admin-menu-item active" data-seccion="resumen">📈 Resumen del sistema</button>
+        <!-- 13-12-2026: usuarios separados en 3 vistas (pedido del usuario) -->
+        <div class="admin-menu-group">Usuarios</div>
+        <button class="admin-menu-item" data-seccion="usuarios" title="Cuentas de la plataforma (todos los perfiles salvo los Supervisores de empresa)">👥 Usuarios Copamiento Territorial</button>
+        <button class="admin-menu-item" data-seccion="usuariosRecursos" title="Cuentas de los recursos para ingresar a la App Bitácora">🔑 Usuarios de Recursos CMPC</button>
+        <button class="admin-menu-item" data-seccion="usuariosSupervisores" title="Supervisores de empresa (EESS): empresa, áreas y RUT (se propone al entregar GPS)">👷 Usuarios de Supervisores</button>
         <div class="admin-menu-group">Mantenedores</div>
-        <button class="admin-menu-item" data-seccion="usuarios">👥 Usuarios</button>
         <button class="admin-menu-item" data-seccion="permisosPerfil">🛡️ Permisos por perfil</button>
         <button class="admin-menu-item" data-seccion="instituciones">🏢 Instituciones</button>
         <button class="admin-menu-item" data-seccion="recursos">📦 Catálogo de recursos</button>
@@ -310,7 +314,6 @@
         <button class="admin-menu-item" data-seccion="comunas">🗺️ Comunas</button>
         <button class="admin-menu-item" data-seccion="areaComunas">🧩 Comunas por área</button>
         <button class="admin-menu-item" data-seccion="delegados">🦺 Delegados de prevención</button>
-        <button class="admin-menu-item" data-seccion="usuariosRecursos" title="Cuentas de los recursos para ingresar a la App Bitácora">🔑 Usuarios Recursos</button>
         <div class="admin-menu-group">Control</div>
         <button class="admin-menu-item" data-seccion="actividad">🟢 Actividad / En línea</button>
         <button class="admin-menu-item" data-seccion="sesiones">⏱️ Sesiones de usuarios</button>
@@ -1034,7 +1037,7 @@
           <button class="vista-tab vista-tab-grupo" title="Gestión SIG"><span class="vt-ico">🗺️</span><span class="vt-txt">Gestión SIG</span><span class="vt-caret">▾</span></button>
           <div class="vista-submenu">
             <button class="vista-subitem" data-vista="mapa" data-modo="planificador" id="sub-mapa-visor"><span class="vs-ico">🧭</span><span><b>Planificador de Alertas</b><small>Planifica Condiciones Normales, Alerta Amarilla y Roja</small></span></button>
-            <button class="vista-subitem" data-vista="alertasarea" id="sub-alertas-area" style="display:none;"><span class="vs-ico">🧭</span><span><b>Planificador de Alertas por Área</b><small>Rutas CMPC, SIGEI y de recursos internos de un área · solo Administrador</small></span></button>
+            <button class="vista-subitem" data-vista="alertasarea" id="sub-alertas-area" style="display:none;"><span class="vs-ico">🧭</span><span><b>Planificador de Alertas por Área</b><small>Visor de patrullaje SIGEI por escenario · solo Administrador</small></span></button>
             <button class="vista-subitem" data-vista="mapa" data-modo="emergencia" id="sub-emergencia"><span class="vs-ico">🚨</span><span><b>Modo Emergencia</b><small>Copamiento en terreno durante el Periodo Crítico</small></span></button>
             <button class="vista-subitem" data-vista="mapa" data-modo="territorial" id="sub-territorial" style="display:none;"><span class="vs-ico">🗺️</span><span><b>Planificación Territorial Comuna</b><small>Entidades de la comuna (puntos, líneas, áreas) e incendios registrados</small></span></button>
             <div class="vista-subsep"></div>
@@ -2502,6 +2505,9 @@
           <div class="form-group" id="u-sup-wrap" style="display:none;">
             <label>Empresa que supervisa</label>
             <select id="u-sup-empresa"><option value="">— Selecciona —</option></select>
+            <label style="margin-top:8px;">RUT del supervisor <small style="font-weight:500;color:var(--text-tertiary);">(se propone en la entrega de GPS)</small></label>
+            <input type="text" id="u-sup-rut" placeholder="12.345.678-9" autocomplete="off">
+            <small id="u-sup-rut-msg" style="display:block;margin-top:3px;font-size:11px;"></small>
           </div>
           <div class="um-resumen" id="u-resumen"></div>
         </div>
@@ -2579,5 +2585,6 @@
 <script src="js/45-monitor-rutas-municipio.js"></script>
 <script src="js/46-insumos.js"></script>
 <script src="js/47-planificador-alertas-area.js"></script>
+<script src="js/48-usuarios-supervisores.js"></script>
 </body>
 </html>

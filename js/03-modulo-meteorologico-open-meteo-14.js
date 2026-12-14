@@ -1538,6 +1538,7 @@ function cargarSeccionAdmin_(seccion) {
     limpieza: adminSeccionLimpieza_,   // js/37 (SQL 154)
     delegados: adminSeccionDelegados_,   // js/12 (SQL 185): delegados de prevención por área y feriados
     usuariosRecursos: adminSeccionUsuariosRecursos_,   // js/41 (SQL 186): cuentas de los recursos para la App Bitácora
+    usuariosSupervisores: adminSeccionUsuariosSupervisores_,   // js/48 (SQL 230): Supervisores de empresa con su RUT
   }[seccion];
   if (fn) fn(c);
 }
@@ -1693,26 +1694,29 @@ async function adminSeccionUsuarios_(c) {
   const secCorreo = await sectoresPorCorreo_();
   state.usuarios.forEach(u => { u._sectores = [...(secCorreo[String(u.email || '').trim().toLowerCase()] || [])].sort((a, b) => a.localeCompare(b, 'es')); });
   state.admComAbiertas = state.admComAbiertas || new Set();
+  // 13-12-2026: los Supervisores de empresa van en su propia vista (👷 Usuarios de Supervisores, js/48); aquí, el resto de las cuentas
+  if (state.admFiltroPerfil === PERFIL_SUP) state.admFiltroPerfil = '';
   const render = () => {
+    const base = state.usuarios.filter(u => u.perfil !== PERFIL_SUP);
     const q = normalizarBusqueda_((document.getElementById('adm-u-search') || {}).value || '');
     const fP = state.admFiltroPerfil, fA = state.admFiltroArea;
-    const lista = state.usuarios.filter(u => (!fP || u.perfil === fP) && (!fA || u._areas.has(SG_KEY(fA))) &&
+    const lista = base.filter(u => (!fP || u.perfil === fP) && (!fA || u._areas.has(SG_KEY(fA))) &&
       (!q || normalizarBusqueda_(u.nombre_completo + ' ' + u.email + ' ' + u.comuna_ids.map(nombreComuna_).join(' ')).includes(q)));
     const cont = {}; state.usuarios.forEach(u => { cont[u.perfil] = (cont[u.perfil] || 0) + 1; });
-    const act = state.usuarios.filter(u => u.estado === 'activo').length;
-    c.innerHTML = adminHead_('Usuarios', 'Accesos, perfiles y asignación de comunas/zonas',
+    const act = base.filter(u => u.estado === 'activo').length;
+    c.innerHTML = adminHead_('👥 Usuarios Copamiento Territorial', 'Accesos, perfiles y asignación de comunas/zonas. Los Supervisores de empresa están en 👷 Usuarios de Supervisores y las cuentas de los recursos en 🔑 Usuarios de Recursos CMPC.',
       '<input id="adm-u-search" class="admin-search" placeholder="Buscar por nombre, correo o comuna…" value="' + escapeHtml_(q) + '">' +
       '<select id="adm-u-area" class="admin-search" style="min-width:0;max-width:230px;' + (fA ? 'border-color:#0F766E;font-weight:700;' : '') + '" title="Usuarios con esa área de relacionamiento (asignada o por sus comunas)">' +
         '<option value="">Todas las áreas</option>' + (state.areasCatalogo || []).slice().sort((a, b) => a.localeCompare(b, 'es')).map(a => {
-          const n = state.usuarios.filter(u => u._areas.has(SG_KEY(a))).length;
+          const n = base.filter(u => u._areas.has(SG_KEY(a))).length;
           if (!n && a !== fA) return '';   // áreas sin usuarios (ej. Maule Chillán, cerrada en el SQL 179) no se ofrecen
           return '<option value="' + escapeHtml_(a) + '"' + (a === fA ? ' selected' : '') + '>' + escapeHtml_(aTitulo_(a)) + ' (' + n + ')</option>';
         }).join('') + '</select>' +
-      '<span class="admin-count">' + lista.length + ' de ' + state.usuarios.length + '</span>' + densToggle_() +
+      '<span class="admin-count">' + lista.length + ' de ' + base.length + '</span>' + densToggle_() +
       '<button class="popup-btn" id="adm-u-excel" style="padding:9px 12px;" title="Descargar a Excel los usuarios que se ven (con los filtros vigentes)">⬇️ Excel</button>' +
       '<button class="btn-primary" id="adm-u-nuevo" style="padding:9px 14px;">+ Nuevo usuario</button>') +
       '<div class="adm-kpis">' +
-      admKpi_('👥', '#EFF4FF', 'Total', state.usuarios.length, { click: '', activo: !fP }) +
+      admKpi_('👥', '#EFF4FF', 'Total', base.length, { click: '', activo: !fP }) +
       admKpi_('🛡️', '#EDE9FE', 'Administradores', cont['Administrador'] || 0, { click: 'Administrador', activo: fP === 'Administrador' }) +
       admKpi_('📈', '#CCFBF1', 'Subgerentes', cont['Subgerente de Relacionamiento'] || 0, { click: 'Subgerente de Relacionamiento', activo: fP === 'Subgerente de Relacionamiento' }) +
       admKpi_('🧭', '#FEF3C7', 'Jefes de Área', cont['Jefe de Área Relacionamiento'] || 0, { click: 'Jefe de Área Relacionamiento', activo: fP === 'Jefe de Área Relacionamiento' }) +
@@ -1720,10 +1724,11 @@ async function adminSeccionUsuarios_(c) {
       admKpi_('🚒', '#DBEAFE', 'GRD', cont['GRD'] || 0, { click: 'GRD', activo: fP === 'GRD' }) +
       admKpi_('👁️', '#F1F5F9', 'Visores', cont['Visor'] || 0, { click: 'Visor', activo: fP === 'Visor' }) +
       admKpi_('🦺', '#FFEDD5', 'Perfil SSO', cont[PERFIL_SSO] || 0, { click: PERFIL_SSO, activo: fP === PERFIL_SSO }) +
-      admKpi_('👷', '#FEF9C3', 'Supervisores de empresa', cont[PERFIL_SUP] || 0, { click: PERFIL_SUP, activo: fP === PERFIL_SUP }) +
       admKpi_('🌾', '#ECFCCB', 'Asociación Agricultores', cont[PERFIL_ASOC] || 0, { click: PERFIL_ASOC, activo: fP === PERFIL_ASOC }) +
-      admKpi_('✅', '#DCFCE7', 'Activos / Inactivos', act + ' / ' + (state.usuarios.length - act)) +
+      admKpi_('✅', '#DCFCE7', 'Activos / Inactivos', act + ' / ' + (base.length - act)) +
       '</div>' +
+      ((cont[PERFIL_SUP] || 0) ? '<div style="margin:-4px 0 10px;font-size:12px;color:var(--text-secondary);">👷 ' + (cont[PERFIL_SUP] || 0) +   // xss-ok: número
+        ' Supervisor(es) de empresa: <a href="#" id="adm-u-ir-sup">ver en Usuarios de Supervisores</a></div>' : '') +
       '<div class="admin-table-wrap"><table class="admin-table dens-' + state.admDensidad + '"><thead><tr><th>Usuario</th><th>Perfil</th><th>Área de relacionamiento</th><th>Sector</th><th>Comunas</th><th>Estado</th><th></th></tr></thead><tbody id="adm-u-tbody"></tbody></table></div>';
     // Agrupado por perfil
     let html = '';
@@ -1762,6 +1767,7 @@ async function adminSeccionUsuarios_(c) {
     const inp = document.getElementById('adm-u-search'); inp.addEventListener('input', render); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
     document.getElementById('adm-u-area').addEventListener('change', e => { state.admFiltroArea = e.target.value; render(); });
     document.getElementById('adm-u-nuevo').addEventListener('click', () => abrirModalUsuario_(null));
+    const irSup = document.getElementById('adm-u-ir-sup'); if (irSup) irSup.addEventListener('click', e => { e.preventDefault(); cargarSeccionAdmin_('usuariosSupervisores'); });
     document.getElementById('adm-u-excel').addEventListener('click', () => descargarUsuariosExcel_(lista, ORDEN, comunasDeArea));
     c.querySelectorAll('[data-kpi]').forEach(k => k.addEventListener('click', () => { state.admFiltroPerfil = k.dataset.kpi; render(); }));
     bindDensidad_(c, render);
@@ -1863,7 +1869,7 @@ const AUD_CAPACIDADES = [
   ['🌲 Planificador CMPC', 'Cambiar la comuna de un recurso (🏘️, SQL 143)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🧭 Planificador de Alertas', 'Comunas que comparte una ruta (🔗 Comparte, SQL 141)', 'planificador_mapa', 'editar', ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'Amarilla y Roja, sin CMPC', 'no', 'no']],
   ['🧭 Planificador de Alertas', 'Modo Área (interruptor ÁREA)', 'planificador_mapa', 'ver', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
-  ['🧭 Planificador de Alertas', 'Planificador de Alertas por Área: rutas CMPC, SIGEI y de recursos internos de cualquier área (consulta, js/47)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
+  ['🧭 Planificador de Alertas', 'Planificador de Alertas por Área: visor de patrullaje SIGEI de todas las áreas y ⏫ sumar / ⏬ sacar rutas del copamiento (js/47)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Comunas de una ruta SIGEI (🔗 Comunas, SQL 141)', null, null, ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🧭 Planificador de Alertas', 'Traspasar rutas SIGEI a las alertas', 'planificador_mapa', 'editar', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🧭 Planificador de Alertas', 'Sumar el área de influencia de un comité (Red de Prevención) al copamiento', 'planificador_mapa', 'editar', ['si', 'si', 'si', 'si', 'Amarilla y Roja', 'no', 'no']],
@@ -1871,7 +1877,8 @@ const AUD_CAPACIDADES = [
   ['🚓 Prevención', 'Ver rutas SIGEI por gestor (color, filtro y leyenda)', null, null, ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', 'Turnos de Gestores: programar (fines de semana y feriados desde hoy; + delegado de prevención del área, SQL 185)', null, null, ['si (también días pasados)', 'no (solo ve)', 'Sus áreas', 'no (solo ve; salvo delegado)', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', 'Turnos de Gestores de relacionamiento: ver', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
-  ['⚙️ Administración', '🔑 Usuarios Recursos: crear cuentas de los recursos para la App Bitácora, claves, activar / desactivar (SQL 186)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
+  ['⚙️ Administración', '🔑 Usuarios de Recursos CMPC: crear cuentas de los recursos para la App Bitácora, claves, activar / desactivar (SQL 186)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
+  ['⚙️ Administración', '👷 Usuarios de Supervisores: empresa, áreas y RUT de cada Supervisor de empresa (el RUT se propone al entregar GPS, SQL 230)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['📋 Bitácora', 'Bitácora (Reportabilidad): Aperturas, Actividades con fotos, Mapa con ruta asignada e Indicadores, con Excel (js/42, SQL 188/192/193)', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['🧭 Planificador de Alertas', 'Al crear una ruta (no CMPC): ofrecer agregarla a Amarilla / Roja', 'planificador_mapa', 'editar', ['si', 'si', 'si', 'si', 'Desde Amarilla', 'no', 'no']],
   ['🧭 Planificador de Alertas', 'Descargar PDF del plan', 'planificador_mapa', 'ver', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],

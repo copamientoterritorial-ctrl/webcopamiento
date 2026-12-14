@@ -527,7 +527,7 @@ function toast(m) { const t = document.createElement('div'); t.className = 'toas
  * nueva se FUERZA la actualización: primero se envían los pendientes y luego se recarga (el service worker trae app.html de la red).
  * Si hay un avance a medio registrar, espera a que se cierre el formulario. SIN señal: la actualización queda PENDIENTE
  * (localStorage) y se instala sola al volver la señal. La cola de pendientes y los datos guardados (IndexedDB) no se pierden al actualizar. */
-const APP_VERSION = '1.13.1';
+const APP_VERSION = '1.13.2';
 const ACT_KEY = 'pta-act-pendiente', ACT_CADA_MS = 15 * 60 * 1000;
 function actLeer() { try { return localStorage.getItem(ACT_KEY) || ''; } catch (e) { return ''; } }
 function actGuardar(v) { try { if (v) localStorage.setItem(ACT_KEY, v); else localStorage.removeItem(ACT_KEY); } catch (e) { /* sin almacenamiento */ } }
@@ -3354,9 +3354,15 @@ async function gpsCargar(forzar) {
       leerTodo('referencia_recursos', 'id, codigo_ref, alias, tipo_recurso, empresa, area_nombre, patente', q => q.not('empresa', 'is', null).order('codigo_ref')),
     ]);
     for (const x of [mv, em]) if (x.error) throw x.error;
-    // v1.12.0: supervisores por empresa (SQL 223) para proponerlos como contacto y quien recibe; sin el SQL sigue igual
-    const sp = await sb.rpc('gps_supervisores_empresas').catch(() => null);
-    Object.assign(GPS, { equipos: eq || [], movs: mv.data || [], empresas: em.data || [], recursos: rc || [], sups: (sp && !sp.error && sp.data) || [], cargado: Date.now() });
+    // v1.12.0: supervisores por empresa (SQL 223; RUT y cargo desde el SQL 230) para proponerlos en «Quién recibe»; sin el SQL sigue igual.
+    // v1.13.2: el constructor de consultas de supabase-js NO tiene .catch (solo then): `sb.rpc(…).catch` lanzaba un error y toda la carga de GPS
+    // caía a la copia guardada, sin supervisores. Se lee como las demás consultas: { data, error } dentro de su propio try.
+    let sups = [], supsError = '';
+    try {
+      const sp = await sb.rpc('gps_supervisores_empresas');
+      if (sp.error) supsError = sp.error.message || String(sp.error); else sups = Array.isArray(sp.data) ? sp.data : [];
+    } catch (e) { supsError = (e && e.message) || String(e); }
+    Object.assign(GPS, { equipos: eq || [], movs: mv.data || [], empresas: em.data || [], recursos: rc || [], sups, supsError, cargado: Date.now() });
     if (forzar) GPS.empDatos = {};
     cacheSet('gps_datos', { equipos: GPS.equipos, movs: GPS.movs, empresas: GPS.empresas, recursos: GPS.recursos, sups: GPS.sups, fecha: new Date().toISOString() });
   } catch (er) {
@@ -3508,13 +3514,15 @@ function gpsNuevo(accion, id) {
  * equipo ni observación (el recurso, la patente y el contacto se indican DESPUÉS en 🏢 Por empresa, igual que en la web).
  * Personas = supervisores de la empresa (gps_supervisores_empresas) + quienes ya recibieron GPS de esa empresa (historial, con su RUT).
  * Por defecto el primer supervisor; «➕ Otra persona» = nombre, RUT, celular y cargo escritos a mano (desde ahí queda en el historial).
- * El perfil del supervisor no guarda RUT: se propone el de una entrega anterior a su nombre, si la hay.
+ * v1.13.2 (SQL 230): el RUT del supervisor se registra en la web (Administración › 👷 Usuarios de Supervisores) y llega en
+ * gps_supervisores_empresas; si aún no lo tiene, se propone el de una entrega anterior a su nombre, si la hay.
  * Contacto inicial del GPS = quien recibe (nombre, celular, cargo); lo reemplaza el contacto del recurso al asignarlo. */
 function gpsPersonasEmpresa(empId) {
   const emp = (GPS.empresas || []).find(e => e.id === empId); if (!emp) return [];
   const k = s => gpsNorm(s).replace(/\s+/g, ' ').trim();
   const rutDe = nom => { const m = (GPS.movs || []).find(x => x.recibe_rut && k(x.recibe_nombre) === k(nom)); return m ? m.recibe_rut : ''; };
-  const l = gpsSupsDe(empId).map(s => ({ nombre: s.nombre, telefono: s.telefono || '', rut: rutDe(s.nombre), cargo: 'Supervisor', de: '👷 Supervisor' }));
+  const l = gpsSupsDe(empId).map(s => ({ nombre: s.nombre, telefono: s.telefono || '', rut: s.rut || rutDe(s.nombre), rutRegistrado: !!s.rut,
+    cargo: s.cargo || 'Supervisor', de: '👷 Supervisor' }));
   (GPS.movs || []).filter(m => m.tipo === 'asignacion' && m.recibe_nombre && (m.empresa_id === empId || rcClave(m.empresa_nombre) === rcClave(emp.nombre)))
     .forEach(m => { if (!l.some(p => k(p.nombre) === k(m.recibe_nombre))) l.push({ nombre: m.recibe_nombre, telefono: '', rut: m.recibe_rut || '', cargo: '', de: '✍️ Recibió antes' }); });
   return l;
@@ -3538,14 +3546,16 @@ function gpsPintarQuien(porDefecto) {
     '<option value="otra"' + (F.quien === 'otra' ? ' selected' : '') + '>➕ Otra persona (agregar sus datos)</option>';   // xss-ok: condición del selected; texto fijo
   const rutH = '<label>RUT</label><input id="gps-rut" autocomplete="off" placeholder="12.345.678-9" value="' + esc(F.rut) + '"><div id="gps-rut-msg"></div>';
   if (F.quien === 'otra') {
-    box.innerHTML = (F.empresa_id ? (ps.length ? '' : '<div class="muted" style="margin-top:4px;">La empresa no tiene supervisor registrado: escribe los datos de quien recibe.</div>') : '<div class="muted" style="margin-top:4px;">Elige la empresa para proponer a su supervisor, o escribe los datos.</div>') +   // xss-ok: textos fijos según condición
+    box.innerHTML = (GPS.supsError ? '<div class="aviso err" style="margin-top:6px;">' + esc('No se pudieron leer los supervisores: ' + GPS.supsError) + '</div>' : '') +   // xss-ok: condición; mensaje con esc
+      (F.empresa_id ? (ps.length ? '' : '<div class="muted" style="margin-top:4px;">La empresa no tiene supervisor registrado: escribe los datos de quien recibe.</div>') : '<div class="muted" style="margin-top:4px;">Elige la empresa para proponer a su supervisor, o escribe los datos.</div>') +   // xss-ok: textos fijos según condición
       '<label>Nombre completo</label><input id="gps-nom" autocomplete="name" placeholder="Nombre y apellido" value="' + esc(F.nom) + '">' + rutH +   // xss-ok: rutH armado con esc
       '<label>Celular (opcional)</label><input id="gps-rtel" inputmode="tel" autocomplete="tel" placeholder="+56 9 …" value="' + esc(F.rtel) + '">' +
       '<label>Cargo (opcional)</label><input id="gps-rcargo" list="gps-dl-rcargo" value="' + esc(F.rcargo) + '"><datalist id="gps-dl-rcargo"><option value="Supervisor"><option value="Jefe de Brigada"><option value="Jefe de Faena"><option value="Conductor"><option value="Vigía"></datalist>';
   } else {
     const p = ps[Number(F.quien)] || {};
     box.innerHTML = '<div class="gps-quien-sel"><b>' + esc(p.nombre) + '</b><span>' + esc([p.de, p.telefono].filter(Boolean).join(' · ')) + '</span></div>' + rutH +   // xss-ok: textos con esc; rutH armado con esc
-      (p.rut ? '' : '<div class="muted">Escribe su RUT: queda en el historial y se propone en la próxima entrega.</div>');   // xss-ok: condición; texto fijo
+      (p.rutRegistrado ? '' : p.rut ? '<div class="muted">RUT tomado de una entrega anterior. Regístralo en la web: Administración › 👷 Usuarios de Supervisores.</div>'
+        : '<div class="muted">Escribe su RUT. Para que se cargue solo, regístralo en la web: Administración › 👷 Usuarios de Supervisores.</div>');   // xss-ok: condición; textos fijos
   }
   gpsRutMsg();
 }
@@ -3703,7 +3713,12 @@ async function gpsEnviar(mov) {
  * Por empresa: elegir la EESS → sus GPS (los sin recurso primero, en rojo) → 🎯 asignar o cambiar el recurso de cada uno; patente y
  * contacto se completan con lo cargado en el recurso (gps_empresa_datos). RPC gps_actualizar_recurso (sin firma). Ambos van a la cola sin señal. */
 const gpsNumero = id => { const m = String(id || '').match(/(\d+)\s*$/); return m ? Number(m[1]) : NaN; };
-const gpsSupsDe = empId => (GPS.sups || []).filter(s => s.empresa_id === empId);
+// Supervisores de la empresa: los de gps_supervisores_empresas o, si esa lista no llegó, los de gps_empresa_datos ya leídos (v1.13.2)
+const gpsSupsDe = empId => {
+  const l = (GPS.sups || []).filter(s => s.empresa_id === empId); if (l.length) return l;
+  const c = (GPS.empDatos || {})[empId];
+  return ((c && c.d && c.d.supervisores) || []).map(s => Object.assign({ empresa_id: empId }, s));
+};
 const gpsEmpDe = g => (GPS.empresas || []).find(e => e.id === g.empresa_id) || (GPS.empresas || []).find(e => rcClave(e.nombre) === rcClave(g.empresa_nombre));
 const gpsDeEmpresa = (g, e) => !!e && gpsAsignado(g) && (g.empresa_id === e.id || (!g.empresa_id && rcClave(g.empresa_nombre) === rcClave(e.nombre)));
 

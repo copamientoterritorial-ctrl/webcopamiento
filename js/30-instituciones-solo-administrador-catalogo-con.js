@@ -297,6 +297,14 @@ function abrirModalUsuario_(usuario) {
   document.getElementById('u-perfil').value = usuario ? usuario.perfil : 'Visor';
   document.getElementById('u-subg').dataset.valor = (usuario && usuario.subgerencia) || '';
   document.getElementById('u-sup-empresa').dataset.valor = (usuario && state.supPorPerfil && state.supPorPerfil[usuario.id]) || '';
+  // RUT del Supervisor (SQL 230): tabla aparte que solo lee el Administrador; se propone en la entrega de GPS de la App Prevención
+  const rutSup = document.getElementById('u-sup-rut');
+  rutSup.value = rutSup.dataset.orig = (usuario && (state.supRutPorPerfil || {})[usuario.id]) || '';
+  supRutMsgModal_();
+  if (usuario && state.supPorPerfil && state.supPorPerfil[usuario.id] && !rutSup.value) {
+    supabaseClient.from('perfil_supervisor_rut').select('rut').eq('perfil_id', usuario.id).maybeSingle()
+      .then(({ data }) => { if (data && data.rut && editingUsuarioId === usuario.id && !rutSup.value) { rutSup.value = rutSup.dataset.orig = data.rut; supRutMsgModal_(); } }, () => {});
+  }
   poblarComunasChecklist_(usuario ? usuario.comuna_ids : []);
   poblarAreasChecklist_(usuario ? (usuario.area_ids || []) : []);
   actualizarVisibilidadComunasSegunPerfil_();
@@ -325,8 +333,10 @@ async function guardarUsuarioDesdeModal_() {
   const subg = esSubg ? document.getElementById('u-subg').value : '';
   const perfil = (esSubg || esGRT) ? 'Jefe de Área Relacionamiento' : (esAsoc || esSso || esSup) ? 'Visor' : perfilSel;
   if (esSso) { comunaIds.length = 0; areaIds = []; }
+  const rutSupIn = document.getElementById('u-sup-rut'), rutSupV = esSup ? supRutValidar_(rutSupIn.value) : { ok: true, v: '' };
   if (esSup) {
     if (!empSup) { errEl.textContent = 'Elige la empresa que supervisa.'; errEl.classList.add('show'); return; }
+    if (!rutSupV.ok) { errEl.textContent = 'RUT del supervisor: ' + rutSupV.msg + '. Corrígelo o déjalo vacío.'; errEl.classList.add('show'); return; }
     if (!areaIds.length) { errEl.textContent = 'Marca al menos un área de relacionamiento del Supervisor.'; errEl.classList.add('show'); return; }
     // Comunas = las de sus áreas (la Edge Function exige comunas a todo Visor); sin ninguna, una de relleno
     comunaIds.length = 0;
@@ -428,7 +438,15 @@ async function guardarUsuarioDesdeModal_() {
       const { error: eU } = await supabaseClient.rpc('asignar_supervisor', { p_perfil: idUsuario, p_empresa: esSup ? empSup : null, p_areas: esSup ? areaIds : null });
       if (eU) alert('⚠️ Usuario guardado, pero NO se pudo ' + (esSup ? 'marcar como Supervisor de empresa' : 'quitar la marca de Supervisor') + ': ' + eU.message +
         (/function|does not exist/i.test(eU.message) ? '\n(¿Se ejecutó el SQL 195?)' : '') + (esSup ? '\nQuedó como Visor: edítalo y vuelve a elegir «Supervisor de empresa».' : ''));
-      else if (state.supPorPerfil) { if (esSup) state.supPorPerfil[idUsuario] = empSup; else delete state.supPorPerfil[idUsuario]; }
+      else {
+        if (state.supPorPerfil) { if (esSup) state.supPorPerfil[idUsuario] = empSup; else delete state.supPorPerfil[idUsuario]; }
+        // RUT (SQL 230): solo si cambió respecto de lo que se abrió
+        if (esSup && rutSupV.v !== (rutSupIn.dataset.orig || '')) {
+          const { error: eR } = await supabaseClient.rpc('asignar_rut_supervisor', { p_perfil: idUsuario, p_rut: rutSupV.v || null });
+          if (eR) alert('⚠️ Supervisor guardado, pero NO se pudo guardar su RUT: ' + eR.message + (/function|does not exist|schema cache/i.test(eR.message) ? '\n(¿Se ejecutó el SQL 230?)' : ''));
+          else (state.supRutPorPerfil = state.supRutPorPerfil || {})[idUsuario] = rutSupV.v;
+        }
+      }
     } else alert('⚠️ Usuario guardado, pero no se encontró su cuenta para marcarla como Supervisor de empresa: edítalo y vuelve a elegir el perfil.');
   }
   if (esSubg || eraSubg) {

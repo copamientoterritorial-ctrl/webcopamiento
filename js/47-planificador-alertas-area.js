@@ -1,45 +1,36 @@
-/* ==================== 🧭 PLANIFICADOR DE ALERTAS POR ÁREA (Gestión SIG ▾, 13-12-2026) — SOLO ADMINISTRADOR ====================
- * Réplica de CONSULTA del Planificador de Alertas a nivel de ÁREA DE RELACIONAMIENTO (se elige el área, no una comuna), con la misma
- * lógica del Planificador por comuna: escenarios 🟢 Normal / 🟡 Amarilla / 🔴 Roja que se encienden y apagan, simbología, ventana de
- * cada ruta y nivel de copamiento.
- *   · 🌲 Rutas CMPC de TODAS las comunas del área (planes_contingencia ámbito comuna + planificacion_recursos_geojson), con color por
- *     TIPO DE RECURSO (el mismo del interruptor CMPC, colorTipoModoCmpc_) y filtro por tipo.
- *   · 🔗 Rutas de recursos internos: la línea asociada a cada recurso del área (planificacion_recursos.recurso_ref_id, SQL 79), aunque
- *     esté planificada en una comuna de otra área, y la lista de recursos SIN ruta en el escenario Normal.
- *   · 🚓 Rutas SIGEI del área (área homologada del catastro rutas_patrullaje, mismas reglas que Descargas geográficas: dgAreasVigentes_).
- *   · 🏛️ Otras instituciones (apagada al inicio), 📍 recursos (puntos) y 🏘️ comunas del área, con gris fuera del área.
- *   · Copamiento del área = kpi_copamiento_area (SQL 139) y de cada comuna = resumen_comunas_prevencion (SQL 145): el número de todo el sistema.
- * No edita: «📍 Abrir en el Planificador» lleva a la comuna y «✏️ Editar en modo Área» abre el Planificador de Alertas con el interruptor ÁREA.
- * Usa funciones de módulos anteriores: dgLeerTodo_, dgLotes_, dgGeom_, dgKmGeom_, dgAreasVigentes_ (js/34), featuresAreaRelacionamiento_ /
- * activarModoArea_ (js/15), colorTipoModoCmpc_ (js/26), esInstitucionCmpc_ (js/20), obtenerResumenCopamiento_ (js/02). */
+/* ==================== 🧭 PLANIFICADOR DE ALERTAS POR ÁREA (Gestión SIG ▾) — VISOR DE PATRULLAJE SIGEI · SOLO ADMINISTRADOR ====================
+ * 13-12-2026 (v2, pedido del usuario): visor del panorama de patrullaje con las rutas SIGEI.
+ *   · Alcance: 🌐 todas las áreas (por defecto) · una subgerencia · un área de relacionamiento.
+ *   · UN escenario a la vez (🟢 Normal / 🟡 Alerta Amarilla / 🔴 Alerta Roja). En el mapa cada ruta SIGEI se ve ✅ ACTIVADA (color del escenario)
+ *     o ⚪ SIN ACTIVAR (gris punteado) en ese escenario. Panel lateral simple: cuántas se activan, por subgerencia / área / sector y la lista.
+ *   · ⏫ Sumar al copamiento desde el mismo mapa: a la comuna donde cae la ruta (la de mayor parte del recorrido; se puede cambiar).
+ *     Mismo resultado que «⏫ Sumar ruta al copamiento» del Planificador por comuna (js/19 confirmarTraspasoRuta_).
+ *   · 🌲 Fundos CMPC de fondo (v_fundos_cmpc por área) y límites de los sectores.
+ *   · 📊 Resumen: siempre TODAS las áreas (subgerencia › área › sector) con las activadas en cada escenario; Excel.
+ * Una ruta está ACTIVADA en un escenario cuando está en el plan de ese escenario: por nombre (descripción «Ruta de patrullaje: NOMBRE · SECTOR»
+ * que escribe js/19) o por trazado (líneas planificadas del escenario cubren ≥ AA_SIG_COBERTURA del recorrido a ≤ AA_SIG_TOL_M).
+ * Usa funciones de módulos anteriores: dgLeerTodo_, dgLotes_, dgGeom_, dgKmGeom_, dgAreasVigentes_ (js/34), featuresAreaRelacionamiento_,
+ * poligonosDeGeometria_, activarModoArea_ (js/15), esInstitucionCmpc_ (js/20), poblarSelectTiposRecurso_ / cargarTiposRecurso_ (js/17). */
 
 const AA_ESC = [['Verde', '🟢'], ['Amarilla', '🟡'], ['Roja', '🔴']];
-const AA_DASH = { Verde: null, Amarilla: '10,6', Roja: '2,7' };   // patrón de línea por escenario (se ven varios a la vez)
-const AA_COLOR_SIGEI = '#C026D3';
-const AA_COLOR_COMUNAS = ['#2563EB', '#D97706', '#059669', '#DB2777', '#0891B2', '#7C3AED', '#65A30D', '#DC2626', '#0D9488', '#9333EA', '#CA8A04', '#4F46E5'];
-const AA_CAPAS = [
-  { k: 'cmpc', nom: '🌲 Rutas CMPC (color por tipo)', color: '#16A34A', on: true },
-  { k: 'recint', nom: '🔗 Rutas de recursos internos', color: '#0EA5E9', on: true },
-  { k: 'sigei', nom: '🚓 Rutas SIGEI del área', color: AA_COLOR_SIGEI, on: true },
-  { k: 'otras', nom: '🏛️ Otras instituciones', color: '#64748B', on: false },
-  { k: 'recursos', nom: '📍 Recursos (puntos)', color: '#2563EB', on: false },
-  { k: 'comunas', nom: '🏘️ Límites de las comunas', color: '#7C3AED', on: true },
-];
-const AA_SEL = 'id, plan_id, tipo_geometria, tipo_recurso, descripcion, geom_geojson, institucion_id, recurso_ref_id, recurso_ref_clave, recurso_ref_codigo, instituciones(nombre, color_hex)';
+const AA_ESC_COLOR = { Verde: '#16A34A', Amarilla: '#F59E0B', Roja: '#DC2626' };
+const AA_COLOR_SIN = '#94A3B8';
+const AA_SEL = 'id, plan_id, tipo_geometria, tipo_recurso, descripcion, geom_geojson, institucion_id, instituciones(nombre, color_hex)';
 const AA_TTL_MS = 5 * 60e3;
+const AA_LISTA_MAX = 80;
 
 function puedeAlertasArea_() { return !!(state.perfil && state.perfil.perfil === 'Administrador') && !state.simulacion; }
 
 function aaEstado_() {
-  if (!state.aa) state.aa = { area: '', esc: { Verde: true, Amarilla: false, Roja: false }, capas: {}, tiposOff: {}, base: null, datos: {},
-    mapa: null, capasMapa: null, tok: 0, sinRutaTodos: false, comAbiertas: false };
-  AA_CAPAS.forEach(c => { if (state.aa.capas[c.k] == null) state.aa.capas[c.k] = c.on; });
+  if (!state.aa) state.aa = { alc: 'todas', esc: 'Verde', ver: { act: true, sin: true, fundos: true, sect: true, plan: false },
+    lista: 'sin', listaTodas: false, base: null, datos: {}, cargando: {}, fundos: {}, fundosCargando: {}, mapa: null, capasMapa: null,
+    capaRuta: {}, rutaIdx: {}, sigAbiertas: {}, fijas: new Set() };
   return state.aa;
 }
 const aaNum_ = (n, d) => (Number(n) || 0).toLocaleString('es-CL', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
-const aaPct_ = v => v == null || v === '' || isNaN(Number(v)) ? '—' : aaNum_(v, Number(v) % 1 ? 1 : 0) + ' %';
 const aaEscIco_ = e => (AA_ESC.find(x => x[0] === e) || ['', '⚪'])[1];
-const aaTipoK_ = t => normalizarTipoTexto_(t || '').toUpperCase().replace(/\s+/g, ' ').trim() || 'SIN TIPO';
+const aaEscTxt_ = e => aaEscIco_(e) + ' ' + nombreEscenario_(e);
+const aaSg_ = h => String((h && h.subgerencia) || 'Sin subgerencia').toUpperCase();
 function aaEstadoTxt_(t) { const el = document.getElementById('aa-estado'); if (el) el.textContent = t; }
 
 /** Barra de carga sobre el mapa (null = ocultar). */
@@ -64,484 +55,1047 @@ async function abrirAlertasArea_() {
     document.getElementById('aa-lado').innerHTML = '<div class="tb-vacio">⚠️ No se pudieron leer las áreas: ' + escapeHtml_(e.message || String(e)) + '</div>';
     return;
   }
-  aaPoblarAreas_();
-  if (A.area) aaSeleccionarArea_(A.area);
-  else aaPintarInicio_();
+  aaPoblarAlcance_();
+  aaCambiarAlcance_(A.alc);
 }
 
 function aaArmarPantalla_() {
   const A = aaEstado_(), panel = document.getElementById('alertasarea-panel');
   panel.innerHTML =
     '<div class="pat-toolbar"><div class="pat-toolbar-left"><strong>🧭 Planificador de Alertas por Área</strong>' +
-      '<span class="turnos-estado">Solo Administrador · consulta</span>' +
-      '<select id="aa-area" class="admin-search aa-area-sel" title="Área de relacionamiento"></select></div>' +
+      '<span class="turnos-estado">Visor de patrullaje SIGEI · solo Administrador</span>' +
+      '<select id="aa-alc" class="admin-search aa-area-sel" title="Qué mirar: todas las áreas, una subgerencia o un área"></select></div>' +
       '<div class="pat-toolbar-right" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
         '<span class="turnos-estado" id="aa-estado">—</span>' +
-        '<button class="turnos-btn" id="aa-recargar" title="Volver a leer el área desde la base">🔄 Actualizar</button>' +
-        '<button class="turnos-btn" id="aa-modo-area" title="Abrir el Planificador de Alertas con el interruptor ÁREA encendido para editar">✏️ Editar en modo Área</button>' +
-        '<button class="turnos-btn" id="aa-excel" title="Resumen por comuna y listado de rutas en Excel">⬇️ Descargar Excel</button>' +
+        '<button class="turnos-btn" id="aa-recargar" title="Volver a leer desde la base">🔄 Actualizar</button>' +
+        '<button class="turnos-btn" id="aa-sigei" title="Rutas SIGEI activadas en cada escenario, de todas las áreas">📊 Resumen de todas las áreas</button>' +
+        '<button class="turnos-btn" id="aa-modo-area" title="Abrir el Planificador de Alertas con el interruptor ÁREA encendido" style="display:none;">✏️ Editar en modo Área</button>' +
+        '<button class="turnos-btn" id="aa-excel" title="Rutas SIGEI de lo que estás mirando, con su estado en cada escenario">⬇️ Excel</button>' +
       '</div></div>' +
     '<div class="aa-cuerpo"><div class="aa-mapa-caja"><div id="aa-mapa"></div>' +
-      '<div class="aa-esc" id="aa-esc">' + AA_ESC.map(([e, i]) => '<button type="button" data-aa-esc="' + escapeHtml_(e) + '">' + i + ' ' + escapeHtml_(nombreEscenario_(e)) + '</button>').join('') + '</div>' +
+      '<div class="aa-esc" id="aa-esc"><span class="aa-esc-tit">Escenario:</span>' + AA_ESC.map(([e, i]) => '<button type="button" data-aa-esc="' + escapeHtml_(e) + '">' + i + ' ' + escapeHtml_(nombreEscenario_(e)) + '</button>').join('') + '</div>' +
       '<div class="aa-prog" id="aa-prog"><div class="aa-prog-fila"><span class="cc-spin"></span><b class="aa-prog-txt">Cargando…</b><span class="aa-prog-pct">0%</span></div>' +
       '<div class="aa-prog-barra"><em></em></div></div></div>' +
       '<div class="aa-lado" id="aa-lado"><div class="tb-vacio">Cargando…</div></div></div>';
-  // Mapa propio (no comparte capas con el Planificador por comuna). Bases Esri (OSM bloquea y CARTO pide clave).
+  // Mapa propio. Bases Esri (OSM bloquea y CARTO pide clave). Gris claro por defecto: resaltan las rutas y los fundos.
   const esri = s => 'https://server.arcgisonline.com/ArcGIS/rest/services/' + s + '/MapServer/tile/{z}/{y}/{x}';
   A.mapa = L.map('aa-mapa', { zoomControl: true, attributionControl: false }).setView([-37.8, -72.6], 7);
   const bases = {
+    '⬜ Gris claro': L.tileLayer(esri('Canvas/World_Light_Gray_Base'), { maxZoom: 16 }),
     '🗺️ Topográfico': L.tileLayer(esri('World_Topo_Map'), { maxZoom: 19 }),
     '🛰️ Satélite': L.tileLayer(esri('World_Imagery'), { maxZoom: 19 }),
-    '⬜ Gris claro': L.tileLayer(esri('Canvas/World_Light_Gray_Base'), { maxZoom: 16 }),
   };
-  bases['🗺️ Topográfico'].addTo(A.mapa);
+  bases['⬜ Gris claro'].addTo(A.mapa);
   L.control.layers(bases, null, { position: 'topright', collapsed: true }).addTo(A.mapa);
-  [['aaMascara', 330, true], ['aaComunas', 360, true], ['aaOtras', 405, false], ['aaSigei', 410, false], ['aaCmpc', 420, false],
-   ['aaRecint', 430, false], ['aaRecursos', 450, false]].forEach(([n, z, sinClic]) => {
-    A.mapa.createPane(n); A.mapa.getPane(n).style.zIndex = z;
-    if (sinClic) A.mapa.getPane(n).style.pointerEvents = 'none';
-  });
-  A.capasMapa = { mascara: L.layerGroup().addTo(A.mapa) };
-  AA_CAPAS.forEach(c => { A.capasMapa[c.k] = L.layerGroup().addTo(A.mapa); });
+  [['aaMascara', 330, true], ['aaFundos', 340, false], ['aaSect', 360, true], ['aaPlan', 400, false], ['aaSin', 410, false], ['aaAct', 420, false], ['aaHalo', 430, true]]
+    .forEach(([n, z, sinClic]) => {
+      A.mapa.createPane(n); A.mapa.getPane(n).style.zIndex = z;
+      if (sinClic) A.mapa.getPane(n).style.pointerEvents = 'none';
+    });
+  A.rendFundos = L.canvas({ pane: 'aaFundos', padding: 0.3 });
+  A.capasMapa = {};
+  ['mascara', 'fundos', 'sect', 'plan', 'sin', 'act', 'halo'].forEach(k => { A.capasMapa[k] = L.layerGroup().addTo(A.mapa); });
   // Eventos (delegados: sin onclick en línea)
-  document.getElementById('aa-area').addEventListener('change', e => aaSeleccionarArea_(e.target.value));
+  document.getElementById('aa-alc').addEventListener('change', e => aaCambiarAlcance_(e.target.value));
   document.getElementById('aa-recargar').addEventListener('click', async () => {
     try { await aaCargarBase_(true); } catch (e) { mostrarToast_('No se pudo actualizar: ' + (e.message || e)); return; }
-    aaPoblarAreas_();
-    if (A.area) aaSeleccionarArea_(A.area, true);
+    aaPoblarAlcance_();
+    aaCambiarAlcance_(A.alc);
   });
   document.getElementById('aa-modo-area').addEventListener('click', aaAbrirModoArea_);
-  document.getElementById('aa-excel').addEventListener('click', aaDescargarExcel_);
+  document.getElementById('aa-sigei').addEventListener('click', aaAbrirResumenSigei_);
+  document.getElementById('aa-excel').addEventListener('click', () => aaExcelSigei_(aaAreasAlcance_(A.alc), aaNombreAlcance_(A.alc)));
   document.getElementById('aa-esc').addEventListener('click', e => {
     const b = e.target.closest('[data-aa-esc]'); if (!b) return;
-    A.esc[b.dataset.aaEsc] = !A.esc[b.dataset.aaEsc];
+    A.esc = b.dataset.aaEsc;
+    A.mapa.closePopup();
     aaPintar_(false);
   });
   A.mapa.getContainer().addEventListener('click', e => {
-    const b = e.target.closest('[data-aa-ir]'); if (!b) return;
-    e.preventDefault(); aaIrAComuna_(b.dataset.aaIr);
+    const ir = e.target.closest('[data-aa-ir]');
+    if (ir) { e.preventDefault(); aaIrAComuna_(ir.dataset.aaIr); return; }
+    const su = e.target.closest('[data-aa-sumar]');
+    if (su) { e.preventDefault(); aaAbrirSumar_(su.dataset.aaSumar); return; }
+    const sa = e.target.closest('[data-aa-sacar]');
+    if (sa) { e.preventDefault(); aaAbrirSacar_(sa.dataset.aaSacar); }
   });
   const lado = document.getElementById('aa-lado');
   lado.addEventListener('change', e => {
     const t = e.target;
-    if (t.dataset.aaCapa) { A.capas[t.dataset.aaCapa] = t.checked; aaPintar_(false); return; }
-    if (t.dataset.aaTipo) { if (t.checked) delete A.tiposOff[t.dataset.aaTipo]; else A.tiposOff[t.dataset.aaTipo] = true; aaPintar_(false); }
+    if (t.dataset.aaVer) { A.ver[t.dataset.aaVer] = t.checked; aaPintarMapa_(); aaPintarLado_(); if (t.dataset.aaVer === 'fundos' && t.checked) aaCargarFundosAlcance_(); }
   });
   lado.addEventListener('click', e => {
     const b = e.target.closest('[data-aa-accion]'); if (!b) return;
     const acc = b.dataset.aaAccion, v = b.dataset.v || '';
-    if (acc === 'area') aaSeleccionarArea_(v);
-    else if (acc === 'ir') aaIrAComuna_(v);
-    else if (acc === 'zoom') aaEncuadrarComuna_(v);
-    else if (acc === 'tipos') { const D = A.datos[A.area]; A.tiposOff = {}; if (v === 'ninguno' && D) aaTiposCmpc_(D).forEach(t => { A.tiposOff[t.k] = true; }); aaPintar_(false); }
-    else if (acc === 'sinruta') { A.sinRutaTodos = !A.sinRutaTodos; aaPintarLado_(); }
-    else if (acc === 'encuadrar') aaEncuadrarArea_();
+    if (acc === 'alc') aaCambiarAlcance_(v);
+    else if (acc === 'sector') aaEncuadrarSector_(v);
+    else if (acc === 'ruta') aaEnfocarRuta_(v);
+    else if (acc === 'sumar') aaAbrirSumar_(v);
+    else if (acc === 'sacar') aaAbrirSacar_(v);
+    else if (acc === 'lista') { A.lista = v; A.listaTodas = false; aaPintarLado_(); }
+    else if (acc === 'lista-todas') { A.listaTodas = !A.listaTodas; aaPintarLado_(); }
+    else if (acc === 'encuadrar') aaEncuadrar_();
   });
-  A.armado = true;
+  // Pasar el mouse por una ruta de la lista = la ruta late en el mapa
+  lado.addEventListener('mouseover', e => {
+    const b = e.target.closest('[data-aa-accion="ruta"]');
+    if (b && !b.contains(e.relatedTarget)) aaLatirRuta_(b.dataset.v);
+  });
+  lado.addEventListener('mouseout', e => {
+    const b = e.target.closest('[data-aa-accion="ruta"]');
+    if (b && !b.contains(e.relatedTarget)) aaQuitarLatido_(b.dataset.v);
+  });
+  A.mapa.on('popupclose', () => { A.popRuta = null; aaQuitarLatido_(); });
 }
 
-/** Áreas vigentes, comunas por área, catastro SIGEI y recursos (una vez; 10 min en memoria). */
+/** Áreas vigentes, comunas por área y catastro SIGEI (una vez; 10 min en memoria). */
 async function aaCargarBase_(forzar) {
   const A = aaEstado_();
   if (A.base && !forzar && Date.now() - A.base.en < 10 * 60e3) return A.base;
   aaEstadoTxt_('Leyendo áreas…');
-  const [areasH, ac, rutasCat, recursos] = await Promise.all([
+  const [areasH, ac, rutasCat] = await Promise.all([
     dgLeerTodo_(() => supabaseClient.from('area_homologacion').select('*').order('id_area')),
     dgLeerTodo_(() => supabaseClient.from('v_area_comunas_admin').select('area, area_norm, id_comuna')),
     dgLeerTodo_(() => supabaseClient.from('rutas_patrullaje').select('id, id_area, area_nombre, id_comuna').order('id')),
-    dgLeerTodo_(() => supabaseClient.from('recursos_disponibles_area_geojson')
-      .select('id, codigo_ref, clave_radial, nombre_recurso, tipo_recurso, empresa, area, sector, id_comuna, comuna, lat, lng')),
   ]);
-  A.base = { V: dgAreasVigentes_(areasH), ac, rutasCat, recursos, en: Date.now() };
-  if (forzar) A.datos = {};
+  A.base = { V: dgAreasVigentes_(areasH), ac, rutasCat, en: Date.now() };
+  if (forzar) { A.datos = {}; A.cargando = {}; }
   aaEstadoTxt_('—');
   return A.base;
 }
 
-function aaPoblarAreas_() {
-  const A = state.aa, sel = document.getElementById('aa-area'); if (!sel || !A.base) return;
+/* ---------- Alcance: todas / subgerencia / área ---------- */
+function aaGrupos_() {
   const grupos = {};
-  A.base.V.lista.forEach(a => { const s = String(a.subgerencia || 'Sin subgerencia').toUpperCase(); (grupos[s] = grupos[s] || []).push(a); });
-  sel.innerHTML = '<option value="">🧭 Elige un área…</option>' + Object.keys(grupos).sort().map(s =>   // xss-ok: s y grupos[s] son claves internas; cada valor va con escapeHtml_
-    '<optgroup label="Subgerencia ' + escapeHtml_(aTitulo_(s)) + '">' +
-    grupos[s].sort((a, b) => String(a.area).localeCompare(String(b.area), 'es')).map(a =>
-      '<option value="' + escapeHtml_(a.id_area) + '">' + escapeHtml_(aTitulo_(a.area)) + '</option>').join('') + '</optgroup>').join('');
-  sel.value = A.area && A.base.V.porId[Number(A.area)] ? A.area : '';
+  state.aa.base.V.lista.forEach(h => { (grupos[aaSg_(h)] = grupos[aaSg_(h)] || []).push(h); });
+  Object.values(grupos).forEach(l => l.sort((a, b) => String(a.area).localeCompare(String(b.area), 'es')));
+  return grupos;
 }
-
-/** Sin área elegida: botones por área (agrupados por subgerencia). */
-function aaPintarInicio_() {
-  const A = state.aa, lado = document.getElementById('aa-lado'); if (!lado || !A.base) return;
-  Object.values(A.capasMapa || {}).forEach(g => g.clearLayers());
-  const grupos = {};
-  A.base.V.lista.forEach(a => { const s = String(a.subgerencia || 'Sin subgerencia').toUpperCase(); (grupos[s] = grupos[s] || []).push(a); });
-  lado.innerHTML = '<div class="aa-bloque"><div class="aa-tit">Elige un área de relacionamiento<small>Verás las rutas CMPC de todas sus comunas, ' +
-    'las rutas SIGEI del área y las rutas de los recursos internos, por escenario.</small></div></div>' +
-    Object.keys(grupos).sort().map(s => '<div class="aa-bloque"><b>Subgerencia ' + escapeHtml_(aTitulo_(s)) + '</b><div class="aa-areas">' +   // xss-ok: s y grupos[s] son claves internas; cada valor va con escapeHtml_
-      grupos[s].sort((a, b) => String(a.area).localeCompare(String(b.area), 'es')).map(a =>
-        '<button type="button" data-aa-accion="area" data-v="' + escapeHtml_(a.id_area) + '">🧭 ' + escapeHtml_(aTitulo_(a.area)) + '</button>').join('') +
-      '</div></div>').join('');
-  aaPintarEscenarios_();
+function aaPoblarAlcance_() {
+  const A = state.aa, sel = document.getElementById('aa-alc'); if (!sel || !A.base) return;
+  const grupos = aaGrupos_(), sgs = Object.keys(grupos).sort();
+  sel.innerHTML = '<option value="todas">🌐 Todas las áreas</option>' +
+    '<optgroup label="Por subgerencia">' + sgs.map(s => '<option value="' + escapeHtml_('sg:' + s) + '">🏢 Subgerencia ' + escapeHtml_(aTitulo_(s)) + '</option>').join('') + '</optgroup>' +   // xss-ok: cada valor va con escapeHtml_
+    sgs.map(s => '<optgroup label="Áreas · Subgerencia ' + escapeHtml_(aTitulo_(s)) + '">' +   // xss-ok: s y grupos[s] son claves internas; cada valor va con escapeHtml_
+      grupos[s].map(h => '<option value="' + escapeHtml_('a:' + h.id_area) + '">🧭 ' + escapeHtml_(aTitulo_(h.area)) + '</option>').join('') + '</optgroup>').join('');
+  if (!aaAreasAlcance_(A.alc).length) A.alc = 'todas';
+  sel.value = A.alc;
 }
+function aaAreasAlcance_(alc) {
+  const B = state.aa.base; if (!B) return [];
+  if (!alc || alc === 'todas') return B.V.lista.slice();
+  if (alc.indexOf('sg:') === 0) return B.V.lista.filter(h => aaSg_(h) === alc.slice(3));
+  if (alc.indexOf('a:') === 0) { const h = B.V.porId[Number(alc.slice(2))]; return h ? [h] : []; }
+  return [];
+}
+function aaNombreAlcance_(alc) {
+  if (!alc || alc === 'todas') return 'Todas las áreas';
+  if (alc.indexOf('sg:') === 0) return 'Subgerencia ' + aTitulo_(alc.slice(3));
+  const h = aaAreasAlcance_(alc)[0];
+  return h ? aTitulo_(h.area) : '—';
+}
+const aaEsArea_ = alc => String(alc || '').indexOf('a:') === 0;
 
-async function aaSeleccionarArea_(idArea, forzar) {
-  const A = aaEstado_();
-  A.area = String(idArea || '');
-  const sel = document.getElementById('aa-area'); if (sel) sel.value = A.area;
-  if (!A.area) { aaPintarInicio_(); return; }
-  const h = A.base && A.base.V.porId[Number(A.area)];
-  if (!h) { aaPintarInicio_(); return; }
-  const tok = ++A.tok;
-  const guardado = A.datos[A.area];
-  if (guardado && !forzar && Date.now() - guardado.en < AA_TTL_MS) { aaPintar_(true); return; }
-  document.getElementById('aa-lado').innerHTML = '<div class="tb-vacio">Leyendo el área ' + escapeHtml_(aTitulo_(h.area)) + '…</div>';
-  Object.values(A.capasMapa).forEach(g => g.clearLayers());
-  aaEstadoTxt_('Cargando…');
-  try {
-    const D = await aaCargarArea_(h, tok);
-    if (!D || tok !== A.tok) return;
-    A.datos[A.area] = D;
-    A.tiposOff = {};
-    aaPintar_(true);
-    aaEstadoTxt_('Datos de ' + new Date(D.en).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }));
-    aaCargarCopArea_(D, h);
-  } catch (e) {
-    console.error('Planificador por Área:', e);
-    if (tok !== A.tok) return;
-    aaProg_(null); aaEstadoTxt_('Error');
-    document.getElementById('aa-lado').innerHTML = '<div class="tb-vacio">⚠️ ' + escapeHtml_(e.message || String(e)) + '</div>';
+/** Datos de un área: de la memoria (5 min) o leyéndolos (una sola lectura aunque la pidan dos veces). */
+function aaDatosArea_(h, prog) {
+  const A = state.aa, id = String(h.id_area), D = A.datos[id];
+  if (D && Date.now() - D.en < AA_TTL_MS) return Promise.resolve(D);
+  if (A.cargando[id]) return A.cargando[id];
+  const p = aaCargarArea_(h, prog).then(d => { A.datos[id] = d; delete A.cargando[id]; return d; },
+    e => { delete A.cargando[id]; throw e; });
+  A.cargando[id] = p;
+  return p;
+}
+/** Lee las áreas que falten, una tras otra. alPaso(i, n, h, error) después de cada una. */
+async function aaAsegurarAreas_(lista, prog, alPaso) {
+  const faltan = lista.filter(h => { const D = state.aa.datos[String(h.id_area)]; return !D || Date.now() - D.en > AA_TTL_MS; });
+  for (let i = 0; i < faltan.length; i++) {
+    let err = null;
+    try { await aaDatosArea_(faltan[i], (p, t) => prog && prog((i + p / 100) / faltan.length * 100, aTitulo_(faltan[i].area) + ' (' + (i + 1) + ' de ' + faltan.length + ') · ' + (t || ''))); }
+    catch (e) { err = e.message || String(e); console.warn('Planificador por Área', faltan[i].area, e); }
+    if (alPaso) alPaso(i, faltan.length, faltan[i], err);
   }
+  return faltan.length;
 }
 
-/** Lee todo lo del área: comunas, planes, entidades planificadas, rutas de los recursos, SIGEI, límites y sectores. */
-async function aaCargarArea_(h, tok) {
-  const A = state.aa, B = A.base, vigente = () => tok === A.tok;
+async function aaCambiarAlcance_(alc) {
+  const A = aaEstado_();
+  A.alc = alc || 'todas';
+  A.listaTodas = false;
+  const sel = document.getElementById('aa-alc'); if (sel) sel.value = A.alc;
+  document.getElementById('aa-modo-area').style.display = aaEsArea_(A.alc) ? '' : 'none';
+  const lista = aaAreasAlcance_(A.alc), miAlc = A.alc;
+  A.errores = {};
+  aaPintar_(true);
+  aaEstadoTxt_('Cargando…');
+  await aaAsegurarAreas_(lista, (p, t) => { if (A.alc === miAlc) aaProg_(p, 'Leyendo ' + t); }, (i, n, h, err) => {
+    if (err) A.errores[String(h.id_area)] = err;
+    if (A.alc !== miAlc) return;
+    aaPintar_(i === 0 || i === n - 1);   // se ve aparecer cada área; se encuadra al empezar y al terminar
+  });
+  if (A.alc !== miAlc) return;
+  aaProg_(100, '✅ Listo'); setTimeout(() => aaProg_(null), 700);
+  aaPintar_(false);
+  const fechas = lista.map(h => (A.datos[String(h.id_area)] || {}).en).filter(Boolean);
+  aaEstadoTxt_(fechas.length ? 'Datos de ' + new Date(Math.min(...fechas)).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) : '—');
+  aaCargarFundosAlcance_();
+}
+
+/** Lee lo del área: comunas y sus límites, rutas planificadas de los 3 escenarios, catastro SIGEI y sectores. */
+async function aaCargarArea_(h, prog) {
+  const B = state.aa.base, P = prog || (() => {});
   const clave = h.clave || areaClave_(h.area);
-  aaProg_(3, 'Comunas del área…');
+  P(3, 'comunas…');
   const nums = new Set(B.ac.filter(x => (x.area_norm || areaClave_(x.area)) === clave || areaClave_(x.area) === areaClave_(h.area)).map(x => Number(x.id_comuna)));
   const comunas = (state.comunas || []).filter(c => nums.has(Number(c.id_comuna))).sort((a, b) => String(a.comuna).localeCompare(String(b.comuna), 'es'));
-  const slugs = comunas.map(c => c.id), enArea = new Set(slugs);
+  const slugs = comunas.map(c => c.id);
   const nomCom = slug => ((state.comunas || []).find(c => c.id === slug) || {}).comuna || slug || '';
-  // Planes de las comunas del área (los 3 escenarios; activo = false NO significa sin uso: no se filtra por activo)
+  // Planes de las comunas (activo = false NO significa sin uso: no se filtra por activo)
   const planes = slugs.length ? await dgLeerTodo_(() => supabaseClient.from('planes_contingencia').select('id, escenario, comuna_id').eq('ambito', 'comuna').in('comuna_id', slugs)) : [];
-  if (!vigente()) return null;
   const planDe = {}; planes.forEach(p => { planDe[p.id] = p; });
-  aaProg_(8, 'Rutas y entidades planificadas…');
+  P(10, 'rutas planificadas…');
   const ents = await dgLotes_(planes.map(p => p.id), 8,
     lote => supabaseClient.from('planificacion_recursos_geojson').select(AA_SEL).in('plan_id', lote),
-    f => aaProg_(8 + f * 47, 'Rutas y entidades planificadas… ' + Math.round(f * 100) + '%'));
-  if (!vigente()) return null;
-  // Recursos internos del área (referencia_recursos con un área vigente = esta) y sus rutas asociadas en cualquier comuna
-  const recursos = B.recursos.filter(r => { const a = B.V.deNombre(r.area); return a && Number(a.id_area) === Number(h.id_area); });
-  aaProg_(56, 'Rutas de los recursos internos…');
-  const idsEnt = new Set(ents.map(e => e.id));
-  const deRecursos = recursos.length ? await dgLotes_(recursos.map(r => r.id), 25,
-    lote => supabaseClient.from('planificacion_recursos_geojson').select(AA_SEL).in('recurso_ref_id', lote),
-    f => aaProg_(56 + f * 14, 'Rutas de los recursos internos… ' + Math.round(f * 100) + '%')) : [];
-  if (!vigente()) return null;
-  const fuera = deRecursos.filter(e => !idsEnt.has(e.id));
-  const planesFaltan = [...new Set(fuera.map(e => e.plan_id).filter(id => id && !planDe[id]))];
-  if (planesFaltan.length) {
-    (await dgLotes_(planesFaltan, 100, lote => supabaseClient.from('planes_contingencia').select('id, escenario, comuna_id').in('id', lote)))
-      .forEach(p => { planDe[p.id] = p; });
-  }
-  // Rutas SIGEI del área (área homologada del catastro; sin área vigente quedan fuera, como en Descargas geográficas)
-  aaProg_(72, 'Rutas SIGEI del área…');
+    f => P(10 + f * 55, 'rutas planificadas… ' + Math.round(f * 100) + '%'));
+  P(66, 'rutas SIGEI…');
   const idsSigei = B.rutasCat.filter(r => { const a = B.V.deRuta(r); return a && Number(a.id_area) === Number(h.id_area); }).map(r => r.id);
   const sigei = idsSigei.length ? await dgLotes_(idsSigei, 40,
     lote => supabaseClient.from('v_rutas_patrullaje').select('id, nombre_ruta, alias, tipo_recurso, actividad, tipo_movil, km, empresa, sector, comuna, id_comuna, geometry').in('id', lote),
-    f => aaProg_(72 + f * 16, 'Rutas SIGEI del área… ' + Math.round(f * 100) + '%')) : [];
-  if (!vigente()) return null;
-  aaProg_(89, 'Límites de las comunas y del área…');
-  const [limites, sectores, cop] = await Promise.all([
+    f => P(66 + f * 22, 'rutas SIGEI… ' + Math.round(f * 100) + '%')) : [];
+  P(90, 'límites…');
+  const [limites, sectores] = await Promise.all([
     slugs.length ? dgLotes_(slugs, 15, lote => supabaseClient.from('v_comunas_limite').select('id, comuna, geometry').in('id', lote)) : [],
     featuresAreaRelacionamiento_(h.area),
-    obtenerResumenCopamiento_().catch(e => { console.warn('Planificador por Área: copamiento no disponible', e); return {}; }),
   ]);
-  if (!vigente()) return null;
-  // Normalización de las entidades planificadas
-  const recPorId = {}; recursos.forEach(r => { recPorId[r.id] = r; });
-  const items = ents.concat(fuera).map(e => {
+  // Solo las LÍNEAS planificadas (son las que activan una ruta SIGEI)
+  const items = ents.map(e => {
     const g = dgGeom_(e.geom_geojson), p = planDe[e.plan_id];
-    if (!g || !p || !p.escenario) return null;
+    if (!g || !p || !p.escenario || !/LineString/.test(g.type)) return null;
     const inst = e.instituciones || {};
-    const fig = /LineString/.test(g.type) ? 'ruta' : /Polygon/.test(g.type) ? 'area' : 'punto';
-    const rec = e.recurso_ref_id != null ? recPorId[e.recurso_ref_id] || null : null;
-    return { id: e.id, esc: p.escenario, comunaId: p.comuna_id, comuna: nomCom(p.comuna_id), enArea: enArea.has(p.comuna_id), g, fig,
-      km: fig === 'ruta' ? dgKmGeom_(g) : 0, inst: inst.nombre || 'Institución', color: inst.color_hex || '#64748B',
-      cmpc: esInstitucionCmpc_({ nombre: inst.nombre }), tipo: e.tipo_recurso || '', desc: e.descripcion || '', rec,
-      interno: !!rec && fig === 'ruta',
-      recClave: rec ? (rec.clave_radial || rec.codigo_ref || '') : (e.recurso_ref_clave || e.recurso_ref_codigo || '') };
+    return { id: e.id, esc: p.escenario, comunaId: p.comuna_id, comuna: nomCom(p.comuna_id), g, fig: 'ruta', km: dgKmGeom_(g),
+      inst: inst.nombre || 'Institución', color: inst.color_hex || '#64748B', cmpc: esInstitucionCmpc_({ nombre: inst.nombre }),
+      tipo: e.tipo_recurso || '', desc: e.descripcion || '' };
   }).filter(Boolean);
-  // Ruta Normal de cada recurso interno (SQL 79: la ruta de un recurso es su línea del escenario Normal)
-  const rutaNormal = {};
-  items.forEach(x => { if (x.interno && x.esc === 'Verde') (rutaNormal[x.rec.id] = rutaNormal[x.rec.id] || []).push(x); });
   const sigeiN = sigei.map(r => ({ r, g: dgGeom_(r.geometry), km: r.km != null ? Number(r.km) : 0 })).filter(x => x.g);
   sigeiN.forEach(x => { if (!x.km) x.km = dgKmGeom_(x.g); });
-  aaProg_(100, '✅ Listo');
-  setTimeout(() => aaProg_(null), 900);
-  return { h, comunas, items, recursos, rutaNormal, sigei: sigeiN, limites, sectores, cop: cop || {}, copArea: null, en: Date.now() };
+  limites.forEach(c => { c._polys = poligonosDeGeometria_(dgGeom_(c.geometry)); c._caja = aaCaja_(c._polys.map(p => p[0] || [])); });
+  P(100, 'listo');
+  return { h, comunas, items, sigei: sigeiN, limites, sectores, en: Date.now() };
 }
 
-/** Copamiento del ÁREA (zona de incendios del trienio de todas sus comunas, misma REGLA A; SQL 139). En segundo plano. */
-async function aaCargarCopArea_(D, h) {
-  try {
-    const { data, error } = await supabaseClient.rpc('kpi_copamiento_area', { p_area: h.area, p_nivel: 3, p_buffer_influencia_m: BUFFER_INFLUENCIA_M });
-    D.copArea = error ? { error: error.message } : (data || []);
-  } catch (e) { D.copArea = { error: e.message || String(e) }; }
-  if (state.aa.datos[state.aa.area] === D) aaPintarLado_();
+/* ---------- 🌲 Fundos CMPC (capa de fondo, por área, en segundo plano) ---------- */
+function aaVariantesArea_(area) {
+  const sinTilde = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const k = areaClave_(area);
+  return [...new Set([area, String(area).toUpperCase(), sinTilde(area), sinTilde(area).toUpperCase(), aTitulo_(area),
+    ...(state.areasCatalogo || []).filter(a => areaClave_(a) === k)].filter(Boolean))];
+}
+async function aaCargarFundosAlcance_() {
+  const A = state.aa; if (!A.ver.fundos) return;
+  for (const h of aaAreasAlcance_(A.alc)) {
+    const id = String(h.id_area);
+    if (A.fundos[id] || A.fundosCargando[id]) continue;
+    A.fundosCargando[id] = true;
+    try {
+      const filas = await dgLeerTodo_(() => supabaseClient.from('v_fundos_cmpc').select('id, nombre_fundo, sup_ha, sector, geometry').in('area', aaVariantesArea_(h.area)));
+      A.fundos[id] = filas.map(f => ({ f, g: dgGeom_(f.geometry) })).filter(x => x.g);
+    } catch (e) { console.warn('Planificador por Área: fundos de', h.area, e); A.fundos[id] = []; }
+    delete A.fundosCargando[id];
+    if (aaAreasAlcance_(A.alc).some(x => String(x.id_area) === id)) aaPintarFundos_();
+  }
+}
+function aaPintarFundos_() {
+  const A = state.aa, M = A.capasMapa; if (!M) return;
+  M.fundos.clearLayers();
+  if (!A.ver.fundos) return;
+  aaAreasAlcance_(A.alc).forEach(h => (A.fundos[String(h.id_area)] || []).forEach(x => {
+    L.geoJSON(x.g, { renderer: A.rendFundos, pane: 'aaFundos', style: { color: '#4D7C0F', weight: 0.7, opacity: 0.55, fillColor: '#84CC16', fillOpacity: 0.13 } })
+      .bindTooltip(escapeHtml_('🌲 ' + (x.f.nombre_fundo || 'Fundo CMPC') + (x.f.sup_ha ? ' · ' + aaNum_(x.f.sup_ha, 0) + ' ha' : '') + (x.f.sector ? ' · ' + x.f.sector : '')),
+        { sticky: true, direction: 'top', className: 'ruta-hover-tip', opacity: 1 })
+      .addTo(M.fundos);
+  }));
+}
+
+/* ---------- Activación de las rutas SIGEI por escenario ----------
+ * ACTIVADA en un escenario = está en el plan de ese escenario:
+ *   1) por nombre: «Sumar ruta al copamiento» (js/19) la copia con la descripción «Ruta de patrullaje: NOMBRE · SECTOR», o
+ *   2) por trazado: líneas planificadas del escenario cubren ≥ AA_SIG_COBERTURA de su recorrido a menos de AA_SIG_TOL_M
+ *      (rutas dibujadas a mano o traspasadas antes de esa descripción; misma idea que ruta_superpuesta_en_plan, SQL 80). */
+const AA_SIG_TOL_M = 60, AA_SIG_COBERTURA = 0.85, AA_SIG_MUESTRAS = 30;
+
+function aaPartes_(g) { return !g ? [] : g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []; }
+function aaCaja_(partes) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  partes.forEach(p => p.forEach(c => { if (c[0] < x0) x0 = c[0]; if (c[0] > x1) x1 = c[0]; if (c[1] < y0) y0 = c[1]; if (c[1] > y1) y1 = c[1]; }));
+  return [x0, y0, x1, y1];
+}
+/** Hasta n puntos repartidos a lo largo de la ruta (por distancia, no por vértices: un tramo con muchos vértices no pesa más). */
+function aaMuestras_(partes, n) {
+  const segs = []; let total = 0;
+  partes.forEach(p => { for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i], k = Math.cos(a[1] * Math.PI / 180);
+    const d = Math.hypot((b[0] - a[0]) * k, b[1] - a[1]); segs.push([a, b, total, d]); total += d; } });
+  if (!segs.length) return partes.length && partes[0].length ? [partes[0][0]] : [];
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const t = total * (n === 1 ? 0.5 : i / (n - 1));
+    const s = segs.find(x => t <= x[2] + x[3]) || segs[segs.length - 1];
+    const f = s[3] ? Math.min(1, Math.max(0, (t - s[2]) / s[3])) : 0;
+    out.push([s[0][0] + (s[1][0] - s[0][0]) * f, s[0][1] + (s[1][1] - s[0][1]) * f]);
+  }
+  return out;
+}
+/** Distancia en metros de un punto a un segmento (proyección local equirectangular: basta para decenas de metros). */
+function aaDistSeg_(p, a, b) {
+  const k = Math.cos(p[1] * Math.PI / 180) * 111320, m = 110540;
+  const ax = (a[0] - p[0]) * k, ay = (a[1] - p[1]) * m, dx = (b[0] - a[0]) * k, dy = (b[1] - a[1]) * m, L2 = dx * dx + dy * dy;
+  const t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+  return Math.hypot(ax + t * dx, ay + t * dy);
+}
+function aaCercaDeLinea_(p, x, tLat, tLng) {
+  const c = x._caja;
+  if (p[0] < c[0] - tLng || p[0] > c[2] + tLng || p[1] < c[1] - tLat || p[1] > c[3] + tLat) return false;
+  for (const parte of x._partes) for (let i = 1; i < parte.length; i++) {
+    const a = parte[i - 1], b = parte[i];
+    if (p[0] < Math.min(a[0], b[0]) - tLng || p[0] > Math.max(a[0], b[0]) + tLng || p[1] < Math.min(a[1], b[1]) - tLat || p[1] > Math.max(a[1], b[1]) + tLat) continue;
+    if (aaDistSeg_(p, a, b) <= AA_SIG_TOL_M) return true;
+  }
+  return false;
+}
+/** Nombre de la ruta SIGEI escrito por «Sumar ruta al copamiento» en la descripción de la línea planificada ('' si no es una). */
+function aaNombreDesc_(desc) {
+  const m = /^\s*ruta de patrullaje\s*:\s*(.+)$/i.exec(String(desc || ''));
+  return m ? areaClave_(m[1].split(' · ')[0]) : '';
+}
+/** { id ruta SIGEI → { act: { Verde|Amarilla|Roja: 'nombre'|'trazado'|null } } } (en memoria por área; se borra al sumar una ruta). */
+function aaSigeiActivas_(D) {
+  if (D.sigAct) return D.sigAct;
+  const lineas = {}, nombres = {};
+  AA_ESC.forEach(([e]) => { lineas[e] = []; nombres[e] = new Set(); });
+  D.items.forEach(x => {
+    if (x.fig !== 'ruta' || !lineas[x.esc]) return;
+    if (!x._partes) { x._partes = aaPartes_(x.g); x._caja = aaCaja_(x._partes); }
+    lineas[x.esc].push(x);
+    const n = aaNombreDesc_(x.desc); if (n) nombres[x.esc].add(n);
+  });
+  const res = {};
+  D.sigei.forEach(s => {
+    const partes = aaPartes_(s.g), caja = aaCaja_(partes);
+    const tLat = AA_SIG_TOL_M / 110540, tLng = AA_SIG_TOL_M / (Math.cos(((caja[1] + caja[3]) / 2) * Math.PI / 180) * 111320);
+    const pts = aaMuestras_(partes, AA_SIG_MUESTRAS), k = areaClave_(s.r.nombre_ruta || s.r.id), act = {};
+    AA_ESC.forEach(([e]) => {
+      act[e] = null;
+      if (k && nombres[e].has(k)) { act[e] = 'nombre'; return; }
+      const cand = lineas[e].filter(x => !(x._caja[2] < caja[0] - tLng || x._caja[0] > caja[2] + tLng || x._caja[3] < caja[1] - tLat || x._caja[1] > caja[3] + tLat));
+      if (!cand.length || !pts.length) return;
+      let ok = 0; pts.forEach(p => { if (cand.some(x => aaCercaDeLinea_(p, x, tLat, tLng))) ok++; });
+      if (ok / pts.length >= AA_SIG_COBERTURA) act[e] = 'trazado';
+    });
+    res[s.r.id] = { act, alguna: !!(act.Verde || act.Amarilla || act.Roja) };
+  });
+  D.sigAct = res;
+  return res;
+}
+function aaSigVacio_(k, nombre) { return { k, nombre, total: 0, km: 0, act: { Verde: 0, Amarilla: 0, Roja: 0 }, kmAct: { Verde: 0, Amarilla: 0, Roja: 0 }, sin: 0, rutas: [] }; }
+function aaSigSumar_(dest, f) {
+  dest.total += f.total; dest.km += f.km; dest.sin += f.sin;
+  AA_ESC.forEach(([e]) => { dest.act[e] += f.act[e]; dest.kmAct[e] += f.kmAct[e]; });
+  return dest;
+}
+/** Resumen de un área por sector: { filas: [por sector], tot }. «sin» = no se activa en ningún escenario. */
+function aaSigeiResumen_(D) {
+  const act = aaSigeiActivas_(D), sect = {};
+  D.sigei.forEach(s => {
+    const nom = String(s.r.sector || '').trim(), k = areaClave_(nom) || 'SIN';
+    const f = sect[k] = sect[k] || aaSigVacio_(k, nom || 'Sin sector');
+    const a = act[s.r.id] || { act: {}, alguna: false };
+    f.total++; f.km += s.km;
+    AA_ESC.forEach(([e]) => { if (a.act[e]) { f.act[e]++; f.kmAct[e] += s.km; } });
+    if (!a.alguna) f.sin++;
+    f.rutas.push({ s, a, D });
+  });
+  const filas = Object.values(sect).sort((x, y) => (x.k === 'SIN') - (y.k === 'SIN') ||
+    String(x.nombre).localeCompare(String(y.nombre), 'es', { numeric: true }));
+  filas.forEach(f => f.rutas.sort((x, y) => String(x.s.r.nombre_ruta || '').localeCompare(String(y.s.r.nombre_ruta || ''), 'es', { numeric: true })));
+  return { filas, tot: filas.reduce((t, f) => aaSigSumar_(t, f), aaSigVacio_('TOT', 'Total')) };
 }
 
 /* ---------- Dibujo ---------- */
 function aaPintar_(encuadrar) {
-  const A = state.aa, D = A.datos[A.area];
-  aaPintarEscenarios_();
-  if (!D) return;
-  aaPintarMapa_(D);
-  aaPintarLado_();
-  if (encuadrar) aaEncuadrarArea_();
-}
-function aaPintarEscenarios_() {
   const A = state.aa;
-  document.querySelectorAll('#aa-esc [data-aa-esc]').forEach(b => b.classList.toggle('on', !!A.esc[b.dataset.aaEsc]));
+  document.querySelectorAll('#aa-esc [data-aa-esc]').forEach(b => b.classList.toggle('on', b.dataset.aaEsc === A.esc));
+  aaPintarMapa_();
+  aaPintarLado_();
+  if (encuadrar) aaEncuadrar_();
 }
+/** Áreas del alcance que ya tienen datos. */
+function aaDatosAlcance_() { const A = state.aa; return aaAreasAlcance_(A.alc).map(h => A.datos[String(h.id_area)]).filter(Boolean); }
 
-/** Capa Leaflet de una geometría (línea, área o punto) con el patrón del escenario. */
-function aaCapa_(g, esc, color, peso, opac, pane, relleno, interactiva) {
-  return L.geoJSON(g, {
-    pane, interactive: interactiva !== false,
-    style: { color, weight: peso, opacity: opac, dashArray: AA_DASH[esc] || null, fillColor: color, fillOpacity: relleno || 0, lineCap: 'round' },
-    pointToLayer: (f, ll) => L.circleMarker(ll, { pane, radius: 6, color: '#fff', weight: 2, fillColor: color, fillOpacity: 0.95 }),
+function aaPintarMapa_() {
+  const A = state.aa, M = A.capasMapa; if (!M) return;
+  ['mascara', 'sect', 'plan', 'sin', 'act', 'halo'].forEach(k => M[k].clearLayers());
+  A.capaRuta = {}; A.rutaIdx = {}; A.latiendo = null; A.popRuta = null;
+  const Ds = aaDatosAlcance_(), E = A.esc, col = AA_ESC_COLOR[E];
+  // Gris fuera de lo que se mira (un hueco por cada sector de las áreas; sin sectores, sus comunas) + borde de los sectores
+  const aLL = an => an.map(p => [p[1], p[0]]), huecos = [];
+  Ds.forEach(D => {
+    const antes = huecos.length;
+    (D.sectores || []).forEach(ft => poligonosDeGeometria_(ft.geometry).forEach(p => { if (p && p[0]) huecos.push(aLL(p[0])); }));
+    if (huecos.length === antes) D.limites.forEach(c => (c._polys || []).forEach(p => { if (p && p[0]) huecos.push(aLL(p[0])); }));
+    if (A.ver.sect) (D.sectores || []).forEach(ft => L.geoJSON(ft.geometry, { pane: 'aaSect', interactive: false,
+      style: { color: '#0284C7', weight: 1.4, opacity: 0.65, fill: false, dashArray: '4,4' } }).addTo(M.sect));
   });
-}
-function aaFigTxt_(x) { return x.fig === 'ruta' ? 'Ruta · ' + aaNum_(x.km, 1) + ' km' : x.fig === 'area' ? 'Área' : 'Punto'; }
-function aaPopupItem_(x) {
-  return '<div class="popup-title"><span class="aa-sw" style="background:' + colorSeguro_(x.color) + '"></span>' + escapeHtml_(x.inst) +
-      ' <span class="aa-pop-esc">(' + escapeHtml_(aaEscIco_(x.esc) + ' ' + nombreEscenario_(x.esc)) + ')</span></div>' +
-    '<div class="popup-row">🏷️ ' + escapeHtml_(aTitulo_(x.tipo || 'Sin tipo')) + ' · ' + escapeHtml_(aaFigTxt_(x)) + '</div>' +
-    '<div class="popup-row">🏘️ Comuna: <b>' + escapeHtml_(x.comuna || '—') + '</b>' + (x.enArea ? '' : ' <small>(otra área)</small>') + '</div>' +
-    (x.desc ? '<div class="popup-row" style="margin-top:4px;">' + escapeHtml_(x.desc) + '</div>' : '') +
-    (x.recClave ? '<div class="popup-row">🔗 Recurso asociado: <b>' + escapeHtml_(x.recClave) + '</b>' +
-      (x.rec ? ' · ' + escapeHtml_(aTitulo_(x.rec.tipo_recurso || '')) + (x.rec.empresa ? ' · ' + escapeHtml_(x.rec.empresa) : '') : '') + '</div>' : '') +
-    (x.comunaId ? '<div class="popup-actions"><button class="popup-btn" data-aa-ir="' + escapeHtml_(x.comunaId) + '">📍 Abrir en el Planificador de ' + escapeHtml_(x.comuna) + '</button></div>' : '');
-}
-function aaPopupSigei_(s) {
-  const r = s.r;
-  return '<div class="popup-title"><span class="aa-sw" style="background:' + colorSeguro_(AA_COLOR_SIGEI) + '"></span>🚓 Ruta SIGEI</div>' +
-    '<div class="popup-row"><b>' + escapeHtml_(r.nombre_ruta || r.alias || r.id) + '</b>' + (r.alias && r.nombre_ruta ? ' · ' + escapeHtml_(r.alias) : '') + '</div>' +
-    '<div class="popup-row">🏘️ ' + escapeHtml_(r.comuna || '—') + ' · Sector: ' + escapeHtml_(r.sector || '—') + '</div>' +
-    '<div class="popup-row">📏 ' + escapeHtml_(aaNum_(s.km, 1)) + ' km · ' + escapeHtml_(aTitulo_(r.tipo_recurso || r.actividad || '—')) +
-      (r.tipo_movil ? ' · ' + escapeHtml_(r.tipo_movil) : '') + '</div>' +
-    (r.empresa ? '<div class="popup-row">🏢 ' + escapeHtml_(r.empresa) + '</div>' : '');
-}
-function aaPopupRecurso_(r, conRuta) {
-  return '<div class="popup-title"><span class="aa-sw" style="background:' + colorSeguro_(colorTipoModoCmpc_(r.tipo_recurso)) + '"></span>' +
-      escapeHtml_(r.clave_radial || r.codigo_ref || 'Recurso') + '</div>' +
-    '<div class="popup-row">' + escapeHtml_(aTitulo_(r.tipo_recurso || '')) + (r.codigo_ref ? ' · ' + escapeHtml_(r.codigo_ref) : '') + '</div>' +
-    '<div class="popup-row">🏘️ ' + escapeHtml_(r.comuna || '—') + ' · Sector: ' + escapeHtml_(r.sector || '—') + '</div>' +
-    (r.empresa ? '<div class="popup-row">🏢 ' + escapeHtml_(r.empresa) + '</div>' : '') +
-    '<div class="popup-row" style="margin-top:4px;">' + (conRuta ? '🟢 Con ruta en el escenario Normal' : '🔴 Sin ruta en el escenario Normal') + '</div>';
-}
-
-function aaPintarMapa_(D) {
-  const A = state.aa, M = A.capasMapa;
-  Object.values(M).forEach(g => g.clearLayers());
-  const escOn = e => !!A.esc[e];
-  // Gris fuera del área (polígono del mundo con un hueco por cada sector del área; sin sectores, la unión de las comunas)
-  const aLL = an => an.map(p => [p[1], p[0]]);
-  let huecos = [];
-  (D.sectores || []).forEach(ft => poligonosDeGeometria_(ft.geometry).forEach(p => { if (p && p[0]) huecos.push(aLL(p[0])); }));
-  if (!huecos.length) D.limites.forEach(c => poligonosDeGeometria_(dgGeom_(c.geometry)).forEach(p => { if (p && p[0]) huecos.push(aLL(p[0])); }));
   if (huecos.length) {
     const mundo = [[-89, -179.9], [-89, 179.9], [89, 179.9], [89, -179.9]];
-    L.polygon([mundo, ...huecos], { pane: 'aaMascara', interactive: false, stroke: false, fillColor: '#475569', fillOpacity: 0.25 }).addTo(M.mascara);
-    (D.sectores || []).forEach(ft => L.geoJSON(ft.geometry, { pane: 'aaMascara', interactive: false,
-      style: { color: '#0284C7', weight: 1.6, opacity: 0.7, fill: false } }).addTo(M.mascara));
+    L.polygon([mundo, ...huecos], { pane: 'aaMascara', interactive: false, stroke: false, fillColor: '#475569', fillOpacity: 0.22 }).addTo(M.mascara);
   }
-  // 🏘️ Comunas del área: un color por comuna y su nombre
-  if (A.capas.comunas) D.limites.slice().sort((a, b) => String(a.comuna).localeCompare(String(b.comuna), 'es')).forEach((c, i) => {
-    const g = dgGeom_(c.geometry); if (!g) return;
-    const color = AA_COLOR_COMUNAS[i % AA_COLOR_COMUNAS.length];
-    const capa = L.geoJSON(g, { pane: 'aaComunas', interactive: false, style: { color, weight: 1.3, opacity: 0.8, dashArray: '5,6', fillColor: color, fillOpacity: 0.05 } }).addTo(M.comunas);
-    try {
-      L.marker(capa.getBounds().getCenter(), { pane: 'aaComunas', interactive: false, keyboard: false,
-        icon: L.divIcon({ className: 'aa-comuna-etq', html: '<span>' + escapeHtml_(aTitulo_(c.comuna)) + '</span>', iconSize: [0, 0] }) }).addTo(M.comunas);   // xss-ok: el nombre va con escapeHtml_; M.comunas es la capa
-    } catch (e) {}
-  });
-  // 🏛️ Otras instituciones (color de la institución, más tenue)
-  if (A.capas.otras) D.items.filter(x => x.enArea && !x.cmpc && !x.interno && escOn(x.esc)).forEach(x =>
-    aaCapa_(x.g, x.esc, x.color, 2.4, 0.65, 'aaOtras', 0.1).bindPopup(aaPopupItem_(x)).addTo(M.otras));   // xss-ok: aaPopupItem_ escapa por dentro; x.g es la geometría
-  // 🌲 CMPC por tipo de recurso. Con «Rutas de recursos internos» encendida, las rutas asociadas a un recurso se dibujan allí (no dos veces).
-  if (A.capas.cmpc) D.items.filter(x => x.enArea && x.cmpc && escOn(x.esc) && !A.tiposOff[aaTipoK_(x.tipo)] && !(A.capas.recint && x.interno))
-    .forEach(x => {
-      const c = colorTipoModoCmpc_(x.tipo);
-      aaCapa_(x.g, x.esc, c, 3.4, 0.92, 'aaCmpc', 0.14).bindPopup(aaPopupItem_(x))   // xss-ok: aaPopupItem_ escapa por dentro; x.g es la geometría
-        .bindTooltip(escapeHtml_(aTitulo_(x.tipo || 'CMPC') + (x.km ? ' · ' + aaNum_(x.km, 1) + ' km' : '')), { sticky: true, direction: 'top', className: 'ruta-hover-tip', opacity: 1 })
-        .addTo(M.cmpc);
+  // Otras rutas del plan de este escenario (CMPC e instituciones), apagada al inicio
+  if (A.ver.plan) Ds.forEach(D => D.items.filter(x => x.esc === E).forEach(x =>
+    L.geoJSON(x.g, { pane: 'aaPlan', style: { color: x.color, weight: 2, opacity: 0.55, lineCap: 'round' } })
+      .bindTooltip(escapeHtml_(x.inst + ' · ' + aTitulo_(x.tipo || 'Sin tipo') + ' · ' + x.comuna), { sticky: true, direction: 'top', className: 'ruta-hover-tip', opacity: 1 })
+      .addTo(M.plan)));
+  // 🚓 Rutas SIGEI: activada en el escenario (color del escenario, con borde blanco) o sin activar (gris punteado)
+  Ds.forEach(D => {
+    const act = aaSigeiActivas_(D);
+    D.sigei.forEach(s => {
+      const id = String(s.r.id), on = !!(act[s.r.id] && act[s.r.id].act[E]);
+      A.rutaIdx[id] = { s, D };
+      if ((on ? !A.ver.act : !A.ver.sin) && !A.fijas.has(id)) return;   // fijas = recién sacadas del copamiento: siguen a la vista
+      const tip = escapeHtml_((on ? '✅ ' : '⚪ ') + (s.r.nombre_ruta || s.r.alias || 'Ruta SIGEI') + ' · ' + aaNum_(s.km, 1) + ' km');
+      if (on) L.geoJSON(s.g, { pane: 'aaAct', interactive: false, style: { color: '#FFFFFF', weight: 7.5, opacity: 0.9, lineCap: 'round' } }).addTo(M.act);
+      const capa = L.geoJSON(s.g, { pane: on ? 'aaAct' : 'aaSin',
+        style: on ? { color: col, weight: 4.5, opacity: 1, lineCap: 'round' } : { color: AA_COLOR_SIN, weight: 2.6, opacity: 0.9, dashArray: '6,6', lineCap: 'round' } })
+        .bindPopup(() => aaPopupSigei_(id), { maxWidth: 320 })
+        .bindTooltip(tip, { sticky: true, direction: 'top', className: 'ruta-hover-tip', opacity: 1 })   // xss-ok: tip ya viene con escapeHtml_
+        .on('mouseover', () => aaLatirRuta_(id))
+        .on('mouseout', () => aaQuitarLatido_(id))
+        .on('popupopen', () => { A.popRuta = id; aaLatirRuta_(id); })
+        .addTo(on ? M.act : M.sin);
+      A.capaRuta[id] = capa;
     });
-  // 🔗 Rutas de recursos internos: borde blanco + color del tipo del recurso, con su clave radial al pasar el mouse
-  if (A.capas.recint) D.items.filter(x => x.interno && escOn(x.esc) && !A.tiposOff[aaTipoK_(x.rec.tipo_recurso || x.tipo)]).forEach(x => {
-    const c = colorTipoModoCmpc_(x.rec.tipo_recurso || x.tipo);
-    aaCapa_(x.g, null, '#FFFFFF', 7, 0.85, 'aaRecint', 0, false).addTo(M.recint);
-    aaCapa_(x.g, x.esc, c, 4, 1, 'aaRecint').bindPopup(aaPopupItem_(x))   // xss-ok: aaPopupItem_ escapa por dentro; x.g es la geometría
-      .bindTooltip(escapeHtml_((x.recClave || 'Recurso') + ' · ' + aTitulo_(x.rec.tipo_recurso || x.tipo || '') + ' · ' + aaNum_(x.km, 1) + ' km'), { sticky: true, direction: 'top', className: 'ruta-hover-tip', opacity: 1 })
-      .addTo(M.recint);
   });
-  // 🚓 Rutas SIGEI (no dependen del escenario)
-  if (A.capas.sigei) D.sigei.forEach(s => {
-    aaCapa_(s.g, null, AA_COLOR_SIGEI, 2.6, 0.85, 'aaSigei').bindPopup(aaPopupSigei_(s))   // xss-ok: aaPopupSigei_ escapa por dentro; s.g es la geometría
-      .bindTooltip(escapeHtml_('🚓 ' + (s.r.nombre_ruta || s.r.alias || 'Ruta SIGEI') + ' · ' + aaNum_(s.km, 1) + ' km'), { sticky: true, direction: 'top', className: 'ruta-hover-tip', opacity: 1 })
-      .addTo(M.sigei);
-  });
-  // 📍 Recursos (puntos): color del tipo; borde rojo = sin ruta en Normal
-  if (A.capas.recursos) D.recursos.filter(r => r.lat != null && r.lng != null && !A.tiposOff[aaTipoK_(r.tipo_recurso)]).forEach(r => {
-    const conRuta = !!D.rutaNormal[r.id];
-    L.circleMarker([Number(r.lat), Number(r.lng)], { pane: 'aaRecursos', radius: 6.5, color: conRuta ? '#FFFFFF' : '#DC2626', weight: conRuta ? 2 : 3,
-      fillColor: colorTipoModoCmpc_(r.tipo_recurso), fillOpacity: 0.95 })
-      .bindPopup(aaPopupRecurso_(r, conRuta))
-      .bindTooltip(escapeHtml_(r.clave_radial || r.codigo_ref || 'Recurso'), { direction: 'top', className: 'ruta-hover-tip', opacity: 1 })
-      .addTo(M.recursos);
-  });
+  aaPintarFundos_();
 }
 
-function aaEncuadrarArea_() {
-  const A = state.aa, D = A.datos[A.area]; if (!A.mapa || !D) return;
+/** 💓 Ruta seleccionada que late: halo ancho + la ruta encima (pane aaHalo, sin clics: el mouse sigue sobre la ruta de abajo).
+ *  Activada = color del escenario; sin activar = gris oscuro. Una sola a la vez; la de la ventana abierta sigue latiendo. */
+function aaLatirRuta_(id) {
+  const A = state.aa, M = A.capasMapa, x = A.rutaIdx[id]; if (!M || !x) return;
+  if (A.latiendo === id) return;
+  M.halo.clearLayers(); A.latiendo = id;
+  const a = (aaSigeiActivas_(x.D)[x.s.r.id] || { act: {} }).act, col = a[A.esc] ? AA_ESC_COLOR[A.esc] : '#475569';
+  L.geoJSON(x.s.g, { pane: 'aaHalo', interactive: false,
+    style: { color: col, weight: 14, opacity: 0.5, lineCap: 'round', lineJoin: 'round', className: 'aa-latido-halo' } }).addTo(M.halo);
+  L.geoJSON(x.s.g, { pane: 'aaHalo', interactive: false,
+    style: { color: col, weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round', className: 'aa-latido' } }).addTo(M.halo);
+}
+/** Deja de latir (si se indica id, solo si es esa); vuelve a la de la ventana abierta, si hay. */
+function aaQuitarLatido_(id) {
+  const A = state.aa, M = A.capasMapa; if (!M) return;
+  if (id && (A.latiendo !== id || A.popRuta === id)) return;
+  M.halo.clearLayers(); A.latiendo = null;
+  if (A.popRuta) aaLatirRuta_(A.popRuta);
+}
+
+function aaPopupSigei_(id) {
+  const A = state.aa, x = A.rutaIdx[id]; if (!x) return '';
+  const r = x.s.r, a = (aaSigeiActivas_(x.D)[r.id] || { act: {} }).act, faltan = AA_ESC.filter(([e]) => !a[e]).length;
+  const comunas = aaComunasDeRuta_(x.D, x.s);
+  return '<div class="popup-title">🚓 ' + escapeHtml_(r.nombre_ruta || r.alias || r.id) + '</div>' +
+    '<div class="popup-row">🧭 ' + escapeHtml_(aTitulo_(x.D.h.area)) + ' · 🧩 Sector: ' + escapeHtml_(r.sector || '—') + '</div>' +
+    '<div class="popup-row">🏘️ ' + escapeHtml_(comunas.length ? comunas.map(c => c.comuna).join(', ') : (r.comuna || '—')) + ' · 📏 ' + escapeHtml_(aaNum_(x.s.km, 1)) + ' km</div>' +
+    '<div class="popup-row">' + escapeHtml_(aTitulo_(r.tipo_recurso || r.actividad || '—')) + (r.empresa ? ' · 🏢 ' + escapeHtml_(r.empresa) : '') + '</div>' +
+    '<div class="aa-pop-est">' + AA_ESC.map(([e, i]) => '<span class="' + (a[e] ? 'si' : 'no') + '">' + i + ' ' + escapeHtml_(nombreEscenario_(e)) + ': <b>' + (a[e] ? 'activada' : 'no') + '</b></span>').join('') + '</div>' +   // xss-ok: textos constantes; el nombre del escenario va con escapeHtml_
+    '<div class="popup-actions">' +
+      (faltan ? '<button class="popup-btn" data-aa-sumar="' + escapeHtml_(id) + '">⏫ Sumar al copamiento</button>' : '') +
+      (faltan < AA_ESC.length ? '<button class="popup-btn aa-pop-sacar" data-aa-sacar="' + escapeHtml_(id) + '">⏬ Sacar del copamiento</button>' : '') +
+      (comunas[0] ? '<button class="popup-btn" data-aa-ir="' + escapeHtml_(comunas[0].slug) + '">📍 Abrir ' + escapeHtml_(comunas[0].comuna) + ' en el Planificador</button>' : '') +
+    '</div>';
+}
+
+function aaEncuadrar_() {
+  const A = state.aa; if (!A.mapa) return;
   let b = null;
   const sumar = g => { try { const lb = L.geoJSON(g).getBounds(); if (lb.isValid()) b = b ? b.extend(lb) : lb; } catch (e) {} };
-  (D.sectores || []).forEach(ft => sumar(ft.geometry));
-  if (!b) D.limites.forEach(c => sumar(dgGeom_(c.geometry)));
+  aaDatosAlcance_().forEach(D => {
+    if ((D.sectores || []).length) D.sectores.forEach(ft => sumar(ft.geometry));
+    else D.limites.forEach(c => sumar(dgGeom_(c.geometry)));
+  });
   if (b && b.isValid()) A.mapa.fitBounds(b, { padding: [30, 30] });
 }
-function aaEncuadrarComuna_(slug) {
-  const A = state.aa, D = A.datos[A.area]; if (!A.mapa || !D) return;
-  const c = D.limites.find(x => x.id === slug), g = c && dgGeom_(c.geometry);
-  if (!g) { mostrarToast_('Esta comuna no tiene límite cargado.'); return; }
-  try { A.mapa.fitBounds(L.geoJSON(g).getBounds(), { padding: [30, 30] }); } catch (e) {}
+function aaEncuadrarSector_(v) {
+  const A = state.aa, [idArea, k] = String(v).split('|'), D = A.datos[idArea]; if (!D) return;
+  let b = null;
+  D.sigei.filter(s => (areaClave_(String(s.r.sector || '').trim()) || 'SIN') === k).forEach(s => {
+    try { const lb = L.geoJSON(s.g).getBounds(); if (lb.isValid()) b = b ? b.extend(lb) : lb; } catch (e) {}
+  });
+  if (b) A.mapa.fitBounds(b, { padding: [40, 40], maxZoom: 13 });
+}
+/** Punto en la mitad del recorrido (sobre la línea, para abrir la ventana encima de la ruta). */
+function aaPuntoMedio_(g) { const p = aaMuestras_(aaPartes_(g), 3)[1]; return p ? L.latLng(p[1], p[0]) : null; }
+function aaEnfocarRuta_(id) {
+  const A = state.aa, x = A.rutaIdx[id]; if (!x) return;
+  let centro = null;
+  try { const b = L.geoJSON(x.s.g).getBounds(); A.mapa.fitBounds(b, { padding: [50, 50], maxZoom: 14 }); centro = aaPuntoMedio_(x.s.g) || b.getCenter(); } catch (e) {}
+  const capa = A.capaRuta[id];
+  setTimeout(() => {
+    if (!centro) return;
+    if (capa) capa.openPopup(centro);
+    else L.popup({ maxWidth: 320 }).setLatLng(centro).setContent(aaPopupSigei_(id)).openOn(A.mapa);   // xss-ok: aaPopupSigei_ escapa por dentro
+  }, 350);
 }
 
-/* ---------- Panel lateral ---------- */
-/** Tipos de recurso de CMPC (rutas en los escenarios encendidos + recursos internos), en el orden del sistema. */
-function aaTiposCmpc_(D) {
-  const A = state.aa, t = {};
-  const sumar = (tipo, km, ruta) => {
-    const k = aaTipoK_(tipo), e = t[k] = t[k] || { k, nombre: tipo || 'Sin tipo', rutas: 0, km: 0 };
-    if (ruta) { e.rutas++; e.km += km; }
-  };
-  D.items.forEach(x => {
-    if (!A.esc[x.esc]) return;
-    if (x.interno) sumar(x.rec.tipo_recurso || x.tipo, x.km, true);
-    else if (x.enArea && x.cmpc) sumar(x.tipo, x.km, x.fig === 'ruta');
-  });
-  D.recursos.forEach(r => sumar(r.tipo_recurso, 0, false));
-  return Object.values(t).sort((a, b) => compararTipoRecurso_(a.nombre, b.nombre));
+/* ---------- Panel lateral (simple) ---------- */
+/** Cuenta de un conjunto de rutas para el escenario E: total, activadas, sin activar. */
+function aaCuentaEsc_(rutas, E) {
+  const c = { total: 0, km: 0, act: 0, kmAct: 0, sin: 0 };
+  rutas.forEach(({ s, a }) => { c.total++; c.km += s.km; if (a && a.act[E]) { c.act++; c.kmAct += s.km; } else c.sin++; });
+  return c;
 }
-/** Totales de un escenario: rutas (n, km) de CMPC, de recursos internos y de otras instituciones, + puntos y áreas. */
-function aaResumenEsc_(D, esc) {
-  const it = D.items.filter(x => x.esc === esc);
-  const suma = l => ({ n: l.length, km: l.reduce((s, x) => s + x.km, 0) });
-  return {
-    cmpc: suma(it.filter(x => x.enArea && x.cmpc && x.fig === 'ruta')),
-    recint: suma(it.filter(x => x.interno)),
-    otras: suma(it.filter(x => x.enArea && !x.cmpc && x.fig === 'ruta')),
-    otrasFig: it.filter(x => x.enArea && x.fig !== 'ruta').length,
-  };
+function aaRutasDe_(D) { const act = aaSigeiActivas_(D); return D.sigei.map(s => ({ s, a: act[s.r.id] || { act: {} }, D })); }
+function aaMiniBarra_(c) {
+  const p = c.total ? Math.round(c.act * 100 / c.total) : 0;
+  return '<span class="aa-mini" title="' + escapeHtml_(p + ' % activadas') + '"><em style="width:' + escapeHtml_(String(p)) + '%;background:' + colorSeguro_(AA_ESC_COLOR[state.aa.esc]) + '"></em></span>';   // xss-ok: número y color escapados
 }
-function aaCopChips_(cop) {
-  return '<span class="v" title="Normal">🟢 ' + escapeHtml_(aaPct_(cop.Verde)) + '</span><span class="a" title="Alerta Amarilla">🟡 ' + escapeHtml_(aaPct_(cop.Amarilla)) +
-    '</span><span class="r" title="Alerta Roja">🔴 ' + escapeHtml_(aaPct_(cop.Roja)) + '</span>';
+function aaFilaRes_(etq, c, accion, v, clase) {
+  return '<tr class="' + escapeHtml_(clase || '') + (accion ? ' aa-clic' : '') + '"' + (accion ? ' data-aa-accion="' + escapeHtml_(accion) + '" data-v="' + escapeHtml_(v) + '"' : '') + '>' +   // xss-ok: atributos escapados
+    '<td>' + etq + '</td><td class="num">' + escapeHtml_(aaNum_(c.total)) + '</td><td class="num aa-n-act"><b>' + escapeHtml_(aaNum_(c.act)) + '</b></td>' +   // xss-ok: etq se arma con escapeHtml_ en quien llama
+    '<td class="num aa-n-sin">' + escapeHtml_(aaNum_(c.sin)) + '</td><td>' + aaMiniBarra_(c) + '</td></tr>';   // xss-ok: aaMiniBarra_ escapa por dentro
 }
 
 function aaPintarLado_() {
-  const A = state.aa, D = A.datos[A.area], lado = document.getElementById('aa-lado');
-  if (!lado || !D) return;
-  const h = D.h, escOn = AA_ESC.filter(([e]) => A.esc[e]).map(([e]) => e);
-  // Copamiento del área (SQL 139) y promedio simple de sus comunas
-  let copHtml;
-  if (D.copArea == null) copHtml = '<div class="aa-nota">Calculando el copamiento del área…</div>';
-  else if (D.copArea.error) copHtml = '<div class="aa-nota">Copamiento del área no disponible: ' + escapeHtml_(D.copArea.error) + '</div>';   // xss-ok: condición; el texto va con escapeHtml_
-  else {
-    const c = {}; (D.copArea || []).forEach(k => { c[k.escenario] = k.pct_ameba; });
-    copHtml = '<div class="aa-cop">' + aaCopChips_(c) + '</div><div class="aa-nota">Copamiento sobre la zona de incendios del trienio de todas las comunas del área (mismo cálculo del interruptor ÁREA).</div>';   // xss-ok: aaCopChips_ escapa por dentro
+  const A = state.aa, lado = document.getElementById('aa-lado'); if (!lado || !A.base) return;
+  const E = A.esc, col = AA_ESC_COLOR[E], areas = aaAreasAlcance_(A.alc), Ds = aaDatosAlcance_();
+  const todas = [].concat(...Ds.map(aaRutasDe_)), c = aaCuentaEsc_(todas, E);
+  const faltan = areas.length - Ds.length, errores = A.errores || {};
+  const pct = c.total ? Math.round(c.act * 100 / c.total) : 0;
+  // 1) Lo que se mira y el número del escenario
+  let html = '<div class="aa-bloque"><div class="aa-tit">' + escapeHtml_((aaEsArea_(A.alc) ? '🧭 ' : A.alc === 'todas' ? '🌐 ' : '🏢 ') + aaNombreAlcance_(A.alc)) +
+      '<small>' + escapeHtml_(aaNum_(areas.length)) + ' área(s)' + (faltan ? ' · leyendo ' + escapeHtml_(aaNum_(faltan)) + '…' : '') + '</small></div>' +
+    '<div class="aa-esc-chip" style="border-color:' + colorSeguro_(col) + '">' + escapeHtml_(aaEscTxt_(E)) + '</div>' +   // xss-ok: color con colorSeguro_, texto escapado
+    '<div class="aa-frase">En <b>' + escapeHtml_(nombreEscenario_(E)) + '</b> se activan <b>' + escapeHtml_(aaNum_(c.act)) + '</b> de <b>' + escapeHtml_(aaNum_(c.total)) + '</b> rutas SIGEI.</div>' +
+    '<div class="aa-k2">' +
+      '<label class="aa-k2-c act" style="border-color:' + colorSeguro_(col) + '"><input type="checkbox" data-aa-ver="act"' + (A.ver.act ? ' checked' : '') + '>' +   // xss-ok: color con colorSeguro_
+        '<i style="background:' + colorSeguro_(col) + '"></i><b>' + escapeHtml_(aaNum_(c.act)) + '</b><span>✅ Activadas</span><small>' + escapeHtml_(aaNum_(c.kmAct, 1)) + ' km</small></label>' +
+      '<label class="aa-k2-c sin"><input type="checkbox" data-aa-ver="sin"' + (A.ver.sin ? ' checked' : '') + '>' +
+        '<i class="gris"></i><b>' + escapeHtml_(aaNum_(c.sin)) + '</b><span>⚪ Sin activar</span><small>' + escapeHtml_(aaNum_(c.km - c.kmAct, 1)) + ' km</small></label>' +
+    '</div>' +
+    '<div class="aa-barra-g"><em style="width:' + escapeHtml_(String(pct)) + '%;background:' + colorSeguro_(col) + '"></em></div>' +   // xss-ok: número escapado y color con colorSeguro_
+    '<div class="aa-nota">Activada = la ruta está en el plan de este escenario. Toca una ruta del mapa para ver su estado o sumarla al copamiento.</div></div>';
+  // 2) Desglose: por subgerencia y área (todas / subgerencia) o por sector (un área)
+  let filas = '';
+  if (aaEsArea_(A.alc)) {
+    const D = Ds[0];
+    if (D) aaSigeiResumen_(D).filas.forEach(f => {
+      filas += aaFilaRes_('🧩 ' + escapeHtml_(aTitulo_(f.nombre)), aaCuentaEsc_(f.rutas, E), 'sector', D.h.id_area + '|' + f.k);
+    });
+  } else {
+    const grupos = {};
+    areas.forEach(h => { (grupos[aaSg_(h)] = grupos[aaSg_(h)] || []).push(h); });
+    Object.keys(grupos).sort().forEach(sg => {
+      const lista = grupos[sg].sort((a, b) => String(a.area).localeCompare(String(b.area), 'es'));
+      const rutasSg = [].concat(...lista.map(h => A.datos[String(h.id_area)]).filter(Boolean).map(aaRutasDe_));
+      if (A.alc === 'todas') filas += aaFilaRes_('🏢 <b>Subgerencia ' + escapeHtml_(aTitulo_(sg)) + '</b>', aaCuentaEsc_(rutasSg, E), 'alc', 'sg:' + sg, 'aa-fila-sg');   // xss-ok: aaFilaRes_ escapa los números; el nombre va con escapeHtml_
+      lista.forEach(h => {
+        const D = A.datos[String(h.id_area)], etq = '<span class="aa-ind">🧭 ' + escapeHtml_(aTitulo_(h.area)) + '</span>';
+        if (D) filas += aaFilaRes_(etq, aaCuentaEsc_(aaRutasDe_(D), E), 'alc', 'a:' + h.id_area);
+        else filas += '<tr><td>' + etq + '</td><td colspan="4" class="aa-nota">' + escapeHtml_(errores[String(h.id_area)] ? '⚠️ ' + errores[String(h.id_area)] : 'Leyendo…') + '</td></tr>';   // xss-ok: etq armado con escapeHtml_
+      });
+    });
   }
-  // Resumen por escenario
-  const filasEsc = AA_ESC.map(([e, i]) => {
-    const r = aaResumenEsc_(D, e);
-    return '<tr' + (A.esc[e] ? ' class="on"' : '') + '><td>' + i + ' ' + escapeHtml_(nombreEscenario_(e)) + '</td>' +
-      '<td class="num">' + escapeHtml_(aaNum_(r.cmpc.n)) + ' <small>' + escapeHtml_(aaNum_(r.cmpc.km, 1)) + ' km</small></td>' +
-      '<td class="num">' + escapeHtml_(aaNum_(r.recint.n)) + ' <small>' + escapeHtml_(aaNum_(r.recint.km, 1)) + ' km</small></td>' +
-      '<td class="num">' + escapeHtml_(aaNum_(r.otras.n)) + ' <small>' + escapeHtml_(aaNum_(r.otras.km, 1)) + ' km</small></td></tr>';
-  }).join('');
-  const kmSigei = D.sigei.reduce((s, x) => s + x.km, 0);
-  // Conteos de capas para los escenarios encendidos
-  const vis = x => A.esc[x.esc];
-  const cuenta = {
-    cmpc: D.items.filter(x => vis(x) && x.enArea && x.cmpc && x.fig === 'ruta').length,
-    recint: D.items.filter(x => vis(x) && x.interno).length,
-    sigei: D.sigei.length,
-    otras: D.items.filter(x => vis(x) && x.enArea && !x.cmpc && !x.interno).length,
-    recursos: D.recursos.filter(r => r.lat != null && r.lng != null).length,
-    comunas: D.comunas.length,
-  };
-  // Tipos CMPC
-  const tipos = aaTiposCmpc_(D);
-  // Recursos internos con / sin ruta Normal
-  const sinRuta = D.recursos.filter(r => !D.rutaNormal[r.id]).sort((a, b) => compararTipoRecurso_(a.tipo_recurso, b.tipo_recurso) ||
-    String(a.clave_radial || a.codigo_ref || '').localeCompare(String(b.clave_radial || b.codigo_ref || ''), 'es'));
-  const conRuta = D.recursos.length - sinRuta.length;
-  const verSin = A.sinRutaTodos ? sinRuta : sinRuta.slice(0, 18);
-  // Por comuna
-  const porCom = aaPorComuna_(D);
-  lado.innerHTML =
-    '<div class="aa-bloque"><div class="aa-tit">🧭 ' + escapeHtml_(aTitulo_(h.area)) +
-      '<small>Subgerencia ' + escapeHtml_(aTitulo_(h.subgerencia || '—')) + ' · ' + escapeHtml_(aaNum_(D.comunas.length)) + ' comuna(s) · ' +
-      escapeHtml_(aaNum_(D.recursos.length)) + ' recurso(s) interno(s)</small></div>' + copHtml +   // xss-ok: copHtml ya viene armado con escapeHtml_
-      '<div class="aa-acciones"><button type="button" class="aa-btn" data-aa-accion="encuadrar">🔍 Ver toda el área</button></div></div>' +
-    '<div class="aa-bloque"><b>📊 Rutas por escenario</b><table class="aa-tabla"><thead><tr><th>Escenario</th><th class="num">CMPC</th>' +
-      '<th class="num">Rec. internos</th><th class="num">Otras inst.</th></tr></thead><tbody>' + filasEsc + '</tbody></table>' +   // xss-ok: filasEsc ya viene armado con escapeHtml_
-      '<div class="aa-nota">🚓 Rutas SIGEI del área: <b>' + escapeHtml_(aaNum_(D.sigei.length)) + '</b> · ' + escapeHtml_(aaNum_(kmSigei, 1)) + ' km (no dependen del escenario). ' +
-      'Los escenarios se encienden arriba del mapa; con varios a la vez: Normal línea continua, Amarilla segmentada, Roja punteada.</div></div>' +
-    '<div class="aa-bloque"><b>🗂️ Capas</b>' + (escOn.length ? '' : '<div class="aa-aviso">Enciende al menos un escenario arriba del mapa.</div>') +
-      AA_CAPAS.map(c => '<label class="aa-capa"><input type="checkbox" data-aa-capa="' + escapeHtml_(c.k) + '"' + (A.capas[c.k] ? ' checked' : '') + '>' +   // xss-ok: variable del map; cada valor va con escapeHtml_ / colorSeguro_
-        '<i style="background:' + colorSeguro_(c.color) + '"></i><span>' + escapeHtml_(c.nom) + '</span><em>' + escapeHtml_(aaNum_(cuenta[c.k])) + '</em></label>').join('') +
-      '<div class="aa-nota">Con «Rutas de recursos internos» encendida, las rutas CMPC asociadas a un recurso se dibujan en esa capa (borde blanco), no dos veces.</div></div>' +
-    '<div class="aa-bloque"><b>🌲 CMPC por tipo de recurso</b>' +
-      (tipos.length ? tipos.map(t => '<label class="aa-capa"><input type="checkbox" data-aa-tipo="' + escapeHtml_(t.k) + '"' + (A.tiposOff[t.k] ? '' : ' checked') + '>' +   // xss-ok: variable del map; cada valor va con escapeHtml_ / colorSeguro_
-        '<i style="background:' + colorSeguro_(colorTipoModoCmpc_(t.nombre)) + '"></i><span>' + escapeHtml_(aTitulo_(t.nombre)) + '</span><em>' +
-        escapeHtml_(aaNum_(t.rutas)) + ' ruta' + (t.rutas === 1 ? '' : 's') + ' · ' + escapeHtml_(aaNum_(t.km, 1)) + ' km</em></label>').join('') +
-        '<div class="aa-acciones"><button type="button" class="aa-btn" data-aa-accion="tipos" data-v="todos">Todos</button>' +
-        '<button type="button" class="aa-btn" data-aa-accion="tipos" data-v="ninguno">Ninguno</button></div>'
-        : '<div class="aa-nota">Sin rutas de CMPC en los escenarios encendidos.</div>') + '</div>' +
-    '<div class="aa-bloque"><b>🔗 Recursos internos y su ruta (escenario Normal)</b>' +
-      '<div class="aa-barra"><em style="width:' + escapeHtml_(String(D.recursos.length ? Math.round(conRuta * 100 / D.recursos.length) : 0)) + '%"></em></div>' +
-      '<div class="aa-nota"><b>' + escapeHtml_(aaNum_(conRuta)) + '</b> de ' + escapeHtml_(aaNum_(D.recursos.length)) + ' recursos tienen ruta asociada en el escenario Normal.</div>' +
-      (sinRuta.length ? '<div class="aa-sub">🔴 Sin ruta (' + escapeHtml_(aaNum_(sinRuta.length)) + ')</div><div class="aa-sinruta">' +
-        verSin.map(r => '<span title="' + escapeHtml_(aTitulo_(r.tipo_recurso || '') + ' · ' + (r.comuna || '')) + '">' + escapeHtml_(r.clave_radial || r.codigo_ref || 'Recurso') + '</span>').join('') + '</div>' +
-        (sinRuta.length > 18 ? '<div class="aa-acciones"><button type="button" class="aa-btn" data-aa-accion="sinruta">' + (A.sinRutaTodos ? 'Ver menos' : 'Ver los ' + escapeHtml_(aaNum_(sinRuta.length))) + '</button></div>' : '')
-        : '') +
-      '<div class="aa-nota">La ruta se asocia en el Planificador de la comuna › ✏️ Planificar › Escenario Normal › «Recurso asociado».</div></div>' +
-    '<div class="aa-bloque"><b>🏘️ Por comuna</b><div class="aa-scroll"><table class="aa-tabla"><thead><tr><th>Comuna</th><th class="num" title="Copamiento Normal · Amarilla · Roja">Copamiento N · A · R</th>' +
-      '<th class="num" title="Rutas CMPC Normal · Amarilla · Roja">CMPC N · A · R</th><th class="num">SIGEI</th><th></th></tr></thead><tbody>' +
-      porCom.map(c => '<tr><td>' + escapeHtml_(c.comuna) + '</td>' +   // xss-ok: variable del map; cada valor va con escapeHtml_
-        '<td class="num">' + escapeHtml_([c.cop.Verde, c.cop.Amarilla, c.cop.Roja].map(aaPct_).join(' · ')) + '</td>' +
-        '<td class="num">' + escapeHtml_([c.cmpc.Verde, c.cmpc.Amarilla, c.cmpc.Roja].map(n => aaNum_(n)).join(' · ')) + '</td>' +
-        '<td class="num">' + escapeHtml_(aaNum_(c.sigei)) + '</td>' +
-        '<td class="aa-td-btn"><button type="button" class="aa-btn" data-aa-accion="zoom" data-v="' + escapeHtml_(c.id) + '" title="Acercar el mapa a la comuna">🔍</button>' +
-        '<button type="button" class="aa-btn" data-aa-accion="ir" data-v="' + escapeHtml_(c.id) + '" title="Abrir en el Planificador de Alertas de la comuna">✏️</button></td></tr>').join('') +
-      '</tbody></table></div><div class="aa-nota">Copamiento de cada comuna = el mismo número de Comunas Prioritarias y del Planificador. ✏️ abre el Planificador de la comuna para editar.</div></div>';
+  html += '<div class="aa-bloque"><b>' + escapeHtml_(aaEsArea_(A.alc) ? '🧩 Por sector' : A.alc === 'todas' ? '🏢 Por subgerencia y área' : '🧭 Por área') + '</b>' +
+    '<div class="aa-scroll"><table class="aa-tabla aa-res"><thead><tr><th></th><th class="num">Rutas</th><th class="num">✅ Activadas</th><th class="num">⚪ Sin activar</th><th></th></tr></thead>' +
+    '<tbody>' + (filas || '<tr><td colspan="5" class="aa-nota">Sin rutas SIGEI.</td></tr>') + '</tbody></table></div>' +   // xss-ok: filas armadas con escapeHtml_
+    '<div class="aa-nota">' + escapeHtml_(aaEsArea_(A.alc) ? 'Toca un sector para acercar el mapa.' : 'Toca una subgerencia o un área para mirarla sola.') + '</div></div>';
+  // 3) Lista de rutas: sin activar (para sumarlas) o activadas
+  const esSin = A.lista !== 'act';
+  const lista = todas.filter(x => esSin ? !x.a.act[E] : !!x.a.act[E]).sort((x, y) =>
+    String(x.D.h.area).localeCompare(String(y.D.h.area), 'es') || String(x.s.r.sector || '').localeCompare(String(y.s.r.sector || ''), 'es', { numeric: true }) ||
+    String(x.s.r.nombre_ruta || '').localeCompare(String(y.s.r.nombre_ruta || ''), 'es', { numeric: true }));
+  const ver = A.listaTodas ? lista : lista.slice(0, AA_LISTA_MAX), varias = Ds.length > 1;
+  html += '<div class="aa-bloque"><div class="aa-tabs">' +
+      '<button type="button" class="' + (esSin ? 'on' : '') + '" data-aa-accion="lista" data-v="sin">⚪ Sin activar (' + escapeHtml_(aaNum_(c.sin)) + ')</button>' +
+      '<button type="button" class="' + (esSin ? '' : 'on') + '" data-aa-accion="lista" data-v="act">✅ Activadas (' + escapeHtml_(aaNum_(c.act)) + ')</button></div>' +
+    (ver.length ? '<div class="aa-lista">' + ver.map(x => '<div class="aa-li">' +   // xss-ok: cada valor va con escapeHtml_
+      '<button type="button" class="aa-li-n" data-aa-accion="ruta" data-v="' + escapeHtml_(String(x.s.r.id)) + '"><i style="background:' + colorSeguro_(esSin ? AA_COLOR_SIN : col) + '"></i>' +   // xss-ok: color con colorSeguro_
+        '<b>' + escapeHtml_(x.s.r.nombre_ruta || x.s.r.alias || x.s.r.id) + '</b><small>' +
+        escapeHtml_([varias ? aTitulo_(x.D.h.area) : '', x.s.r.sector ? 'Sector ' + x.s.r.sector : '', aaNum_(x.s.km, 1) + ' km'].filter(Boolean).join(' · ')) + '</small></button>' +
+      (esSin ? '<button type="button" class="aa-btn aa-li-s" data-aa-accion="sumar" data-v="' + escapeHtml_(String(x.s.r.id)) + '" title="Sumar al copamiento">⏫</button>'
+        : '<button type="button" class="aa-btn aa-li-s aa-li-sacar" data-aa-accion="sacar" data-v="' + escapeHtml_(String(x.s.r.id)) + '" title="Sacar del copamiento">⏬</button>') +
+      '</div>').join('') + '</div>' : '<div class="aa-nota">' + escapeHtml_(esSin ? 'Todas las rutas están activadas en este escenario.' : 'Ninguna ruta está activada en este escenario.') + '</div>') +
+    (lista.length > AA_LISTA_MAX ? '<div class="aa-acciones"><button type="button" class="aa-btn" data-aa-accion="lista-todas">' + escapeHtml_(A.listaTodas ? 'Ver menos' : 'Ver las ' + aaNum_(lista.length)) + '</button></div>' : '') +
+    '</div>';
+  // 4) Capas de fondo
+  const capa = (k, txt, extra) => '<label class="aa-capa"><input type="checkbox" data-aa-ver="' + escapeHtml_(k) + '"' + (A.ver[k] ? ' checked' : '') + '><span>' + escapeHtml_(txt) + '</span>' + (extra || '') + '</label>';   // xss-ok: extra es una constante escapada
+  const nFundos = areas.reduce((s, h) => s + ((A.fundos[String(h.id_area)] || []).length), 0);
+  html += '<div class="aa-bloque"><b>🗂️ Capas de fondo</b>' +
+    capa('fundos', '🌲 Fundos CMPC', '<em>' + escapeHtml_(A.ver.fundos ? aaNum_(nFundos) : '') + '</em>') +
+    capa('sect', '🧩 Límites de los sectores') +
+    capa('plan', '🏛️ Otras rutas del plan de este escenario') +
+    '<div class="aa-acciones"><button type="button" class="aa-btn" data-aa-accion="encuadrar">🔍 Ver todo</button></div></div>';
+  lado.innerHTML = html;
 }
 
-/** Filas por comuna del área: copamiento N·A·R, rutas CMPC por escenario y rutas SIGEI. */
-function aaPorComuna_(D) {
-  return D.comunas.map(c => {
-    const copF = D.cop[c.id_comuna] || D.cop[Number(c.id_comuna)] || null;
-    const cmpc = { Verde: 0, Amarilla: 0, Roja: 0 }, kmC = { Verde: 0, Amarilla: 0, Roja: 0 };
-    D.items.forEach(x => { if (x.comunaId === c.id && x.cmpc && x.fig === 'ruta' && cmpc[x.esc] != null) { cmpc[x.esc]++; kmC[x.esc] += x.km; } });
-    const sig = D.sigei.filter(s => Number(s.r.id_comuna) === Number(c.id_comuna));
-    return { id: c.id, comuna: c.comuna, id_comuna: c.id_comuna,
-      cop: copF ? { Verde: copF.pct_verde, Amarilla: copF.pct_amarilla, Roja: copF.pct_roja } : {},
-      cmpc, kmC, sigei: sig.length, kmSigei: sig.reduce((s, x) => s + x.km, 0),
-      recursos: D.recursos.filter(r => Number(r.id_comuna) === Number(c.id_comuna)).length };
+/* ---------- ⏫ Sumar al copamiento desde el mapa ---------- */
+function aaEnAnillo_(p, an) {
+  let d = false;
+  for (let i = 0, j = an.length - 1; i < an.length; j = i++) {
+    const xi = an[i][0], yi = an[i][1], xj = an[j][0], yj = an[j][1];
+    if (((yi > p[1]) !== (yj > p[1])) && (p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi)) d = !d;
+  }
+  return d;
+}
+/** Comunas donde cae la ruta, de mayor a menor parte del recorrido: [{ slug, comuna, pct }]. Sin límites: la comuna del catastro. */
+function aaComunasDeRuta_(D, s) {
+  if (s._comunas) return s._comunas;
+  const pts = aaMuestras_(aaPartes_(s.g), AA_SIG_MUESTRAS), cuenta = {};
+  pts.forEach(p => {
+    const c = D.limites.find(c => c._caja && p[0] >= c._caja[0] && p[0] <= c._caja[2] && p[1] >= c._caja[1] && p[1] <= c._caja[3] &&
+      c._polys.some(pl => pl[0] && aaEnAnillo_(p, pl[0]) && !pl.slice(1).some(hh => aaEnAnillo_(p, hh))));
+    if (c) cuenta[c.id] = (cuenta[c.id] || 0) + 1;
   });
+  let out = Object.keys(cuenta).map(slug => ({ slug, comuna: (D.limites.find(c => c.id === slug) || {}).comuna || slug, pct: Math.round(cuenta[slug] * 100 / pts.length) }))
+    .sort((a, b) => b.pct - a.pct);
+  if (!out.length) {
+    const c = (state.comunas || []).find(x => Number(x.id_comuna) === Number(s.r.id_comuna)) || (state.comunas || []).find(x => areaClave_(x.comuna) === areaClave_(s.r.comuna));
+    if (c) out = [{ slug: c.id, comuna: c.comuna, pct: null }];
+  }
+  s._comunas = out;
+  return out;
+}
+
+async function aaAbrirSumar_(id) {
+  const A = state.aa, x = A.rutaIdx[id]; if (!x) return;
+  A.mapa.closePopup();
+  const r = x.s.r, a = (aaSigeiActivas_(x.D)[r.id] || { act: {} }).act, comunas = aaComunasDeRuta_(x.D, x.s);
+  if (!comunas.length) { mostrarToast_('No se pudo saber en qué comuna cae esta ruta.'); return; }
+  if (!(state.instituciones || []).length) {
+    const { data } = await supabaseClient.from('instituciones').select('id, nombre').order('nombre');
+    state.instituciones = data || [];
+  }
+  let m = document.getElementById('aa-sum-modal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'aa-sum-modal'; m.className = 'aa-modal';
+    document.getElementById('alertasarea-panel').appendChild(m);
+    m.addEventListener('click', e => {
+      if (e.target === m || e.target.closest('[data-aa-sum="cerrar"]')) { m.classList.remove('show'); return; }
+      if (e.target.closest('[data-aa-sum="ok"]')) aaConfirmarSumar_();
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && m.classList.contains('show')) m.classList.remove('show'); });
+  }
+  A.sumando = id;
+  const iE = AA_ESC.findIndex(([e]) => e === A.esc);
+  m.innerHTML = '<div class="aa-modal-caja aa-modal-chica"><div class="aa-modal-h"><b>⏫ Sumar al copamiento</b>' +
+      '<button type="button" class="aa-btn aa-modal-x" data-aa-sum="cerrar" title="Cerrar (Esc)">✕</button></div>' +
+    '<div class="aa-modal-cuerpo aa-form">' +
+      '<div class="aa-sum-ruta">🚓 <b>' + escapeHtml_(r.nombre_ruta || r.alias || r.id) + '</b><small>' +
+        escapeHtml_([aTitulo_(x.D.h.area), r.sector ? 'Sector ' + r.sector : '', aaNum_(x.s.km, 1) + ' km'].filter(Boolean).join(' · ')) + '</small></div>' +
+      '<label>🏘️ Comuna<select id="aa-sum-comuna">' + comunas.map(c => '<option value="' + escapeHtml_(c.slug) + '">' +   // xss-ok: cada valor va con escapeHtml_
+        escapeHtml_(c.comuna + (c.pct != null ? ' · ' + c.pct + ' % del recorrido' : '')) + '</option>').join('') + '</select>' +
+        '<small>Se propone la comuna donde cae la mayor parte de la ruta.</small></label>' +
+      '<label>🏛️ Institución<select id="aa-sum-inst"></select></label>' +
+      '<label>🏷️ Tipo de recurso<select id="aa-sum-tipo"></select></label>' +
+      '<div class="aa-sum-esc"><span>Escenarios</span>' + AA_ESC.map(([e, i], k) => {   // xss-ok: cada valor va con escapeHtml_
+        const ya = !!a[e];
+        return '<label class="' + (ya ? 'ya' : '') + '"><input type="checkbox" data-aa-sum-esc="' + escapeHtml_(e) + '"' + (ya ? ' checked disabled' : (k >= iE ? ' checked' : '')) + '>' +
+          i + ' ' + escapeHtml_(nombreEscenario_(e)) + (ya ? ' <small>(ya está)</small>' : '') + '</label>';
+      }).join('') + '</div>' +
+      '<div class="aa-sum-err" id="aa-sum-err"></div>' +
+      '<div class="aa-acciones aa-sum-acc"><button type="button" class="aa-btn" data-aa-sum="cerrar">Cancelar</button>' +
+        '<button type="button" class="turnos-btn aa-sum-ok" data-aa-sum="ok" id="aa-sum-ok">⏫ Sumar al copamiento</button></div>' +
+    '</div></div>';
+  // Institución: CMPC por defecto; si la ruta declara otra empresa que existe como institución, esa (igual que js/19)
+  const fInst = document.getElementById('aa-sum-inst');
+  (state.instituciones || []).forEach(i => { const o = document.createElement('option'); o.value = i.id; o.textContent = i.nombre; fInst.appendChild(o); });
+  const cmpc = (state.instituciones || []).find(i => String(i.nombre).toUpperCase().indexOf('CMPC') !== -1);
+  if (cmpc) fInst.value = cmpc.id;
+  const emp = String(r.empresa || '').trim().toUpperCase();
+  const igual = emp && (state.instituciones || []).find(i => String(i.nombre).toUpperCase().indexOf(emp) !== -1);
+  if (igual) fInst.value = igual.id;
+  const fTipo = document.getElementById('aa-sum-tipo');
+  poblarSelectTiposRecurso_(fTipo, r.tipo_recurso || null);
+  cargarTiposRecurso_().then(() => poblarSelectTiposRecurso_(fTipo, r.tipo_recurso || null)).catch(() => {});
+  m.classList.add('show');
+}
+
+/* ---------- ⏬ Sacar del copamiento (13-12-2026, v2) ----------
+ * Saca SOLO la ruta SIGEI elegida, por escenario: elimina sus COPIAS en el plan (las sumadas con su nombre, «Ruta de patrullaje: …»).
+ * Antes simula el resultado (aaPlanSacar_): una copia cuya eliminación cambiaría el estado de OTRA ruta SIGEI (copia editada / unida que
+ * también la cubre) no se elimina y se dice cuáles se quitarían. Nunca se eliminan rutas de otros recursos que solo pasan por el mismo camino.
+ * Cada eliminación queda en la papelera del Planificador (js/26, 7 días) y se puede deshacer. */
+const AA_SAC_MIN = 0.15;
+
+/** Líneas planificadas que activan la ruta, por escenario: { Verde: [{ x, por, cubre, sobre }], … } (cubre / sobre en 0..1). */
+function aaLineasDeRuta_(D, s) {
+  aaSigeiActivas_(D);   // deja _partes / _caja en cada línea
+  const partes = aaPartes_(s.g), caja = aaCaja_(partes), yo = { _partes: partes, _caja: caja };
+  const tLat = AA_SIG_TOL_M / 110540, tLng = AA_SIG_TOL_M / (Math.cos(((caja[1] + caja[3]) / 2) * Math.PI / 180) * 111320);
+  const pts = aaMuestras_(partes, AA_SIG_MUESTRAS), k = areaClave_(s.r.nombre_ruta || s.r.id), out = {};
+  AA_ESC.forEach(([e]) => { out[e] = []; });
+  D.items.forEach(x => {
+    if (x.fig !== 'ruta' || !out[x.esc] || String(x.id).indexOf('ya-') === 0 || !x._caja) return;
+    const porNombre = !!k && aaNombreDesc_(x.desc) === k;
+    const cerca = !(x._caja[2] < caja[0] - tLng || x._caja[0] > caja[2] + tLng || x._caja[3] < caja[1] - tLat || x._caja[1] > caja[3] + tLat);
+    if (!porNombre && !cerca) return;
+    let cubre = 0, sobre = 0;
+    if (cerca && pts.length) {
+      cubre = pts.filter(p => aaCercaDeLinea_(p, x, tLat, tLng)).length / pts.length;
+      const suyos = aaMuestras_(x._partes, AA_SIG_MUESTRAS);
+      sobre = suyos.length ? suyos.filter(p => aaCercaDeLinea_(p, yo, tLat, tLng)).length / suyos.length : 0;
+    }
+    if (porNombre || cubre >= AA_SAC_MIN) out[x.esc].push({ x, por: porNombre ? 'nombre' : 'trazado', cubre, sobre });
+  });
+  AA_ESC.forEach(([e]) => out[e].sort((a, b) => (a.por === 'nombre' ? 0 : 1) - (b.por === 'nombre' ? 0 : 1) || b.cubre - a.cubre));
+  return out;
+}
+
+/** Activación de las rutas del área SIN ciertas líneas del plan (simulación: no toca nada). */
+function aaActivasSin_(D, excluir) {
+  const items = D.items, cache = D.sigAct;
+  D.items = items.filter(i => !excluir.has(String(i.id))); D.sigAct = null;
+  const res = aaSigeiActivas_(D);
+  D.items = items; D.sigAct = cache;
+  return res;
+}
+/** Qué se puede sacar en cada escenario SIN cambiar ninguna otra ruta SIGEI:
+ *  { esc: { copias, libres (ids que se eliminan), bloq: [nombres de otras rutas que se quitarían], queda (sigue activada), porTrazado } }.
+ *  Solo se eliminan COPIAS de esta ruta (las sumadas con su nombre); una copia editada o unida que también cubre otras rutas no se elimina. */
+function aaPlanSacar_(D, s) {
+  const lin = aaLineasDeRuta_(D, s), base = aaSigeiActivas_(D), out = {};
+  const nombre = r => r.nombre_ruta || r.alias || r.id;
+  AA_ESC.forEach(([e]) => {
+    const activa = !!((base[s.r.id] || { act: {} }).act[e]);
+    const copias = lin[e].filter(o => o.por === 'nombre').map(o => String(o.x.id));
+    const otrasQueCambian = ex => { const r = aaActivasSin_(D, ex);
+      return D.sigei.filter(o => o.r.id !== s.r.id && !!((base[o.r.id] || { act: {} }).act[e]) !== !!((r[o.r.id] || { act: {} }).act[e])); };
+    let libres = [], bloq = [];
+    copias.forEach(id => { const c = otrasQueCambian(new Set([id])); if (c.length) bloq = bloq.concat(c.map(o => nombre(o.r))); else libres.push(id); });
+    if (libres.length > 1) { const c = otrasQueCambian(new Set(libres)); if (c.length) { bloq = bloq.concat(c.map(o => nombre(o.r))); libres = []; } }
+    const queda = activa && !!((aaActivasSin_(D, new Set(libres))[s.r.id] || { act: {} }).act[e]);
+    out[e] = { activa, copias, libres, bloq: [...new Set(bloq)], queda, porTrazado: activa && !copias.length };
+  });
+  return out;
+}
+
+function aaAbrirSacar_(id) {
+  const A = state.aa, x = A.rutaIdx[id]; if (!x) return;
+  A.mapa.closePopup();
+  const r = x.s.r, plan = aaPlanSacar_(x.D, x.s);
+  if (!AA_ESC.some(([e]) => plan[e].activa)) { mostrarToast_('Esta ruta no está en el copamiento de ningún escenario.'); return; }
+  let m = document.getElementById('aa-sac-modal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'aa-sac-modal'; m.className = 'aa-modal';
+    document.getElementById('alertasarea-panel').appendChild(m);
+    m.addEventListener('click', e => {
+      if (e.target === m || e.target.closest('[data-aa-sac="cerrar"]')) { m.classList.remove('show'); return; }
+      if (e.target.closest('[data-aa-sac="ok"]')) aaConfirmarSacar_();
+    });
+    m.addEventListener('change', aaContarSacar_);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && m.classList.contains('show')) m.classList.remove('show'); });
+  }
+  A.sacando = id; A.sacPlan = plan;
+  const comunas = [...new Set(x.D.items.filter(i => plan[i.esc] && plan[i.esc].copias.indexOf(String(i.id)) !== -1).map(i => i.comuna).filter(Boolean))];
+  const lista = n => n.length > 3 ? n.slice(0, 3).join(', ') + ' y ' + (n.length - 3) + ' más' : n.join(', ');
+  const fila = (e, ico) => {
+    // Se puede sacar solo si al eliminar sus copias libres la ruta deja de estar activada (si no, no cambiaría nada)
+    const p = plan[e], puede = p.libres.length > 0 && !p.queda;
+    let estado, nota = '';
+    if (!p.activa) estado = 'No está en el copamiento';
+    else if (p.porTrazado) { estado = 'Activada porque otra ruta del plan pasa por el mismo camino';
+      nota = 'No es una copia de esta ruta SIGEI: se revisa en el Planificador de la comuna.'; }
+    else if (puede) estado = 'En el copamiento';
+    else { estado = 'En el copamiento';
+      nota = p.bloq.length
+        ? '⚠️ Su copia en el plan también cubre ' + lista(p.bloq) + ': no se saca para no quitar esas rutas. Recórtala en el Planificador de la comuna.'
+        : '⚠️ Otra ruta del plan pasa por el mismo camino: aunque se saque, seguiría activada. Se revisa en el Planificador de la comuna.'; }
+    return '<label class="aa-sac-e' + (puede ? '' : ' off') + '"><input type="checkbox" data-aa-sac-esc="' + escapeHtml_(e) + '"' +
+      (puede ? (e === A.esc ? ' checked' : '') : ' disabled') + '>' +
+      '<span><b>' + ico + ' ' + escapeHtml_(nombreEscenario_(e)) + '</b><small>' + escapeHtml_(estado) + '</small>' +   // xss-ok: ico es constante de AA_ESC
+      (nota ? '<em class="' + (nota.indexOf('⚠️') === 0 ? 'ojo' : 'info') + '">' + escapeHtml_(nota) + '</em>' : '') + '</span></label>';
+  };
+  m.innerHTML = '<div class="aa-modal-caja aa-modal-chica"><div class="aa-modal-h"><b>⏬ Sacar del copamiento</b>' +
+      '<button type="button" class="aa-btn aa-modal-x" data-aa-sac="cerrar" title="Cerrar (Esc)">✕</button></div>' +
+    '<div class="aa-modal-cuerpo aa-form">' +
+      '<div class="aa-sum-ruta">🚓 <b>' + escapeHtml_(r.nombre_ruta || r.alias || r.id) + '</b><small>' +
+        escapeHtml_(['Ruta SIGEI', aTitulo_(x.D.h.area), r.sector ? 'Sector ' + r.sector : '', aaNum_(x.s.km, 1) + ' km', comunas.length ? 'copamiento de ' + comunas.join(', ') : ''].filter(Boolean).join(' · ')) + '</small></div>' +
+      '<div class="aa-nota">Solo esta ruta deja de contar en el copamiento de los escenarios que marques. Sigue en el mapa, en la capa de rutas SIGEI, y las demás rutas no cambian.</div>' +
+      '<div class="aa-sac-g">' + AA_ESC.map(([e, i]) => fila(e, i)).join('') + '</div>' +   // xss-ok: fila() escapa cada valor
+      '<div class="aa-sum-err" id="aa-sac-err"></div>' +
+      '<div class="aa-acciones aa-sum-acc"><button type="button" class="aa-btn" data-aa-sac="cerrar">Cancelar</button>' +
+        '<button type="button" class="turnos-btn aa-sac-ok" data-aa-sac="ok" id="aa-sac-ok">⏬ Sacar</button></div>' +
+    '</div></div>';
+  aaContarSacar_();
+  m.classList.add('show');
+}
+function aaContarSacar_() {
+  const n = document.querySelectorAll('#aa-sac-modal [data-aa-sac-esc]:checked').length, b = document.getElementById('aa-sac-ok');
+  if (b) { b.disabled = !n; b.textContent = '⏬ Sacar' + (n ? (n === 1 ? ' de 1 escenario' : ' de ' + n + ' escenarios') : ''); }
+}
+
+async function aaConfirmarSacar_() {
+  const A = state.aa, x = A.rutaIdx[A.sacando], plan = A.sacPlan; if (!x || !plan) return;
+  const err = document.getElementById('aa-sac-err'), btn = document.getElementById('aa-sac-ok');
+  err.classList.remove('show');
+  const escs = [...document.querySelectorAll('#aa-sac-modal [data-aa-sac-esc]:checked')].map(c => c.dataset.aaSacEsc).filter(e => plan[e] && !plan[e].queda);
+  const ids = [].concat(...escs.map(e => plan[e].libres));
+  if (!ids.length) return;
+  const r = x.s.r, k = areaClave_(r.nombre_ruta || r.id), quitadas = [], fallos = [];
+  btn.disabled = true;
+  try {
+    for (const id of ids) {
+      const it = x.D.items.find(i => String(i.id) === id); if (!it) continue;
+      btn.textContent = 'Sacando de ' + nombreEscenario_(it.esc) + '…';
+      // .select('*') = filas realmente borradas (un DELETE que el RLS no deja responde éxito con cero filas)
+      const { data, error } = await supabaseClient.from('planificacion_recursos').delete().eq('id', id).select('*');
+      if (error) { fallos.push(error.message); continue; }
+      if (!data || !data.length) { fallos.push('sin permiso sobre esa línea o ya no existe'); continue; }
+      quitadas.push({ fila: data[0], it });
+    }
+    if (!quitadas.length) { err.textContent = 'No se pudo sacar: ' + (fallos[0] || 'error'); err.classList.add('show'); return; }
+    // Papelera del Planificador (js/26): «🗑️ Recuperar» de esa comuna también las lista
+    const papel = quitadas.map(q => ({ fila: q.fila, eliminada_en: new Date().toISOString(), comuna: q.it.comunaId || null,
+      texto: [q.it.inst, q.it.tipo, q.it.desc].filter(Boolean).join(' · ') || 'Entidad planificada', tipo: q.fila.tipo_geometria || '' }));
+    const idsQ = new Set(quitadas.map(q => String(q.fila.id)));
+    guardarPapelera_(papel.concat(leerPapelera_().filter(p => !idsQ.has(String(p.fila.id)))));
+    // Al día sin volver a leer: fuera las líneas y las marcas «ya estaba» de esa ruta en esos escenarios
+    const hechos = new Set(quitadas.map(q => q.it.esc));
+    x.D.items = x.D.items.filter(i => !idsQ.has(String(i.id)) && !(String(i.id).indexOf('ya-') === 0 && hechos.has(i.esc) && aaNombreDesc_(i.desc) === k));
+    x.D.sigAct = null;
+    A.fijas.add(String(r.id));   // la ruta sacada se sigue dibujando aunque la capa «Sin activar» esté apagada
+    document.getElementById('aa-sac-modal').classList.remove('show');
+    aaPintarMapa_(); aaPintarLado_();
+    const sigue = [...hechos].filter(e => (aaSigeiActivas_(x.D)[r.id] || { act: {} }).act[e]);
+    aaAvisoDeshacerSacar_(x.D, quitadas, '«' + (r.nombre_ruta || r.id) + '» sacada del copamiento en ' + [...hechos].map(e => nombreEscenario_(e)).join(', ') +
+      (sigue.length ? ' · sigue activada en ' + sigue.map(e => nombreEscenario_(e)).join(', ') + ' porque otra ruta del plan pasa por el mismo camino' : '') + (fallos.length ? ' · falló: ' + fallos[0] : ''));
+  } catch (e) {
+    err.textContent = 'No se pudo sacar: ' + (e.message || e); err.classList.add('show');
+  } finally {
+    btn.disabled = false; aaContarSacar_();
+  }
+}
+
+/** Aviso con «↶ Deshacer» (20 s): vuelve a poner las líneas con restaurar_entidad_planificada (SQL 135, mismo id). */
+function aaAvisoDeshacerSacar_(D, quitadas, texto) {
+  let av = document.getElementById('aa-aviso-sacar');
+  if (!av) { av = document.createElement('div'); av.id = 'aa-aviso-sacar'; av.className = 'aa-aviso'; document.body.appendChild(av); }
+  clearTimeout(av._t);
+  av.innerHTML = '<span>⏬ ' + escapeHtml_(texto) + '</span><button type="button" class="aa-aviso-des">↶ Deshacer</button><button type="button" class="aa-aviso-x" title="Cerrar">✕</button>';
+  av.classList.add('show');
+  const [bDes, bCer] = av.querySelectorAll('button');
+  bCer.addEventListener('click', () => av.classList.remove('show'));
+  bDes.addEventListener('click', async () => {
+    bDes.disabled = true; bDes.textContent = 'Recuperando…';
+    const vuelven = [], fallos = [];
+    for (const q of quitadas) {
+      const { error } = await supabaseClient.rpc('restaurar_entidad_planificada', { p_fila: q.fila });
+      if (error) fallos.push(error.message); else vuelven.push(q);
+    }
+    if (vuelven.length) {
+      const idsV = new Set(vuelven.map(q => String(q.fila.id)));
+      guardarPapelera_(leerPapelera_().filter(p => !idsV.has(String(p.fila.id))));
+      vuelven.forEach(q => { delete q.it._partes; delete q.it._caja; D.items.push(q.it); });
+      D.sigAct = null;
+      aaPintarMapa_(); aaPintarLado_();
+    }
+    av.classList.remove('show');
+    mostrarToast_(fallos.length ? '⚠️ No se pudo deshacer todo: ' + fallos[0] : '↶ Ruta devuelta al copamiento.');
+  });
+  av._t = setTimeout(() => av.classList.remove('show'), 20000);
+}
+
+/** Plan de la comuna para el escenario (lo crea si falta, como planEscenarioTraspaso_ de js/19). */
+async function aaPlanEscenario_(planes, slug, esc) {
+  const ya = planes.find(p => p.escenario === esc);
+  if (ya) return { plan: ya };
+  const { data, error } = await supabaseClient.rpc('obtener_o_crear_plan_contingencia', { p_ambito: 'comuna', p_comuna_id: slug, p_area: null, p_escenario: esc });
+  const p = Array.isArray(data) ? data[0] : data;
+  if (error || !p || !p.id) return { error: (error && error.message) || 'no se pudo crear el plan' };
+  const plan = { id: p.id, escenario: esc };
+  planes.push(plan);
+  return { plan };
+}
+
+/** Misma lógica que confirmarTraspasoRuta_ (js/19), con la comuna elegida aquí: una entidad por escenario, sin duplicar (SQL 80) y enlazadas (SQL 68). */
+async function aaConfirmarSumar_() {
+  const A = state.aa, x = A.rutaIdx[A.sumando]; if (!x) return;
+  const err = document.getElementById('aa-sum-err'), btn = document.getElementById('aa-sum-ok');
+  const falla = t => { err.textContent = t; err.classList.add('show'); };
+  err.classList.remove('show');
+  const r = x.s.r, slug = document.getElementById('aa-sum-comuna').value;
+  const escenarios = [...document.querySelectorAll('[data-aa-sum-esc]')].filter(c => c.checked && !c.disabled).map(c => c.dataset.aaSumEsc);
+  if (!escenarios.length) { falla('Marca al menos un escenario.'); return; }
+  const tramos = aaPartes_(x.s.g).filter(t => t && t.length > 1);
+  if (!tramos.length) { falla('La ruta no tiene una geometría de línea válida.'); return; }
+  const instId = document.getElementById('aa-sum-inst').value, tipo = document.getElementById('aa-sum-tipo').value;
+  if (!instId) { falla('Elige la institución.'); return; }
+  const desc = 'Ruta de patrullaje: ' + (r.nombre_ruta || r.id) + (r.sector ? ' · ' + r.sector : '');   // = js/19: aaNombreDesc_ la reconoce
+  const geo = tramos.length > 1 ? { type: 'MultiLineString', coordinates: tramos } : { type: 'LineString', coordinates: tramos[0] };
+  btn.disabled = true;
+  try {
+    const { data: planes, error: ep } = await supabaseClient.from('planes_contingencia').select('id, escenario').eq('ambito', 'comuna').eq('comuna_id', slug);
+    if (ep) { falla('No se pudieron leer los planes: ' + ep.message); return; }
+    const lista = planes || [], creados = [], ya = [], fallos = [];
+    for (const esc of escenarios) {
+      const pe = await aaPlanEscenario_(lista, slug, esc);
+      if (pe.error) { fallos.push(nombreEscenario_(esc) + ': ' + pe.error); continue; }
+      btn.textContent = 'Revisando ' + nombreEscenario_(esc) + '…';
+      const sup = await supabaseClient.rpc('ruta_superpuesta_en_plan', { p_plan_id: pe.plan.id, p_geojson: geo, p_pct: 90 });
+      if (!sup.error && sup.data && sup.data.length) { ya.push(esc); continue; }
+      btn.textContent = 'Sumando en ' + nombreEscenario_(esc) + '…';
+      const { data, error } = await supabaseClient.rpc('crear_linea_planificacion_catalogo', {
+        p_plan_id: pe.plan.id, p_institucion_id: instId, p_tipo_recurso: tipo, p_puntos: tramos[0], p_descripcion: desc });
+      const fila = data && data[0];
+      if (error) { fallos.push(nombreEscenario_(esc) + ': ' + error.message); continue; }
+      if (fila && fila.ok === false) { fallos.push(nombreEscenario_(esc) + ': ' + fila.mensaje); continue; }
+      if (!fila || !fila.id) { fallos.push(nombreEscenario_(esc) + ': respuesta sin identificador.'); continue; }
+      if (tramos.length > 1) {
+        const g2 = await supabaseClient.rpc('actualizar_geometria_multilinea_planificacion', { p_id: fila.id, p_partes: tramos });
+        if (g2.error) fallos.push(nombreEscenario_(esc) + ' (tramos): ' + g2.error.message);
+      }
+      creados.push({ id: fila.id, esc });
+    }
+    if (creados.length > 1) {
+      const vin = await supabaseClient.rpc('vincular_ruta_escenarios', { p_ids: creados.map(c => c.id) });
+      if (vin.error) console.error('vincular_ruta_escenarios:', vin.error);
+    }
+    if (fallos.length && !creados.length) { console.error('Sumar al copamiento:', fallos); falla('No se pudo sumar la ruta: ' + fallos[0]); return; }
+    // Al día sin volver a leer el área: la línea nueva activa la ruta en esos escenarios
+    const inst = (state.instituciones || []).find(i => String(i.id) === String(instId)) || {};
+    const com = ((state.comunas || []).find(c => c.id === slug) || {}).comuna || slug;
+    creados.concat(ya.map(esc => ({ id: 'ya-' + esc, esc }))).forEach(c => x.D.items.push({ id: c.id, esc: c.esc, comunaId: slug, comuna: com, g: geo, fig: 'ruta',
+      km: x.s.km, inst: inst.nombre || 'Institución', color: inst.color_hex || '#16A34A', cmpc: esInstitucionCmpc_({ nombre: inst.nombre }), tipo, desc }));
+    x.D.sigAct = null;
+    document.getElementById('aa-sum-modal').classList.remove('show');
+    aaPintarMapa_(); aaPintarLado_();
+    const txt = escs => escs.map(e => nombreEscenario_(e)).join(', ');
+    mostrarToast_((fallos.length ? '⚠️ ' : '⏫ ') + '«' + (r.nombre_ruta || r.id) + '» sumada al copamiento de ' + com +
+      (creados.length ? ' en ' + txt(creados.map(c => c.esc)) : '') + (ya.length ? ' · ya estaba en ' + txt(ya) : '') + (fallos.length ? ' · falló: ' + fallos[0] : '') + '.');
+  } catch (e) {
+    falla('No se pudo sumar la ruta: ' + (e.message || e));
+  } finally {
+    btn.disabled = false; btn.textContent = '⏫ Sumar al copamiento';
+  }
+}
+
+/* ---------- 📊 Resumen de TODAS las áreas (modal) ---------- */
+function aaAbrirResumenSigei_() {
+  const A = state.aa;
+  let m = document.getElementById('aa-sig-modal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'aa-sig-modal'; m.className = 'aa-modal';
+    m.innerHTML = '<div class="aa-modal-caja"><div class="aa-modal-h"><b>📊 Rutas SIGEI activadas por escenario · todas las áreas</b><div class="aa-acciones" id="aa-sig-acc"></div>' +
+      '<button type="button" class="aa-btn aa-modal-x" data-aa-sig="cerrar" title="Cerrar (Esc)">✕</button></div><div class="aa-modal-cuerpo" id="aa-sig-cuerpo"></div></div>';
+    document.getElementById('alertasarea-panel').appendChild(m);
+    m.addEventListener('click', e => {
+      if (e.target === m) { m.classList.remove('show'); return; }
+      const b = e.target.closest('[data-aa-sig]'); if (!b) return;
+      const acc = b.dataset.aaSig;
+      if (acc === 'cerrar') m.classList.remove('show');
+      else if (acc === 'excel') aaExcelSigei_(A.base.V.lista, 'Todas las áreas');
+      else if (acc === 'abrir') { A.sigAbiertas[b.dataset.v] = !A.sigAbiertas[b.dataset.v]; aaPintarSigeiTodas_(); }
+      else if (acc === 'ver') { m.classList.remove('show'); aaCambiarAlcance_(b.dataset.v); }
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && m.classList.contains('show')) m.classList.remove('show'); });
+  }
+  m.classList.add('show');
+  aaResumenSigeiTodas_();
+}
+async function aaResumenSigeiTodas_() {
+  const A = state.aa, cuerpo = document.getElementById('aa-sig-cuerpo');
+  try { await aaCargarBase_(); } catch (e) { cuerpo.innerHTML = '<div class="tb-vacio">⚠️ ' + escapeHtml_(e.message || String(e)) + '</div>'; return; }   // xss-ok: el texto va con escapeHtml_
+  A.sigErrores = A.sigErrores || {};
+  const lista = A.base.V.lista;
+  if (lista.some(h => !A.datos[String(h.id_area)])) {
+    document.getElementById('aa-sig-acc').innerHTML = '';
+    cuerpo.innerHTML = '<div class="aa-sig-cargando"><span class="cc-spin"></span><b id="aa-sig-prog">Leyendo las áreas…</b>' +
+      '<div class="aa-prog-barra"><em id="aa-sig-prog-b"></em></div><div class="aa-nota">Se lee una vez cada área; luego queda en memoria 5 minutos.</div></div>';
+    await aaAsegurarAreas_(lista, (p, t) => {
+      const el = document.getElementById('aa-sig-prog'), b = document.getElementById('aa-sig-prog-b');
+      if (el) el.textContent = 'Leyendo ' + t; if (b) b.style.width = Math.round(p) + '%';
+    }, (i, n, h, err) => { if (err) A.sigErrores[String(h.id_area)] = err; });
+  }
+  aaPintarSigeiTodas_();
+  if (A.alc && !aaEsArea_(A.alc)) aaPintar_(false);   // el mapa también tiene ahora todas las áreas leídas
+}
+const AA_SIG_THEAD = '<thead><tr><th>Área de relacionamiento</th><th class="num">Rutas disponibles</th><th class="num">km</th>' +
+  '<th class="num">🟢 Normal</th><th class="num">🟡 Alerta Amarilla</th><th class="num">🔴 Alerta Roja</th><th class="num" title="No están en el plan de ningún escenario">⚪ Sin activar</th></tr></thead>';
+function aaSigFila_(f, etiqueta, clase, extra) {
+  return '<tr class="' + escapeHtml_(clase || '') + '"><td>' + etiqueta + (extra || '') + '</td>' +   // xss-ok: etiqueta y extra se arman con escapeHtml_ en quien llama
+    '<td class="num"><b>' + escapeHtml_(aaNum_(f.total)) + '</b></td><td class="num">' + escapeHtml_(aaNum_(f.km, 1)) + '</td>' +
+    AA_ESC.map(([e]) => '<td class="num aa-sig-' + escapeHtml_(e) + '"><b>' + escapeHtml_(aaNum_(f.act[e])) + '</b></td>').join('') +   // xss-ok: cada valor va con escapeHtml_
+    '<td class="num">' + escapeHtml_(aaNum_(f.sin)) + '</td></tr>';
+}
+/** «Los Ángeles tiene 10 rutas SIGEI. Se activan 2 en Normal, 5 en Alerta Amarilla y 8 en Alerta Roja.» */
+function aaSigFrase_(nombre, t) {
+  if (!t.total) return '<b>' + escapeHtml_(nombre) + '</b> no tiene rutas SIGEI en el catastro.';
+  return '<b>' + escapeHtml_(nombre) + '</b> tiene <b>' + escapeHtml_(aaNum_(t.total)) + '</b> rutas SIGEI disponibles. Se activan <b>' + escapeHtml_(aaNum_(t.act.Verde)) +
+    '</b> en Normal, <b>' + escapeHtml_(aaNum_(t.act.Amarilla)) + '</b> en Alerta Amarilla y <b>' + escapeHtml_(aaNum_(t.act.Roja)) + '</b> en Alerta Roja.' +
+    (t.sin ? ' <b>' + escapeHtml_(aaNum_(t.sin)) + '</b> no se activan en ningún escenario.' : '');
+}
+function aaSigKpis_(t) {
+  const k = (cls, num, tit, sub) => '<div class="aa-sig-kpi ' + escapeHtml_(cls) + '"><b>' + escapeHtml_(num) + '</b><span>' + escapeHtml_(tit) + '</span>' +
+    (sub ? '<small>' + escapeHtml_(sub) + '</small>' : '') + '</div>';
+  return '<div class="aa-sig-kpis">' + k('d', aaNum_(t.total), 'Rutas disponibles', aaNum_(t.km, 1) + ' km') +   // xss-ok: k() escapa cada valor
+    k('v', aaNum_(t.act.Verde), '🟢 Normal', 'se activan') + k('a', aaNum_(t.act.Amarilla), '🟡 Alerta Amarilla', 'se activan') +   // xss-ok: k() escapa cada valor
+    k('r', aaNum_(t.act.Roja), '🔴 Alerta Roja', 'se activan') + k('s', aaNum_(t.sin), '⚪ Sin activar', 'en ningún escenario') + '</div>';   // xss-ok: k() escapa cada valor
+}
+function aaPintarSigeiTodas_() {
+  const A = state.aa, cuerpo = document.getElementById('aa-sig-cuerpo'); if (!cuerpo) return;
+  document.getElementById('aa-sig-acc').innerHTML = '<button type="button" class="aa-btn" data-aa-sig="excel">⬇️ Excel</button>';
+  const abiertas = A.sigAbiertas, errores = A.sigErrores || {}, grupos = aaGrupos_(), tot = aaSigVacio_('TOT', 'Total');
+  let filas = '';
+  Object.keys(grupos).sort().forEach(sg => {
+    const subTot = aaSigVacio_('SG', sg);
+    let filasSg = '';
+    grupos[sg].forEach(h => {
+      const id = String(h.id_area), D = A.datos[id];
+      if (!D) { filasSg += '<tr><td>🧭 ' + escapeHtml_(aTitulo_(h.area)) + '</td><td colspan="6" class="aa-nota">⚠️ ' + escapeHtml_(errores[id] || 'Sin datos') + '</td></tr>'; return; }   // xss-ok: cada valor va con escapeHtml_
+      const R = aaSigeiResumen_(D), abierta = !!abiertas['a:' + id];
+      aaSigSumar_(subTot, R.tot);
+      const extra = ' <button type="button" class="aa-btn aa-sig-ver" data-aa-sig="abrir" data-v="' + escapeHtml_('a:' + id) + '">' + (abierta ? '▾ sectores' : '▸ sectores') + '</button>' +
+        '<button type="button" class="aa-btn aa-sig-ver" data-aa-sig="ver" data-v="' + escapeHtml_('a:' + id) + '" title="Ver esta área en el mapa">🗺️</button>';
+      filasSg += aaSigFila_(R.tot, '🧭 <b>' + escapeHtml_(aTitulo_(h.area)) + '</b>', '', extra);   // xss-ok: aaSigFila_ escapa; nombre con escapeHtml_
+      if (abierta) filasSg += R.filas.map(f => aaSigFila_(f, '<span class="aa-sig-ind">🧩 ' + escapeHtml_(aTitulo_(f.nombre)) + '</span>', 'aa-sig-ruta')).join('');   // xss-ok: aaSigFila_ escapa; nombre con escapeHtml_
+    });
+    aaSigSumar_(tot, subTot);
+    filas += aaSigFila_(subTot, '🏢 Subgerencia ' + escapeHtml_(aTitulo_(sg)), 'aa-sig-sg',   // xss-ok: aaSigFila_ escapa; nombre con escapeHtml_
+      ' <button type="button" class="aa-btn aa-sig-ver" data-aa-sig="ver" data-v="' + escapeHtml_('sg:' + sg) + '" title="Ver la subgerencia en el mapa">🗺️</button>') + filasSg;   // xss-ok: filasSg armado con escapeHtml_
+  });
+  cuerpo.innerHTML = '<div class="aa-sig-frase">' + aaSigFrase_('El sistema', tot) + '</div>' + aaSigKpis_(tot) +   // xss-ok: aaSigFrase_ / aaSigKpis_ escapan por dentro
+    '<div class="aa-sig-scroll"><table class="aa-tabla aa-sig-tabla">' + AA_SIG_THEAD + '<tbody>' + filas +   // xss-ok: filas armadas con escapeHtml_
+    aaSigFila_(tot, '<b>Total de las áreas vigentes</b>', 'aa-sig-tot') + '</tbody></table></div>' +   // xss-ok: aaSigFila_ escapa; etiqueta constante
+    '<div class="aa-nota">Activada = la ruta está en el plan de ese escenario.</div>';
+}
+
+/** Excel de las rutas SIGEI de las áreas indicadas (las que ya están leídas): por área, por sector y por ruta. */
+function aaExcelSigei_(lista, nombre) {
+  const A = state.aa;
+  if (typeof XLSX === 'undefined') { mostrarToast_('La librería de Excel no está disponible.'); return; }
+  const areas = (lista || []).filter(h => A.datos[String(h.id_area)]);
+  if (!areas.length) { mostrarToast_('Todavía no hay datos para descargar.'); return; }
+  const r1 = n => Math.round((Number(n) || 0) * 10) / 10;
+  const fila = (f, base) => Object.assign({}, base, { 'Rutas disponibles': f.total, 'km': r1(f.km),
+    'Activadas Normal': f.act.Verde, 'Activadas Alerta Amarilla': f.act.Amarilla, 'Activadas Alerta Roja': f.act.Roja, 'Sin activar (ningún escenario)': f.sin });
+  const si = v => v ? 'Sí' : 'No';
+  const porArea = [], porSector = [], rutas = [];
+  areas.forEach(h => {
+    const D = A.datos[String(h.id_area)], R = aaSigeiResumen_(D), base = { 'Subgerencia': aTitulo_(h.subgerencia || ''), 'Área': aTitulo_(h.area) };
+    porArea.push(fila(R.tot, base));
+    R.filas.forEach(f => {
+      porSector.push(fila(f, Object.assign({}, base, { 'Sector': f.nombre })));
+      f.rutas.forEach(({ s, a }) => rutas.push(Object.assign({}, base, { 'Sector': f.nombre, 'Ruta': s.r.nombre_ruta || null, 'Alias': s.r.alias || null,
+        'Comuna': (aaComunasDeRuta_(D, s)[0] || {}).comuna || s.r.comuna || null, 'Tipo de recurso': s.r.tipo_recurso || null, 'km': r1(s.km),
+        'Normal': si(a.act.Verde), 'Alerta Amarilla': si(a.act.Amarilla), 'Alerta Roja': si(a.act.Roja) })));
+    });
+  });
+  const wb = XLSX.utils.book_new();
+  const hoja = (filas, n) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas.length ? filas : [{ Sin: 'datos' }]), n);
+  hoja(porArea, 'Por área');
+  hoja(porSector, 'Por sector');
+  hoja(rutas, 'Rutas SIGEI');
+  XLSX.writeFile(wb, 'rutas_sigei_' + areaClave_(nombre || 'areas').toLowerCase() + '_' + fechaISO_(new Date()) + '.xlsx');
 }
 
 /* ---------- Navegación al Planificador por comuna ---------- */
@@ -553,51 +1107,12 @@ async function aaIrAComuna_(slug) {
   if (state.activeComunaId !== slug) seleccionarComuna_(slug);
 }
 async function aaAbrirModoArea_() {
-  const A = state.aa, D = A && A.datos[A.area];
+  const A = state.aa, h = aaEsArea_(A.alc) ? aaAreasAlcance_(A.alc)[0] : null, D = h && A.datos[String(h.id_area)];
   if (!D) { mostrarToast_('Elige primero un área.'); return; }
   if (hayModoTrabajoActivo_()) { mostrarToast_('🔒 Termina o cancela ' + nombreModoTrabajo_() + ' en el Planificador antes de cambiar de área.'); return; }
   if (!D.comunas.length) { mostrarToast_('Esta área no tiene comunas asignadas (Administración › Comunas por área).'); return; }
-  // El texto del área tal como lo usa el selector 🧭 Área del encabezado (catálogo), para que el interruptor y el selector queden en sincronía
   const texto = areasDisponibles_().find(a => areaClave_(a) === areaClave_(D.h.area)) || D.h.area;
   mostrarVista_('mapa', 'planificador');
   try { await activarModoArea_(texto); }
   catch (e) { mostrarToast_('No se pudo abrir el modo Área: ' + (e.message || e)); }
-}
-
-/* ---------- Excel ---------- */
-function aaDescargarExcel_() {
-  const A = state.aa, D = A && A.datos[A.area];
-  if (!D) { mostrarToast_('Elige primero un área.'); return; }
-  if (typeof XLSX === 'undefined') { mostrarToast_('La librería de Excel no está disponible.'); return; }
-  const r1 = n => Math.round((Number(n) || 0) * 10) / 10;
-  const wb = XLSX.utils.book_new();
-  const hoja = (filas, nombre) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas.length ? filas : [{ Sin: 'datos' }]), nombre);
-  hoja(aaPorComuna_(D).map(c => ({
-    'Comuna': c.comuna,
-    'Copamiento Normal %': c.cop.Verde != null ? Number(c.cop.Verde) : null,
-    'Copamiento Amarilla %': c.cop.Amarilla != null ? Number(c.cop.Amarilla) : null,
-    'Copamiento Roja %': c.cop.Roja != null ? Number(c.cop.Roja) : null,
-    'Rutas CMPC Normal': c.cmpc.Verde, 'km CMPC Normal': r1(c.kmC.Verde),
-    'Rutas CMPC Amarilla': c.cmpc.Amarilla, 'km CMPC Amarilla': r1(c.kmC.Amarilla),
-    'Rutas CMPC Roja': c.cmpc.Roja, 'km CMPC Roja': r1(c.kmC.Roja),
-    'Rutas SIGEI': c.sigei, 'km SIGEI': r1(c.kmSigei), 'Recursos internos': c.recursos,
-  })), 'Por comuna');
-  const filaItem = x => ({ 'Escenario': nombreEscenario_(x.esc), 'Comuna': x.comuna, 'Institución': x.inst, 'Tipo de recurso': x.tipo,
-    'Figura': x.fig === 'ruta' ? 'Ruta' : x.fig === 'area' ? 'Área' : 'Punto', 'km': x.fig === 'ruta' ? r1(x.km) : null,
-    'Recurso asociado': x.recClave || null, 'Descripción': x.desc || null });
-  const ordenItem = (a, b) => AA_ESC.findIndex(e => e[0] === a.esc) - AA_ESC.findIndex(e => e[0] === b.esc) ||
-    String(a.comuna).localeCompare(String(b.comuna), 'es') || compararTipoRecurso_(a.tipo, b.tipo);
-  hoja(D.items.filter(x => x.enArea && x.cmpc).sort(ordenItem).map(filaItem), 'Rutas CMPC');
-  hoja(D.recursos.slice().sort((a, b) => compararTipoRecurso_(a.tipo_recurso, b.tipo_recurso)).map(r => {
-    const rutas = D.rutaNormal[r.id] || [];
-    return { 'Clave radial': r.clave_radial || null, 'ID': r.codigo_ref || null, 'Tipo de recurso': r.tipo_recurso || null, 'Empresa': r.empresa || null,
-      'Comuna': r.comuna || null, 'Sector': r.sector || null, 'Ruta en Normal': rutas.length ? 'Sí' : 'No',
-      'km ruta Normal': rutas.length ? r1(rutas.reduce((s, x) => s + x.km, 0)) : null,
-      'Comuna de la ruta': rutas.length ? [...new Set(rutas.map(x => x.comuna))].join(', ') : null };
-  }), 'Recursos internos');
-  hoja(D.sigei.map(s => ({ 'Ruta': s.r.nombre_ruta || null, 'Alias': s.r.alias || null, 'Comuna': s.r.comuna || null, 'Sector': s.r.sector || null,
-    'Tipo de recurso': s.r.tipo_recurso || null, 'Actividad': s.r.actividad || null, 'Tipo de móvil': s.r.tipo_movil || null,
-    'Empresa': s.r.empresa || null, 'km': r1(s.km) })), 'Rutas SIGEI');
-  hoja(D.items.filter(x => x.enArea && !x.cmpc).sort(ordenItem).map(filaItem), 'Otras instituciones');
-  XLSX.writeFile(wb, 'planificador_area_' + areaClave_(D.h.area).toLowerCase() + '_' + fechaISO_(new Date()) + '.xlsx');
 }
