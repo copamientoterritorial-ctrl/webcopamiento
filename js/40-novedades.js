@@ -27,8 +27,8 @@ const NOVEDADES = [
         d: 'Toca una ruta sin activar › <b>⏫ Sumar al copamiento</b>: se propone la comuna donde cae la mayor parte de la ruta, eliges institución, tipo y escenarios. ' +
            '<b>📊 Resumen de todas las áreas</b>: cuántas rutas se activan en cada escenario por subgerencia, área y sector, con Excel.' },
       { ico: '⏬', t: 'Sacar una ruta del copamiento desde el mapa', perfiles: ['admin'],
-        d: 'Toca una ruta activada (o ⏬ en la lista de Activadas) › <b>⏬ Sacar del copamiento</b> y marca los escenarios. Sale <b>solo esa ruta SIGEI</b>: ' +
-           'sigue en el mapa y las demás rutas no cambian (si su copia en el plan también cubre otras rutas, no se saca y se avisa). Se puede <b>↶ deshacer</b>.' }
+        d: 'Toca una ruta activada (o ⏬ en la lista de Activadas) › <b>⏬ Sacar del copamiento</b> y marca los escenarios. Se quita del plan <b>el tramo de esa ruta SIGEI</b>, ' +
+           'sin restricciones (si otra ruta del plan pasa por el mismo camino, se le quita solo ese tramo); la ruta sigue en el mapa. Se puede <b>↶ deshacer</b>.' }
     ]
   },
   {

@@ -718,61 +718,98 @@ async function aaAbrirSumar_(id) {
   m.classList.add('show');
 }
 
-/* ---------- ⏬ Sacar del copamiento (13-12-2026, v2) ----------
- * Saca SOLO la ruta SIGEI elegida, por escenario: elimina sus COPIAS en el plan (las sumadas con su nombre, «Ruta de patrullaje: …»).
- * Antes simula el resultado (aaPlanSacar_): una copia cuya eliminación cambiaría el estado de OTRA ruta SIGEI (copia editada / unida que
- * también la cubre) no se elimina y se dice cuáles se quitarían. Nunca se eliminan rutas de otros recursos que solo pasan por el mismo camino.
- * Cada eliminación queda en la papelera del Planificador (js/26, 7 días) y se puede deshacer. */
-const AA_SAC_MIN = 0.15;
+/* ---------- ⏬ Sacar del copamiento (14-12-2026, v3: sin restricciones) ----------
+ * Saca la ruta SIGEI elegida del plan de los escenarios marcados, SIN bloqueos: se quita del plan el TRAMO que coincide con esa ruta
+ * (a ≤ AA_SIG_TOL_M y de al menos AA_REC_MIN_M seguidos: un cruce o un empalme no se corta) en toda línea planificada que pase por él.
+ *  · Copia de la ruta (sumada con su nombre): se elimina; si estaba unida a otros tramos, queda solo lo demás y pierde el nombre.
+ *  · Otra línea del plan que pasa por el mismo camino: se le quita ese tramo (lo demás queda igual); si no le queda nada, se elimina.
+ * Recortar = eliminar la fila y volver a insertarla con la forma nueva y el MISMO id (restaurar_entidad_planificada, SQL 135): un UPDATE
+ * de la geometría se copiaría a la misma ruta en las otras alertas (trigger SQL 106 / 152) y tocaría escenarios que no se marcaron.
+ * Lo eliminado queda en la papelera del Planificador (js/26); todo se puede deshacer en el aviso. La ruta SIGEI sigue en el mapa. */
+const AA_REC_MIN_M = 200, AA_REC_PASO_M = 10, AA_REC_RESTO_M = 30, AA_REC_AVISO_MS = 30000;
 
-/** Líneas planificadas que activan la ruta, por escenario: { Verde: [{ x, por, cubre, sobre }], … } (cubre / sobre en 0..1). */
-function aaLineasDeRuta_(D, s) {
-  aaSigeiActivas_(D);   // deja _partes / _caja en cada línea
-  const partes = aaPartes_(s.g), caja = aaCaja_(partes), yo = { _partes: partes, _caja: caja };
-  const tLat = AA_SIG_TOL_M / 110540, tLng = AA_SIG_TOL_M / (Math.cos(((caja[1] + caja[3]) / 2) * Math.PI / 180) * 111320);
-  const pts = aaMuestras_(partes, AA_SIG_MUESTRAS), k = areaClave_(s.r.nombre_ruta || s.r.id), out = {};
-  AA_ESC.forEach(([e]) => { out[e] = []; });
-  D.items.forEach(x => {
-    if (x.fig !== 'ruta' || !out[x.esc] || String(x.id).indexOf('ya-') === 0 || !x._caja) return;
-    const porNombre = !!k && aaNombreDesc_(x.desc) === k;
-    const cerca = !(x._caja[2] < caja[0] - tLng || x._caja[0] > caja[2] + tLng || x._caja[3] < caja[1] - tLat || x._caja[1] > caja[3] + tLat);
-    if (!porNombre && !cerca) return;
-    let cubre = 0, sobre = 0;
-    if (cerca && pts.length) {
-      cubre = pts.filter(p => aaCercaDeLinea_(p, x, tLat, tLng)).length / pts.length;
-      const suyos = aaMuestras_(x._partes, AA_SIG_MUESTRAS);
-      sobre = suyos.length ? suyos.filter(p => aaCercaDeLinea_(p, yo, tLat, tLng)).length / suyos.length : 0;
+function aaMetros_(a, b) { const k = Math.cos(((a[1] + b[1]) / 2) * Math.PI / 180) * 111320; return Math.hypot((b[0] - a[0]) * k, (b[1] - a[1]) * 110540); }
+function aaKmPartes_(partes) { let m = 0; partes.forEach(p => { for (let i = 1; i < p.length; i++) m += aaMetros_(p[i - 1], p[i]); }); return m / 1000; }
+function aaTolGrados_(caja) { return { tLat: AA_SIG_TOL_M / 110540, tLng: AA_SIG_TOL_M / (Math.cos(((caja[1] + caja[3]) / 2) * Math.PI / 180) * 111320) }; }
+
+/** Forma de la línea g SIN el tramo que coincide con la ruta yo ({ _partes, _caja }).
+ *  { cambia: false } si no comparte camino con ella; { cambia: true, g: null } si no le queda nada. */
+function aaRecortarLinea_(g, yo) {
+  const { tLat, tLng } = aaTolGrados_(yo._caja), out = []; let cambia = false;
+  aaPartes_(g).forEach(parte => {
+    if (parte.length < 2) return;
+    // Puntos cada ~AA_REC_PASO_M (o = vértice original) y si están sobre la ruta
+    const pts = [];
+    for (let i = 1; i < parte.length; i++) {
+      const a = parte[i - 1], b = parte[i], n = Math.max(1, Math.ceil(aaMetros_(a, b) / AA_REC_PASO_M));
+      for (let j = 0; j < n; j++) { const f = j / n; pts.push({ c: j ? [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f] : a, o: !j }); }
     }
-    if (porNombre || cubre >= AA_SAC_MIN) out[x.esc].push({ x, por: porNombre ? 'nombre' : 'trazado', cubre, sobre });
+    pts.push({ c: parte[parte.length - 1], o: true });
+    pts.forEach(p => { p.en = aaCercaDeLinea_(p.c, yo, tLat, tLng); });
+    // Solo se quitan los tramos sobre la ruta de al menos AA_REC_MIN_M seguidos
+    for (let i = 0; i < pts.length;) {
+      if (!pts[i].en) { i++; continue; }
+      let j = i, m = 0;
+      while (j + 1 < pts.length && pts[j + 1].en) { m += aaMetros_(pts[j].c, pts[j + 1].c); j++; }
+      if (m < AA_REC_MIN_M) { for (let q = i; q <= j; q++) pts[q].en = false; } else cambia = true;
+      i = j + 1;
+    }
+    // Lo que queda: cada tramo fuera de la ruta con sus vértices originales y sus dos puntas
+    for (let i = 0; i < pts.length;) {
+      if (pts[i].en) { i++; continue; }
+      let j = i;
+      while (j + 1 < pts.length && !pts[j + 1].en) j++;
+      const seg = pts.slice(i, j + 1).filter((p, q, arr) => p.o || q === 0 || q === arr.length - 1).map(p => p.c);
+      if (seg.length >= 2 && aaKmPartes_([seg]) * 1000 >= AA_REC_RESTO_M) out.push(seg);
+      i = j + 1;
+    }
   });
-  AA_ESC.forEach(([e]) => out[e].sort((a, b) => (a.por === 'nombre' ? 0 : 1) - (b.por === 'nombre' ? 0 : 1) || b.cubre - a.cubre));
-  return out;
+  if (!cambia) return { cambia: false };
+  if (!out.length) return { cambia: true, g: null, km: 0 };
+  return { cambia: true, km: aaKmPartes_(out), g: out.length === 1 ? { type: 'LineString', coordinates: out[0] } : { type: 'MultiLineString', coordinates: out } };
 }
 
-/** Activación de las rutas del área SIN ciertas líneas del plan (simulación: no toca nada). */
-function aaActivasSin_(D, excluir) {
-  const items = D.items, cache = D.sigAct;
-  D.items = items.filter(i => !excluir.has(String(i.id))); D.sigAct = null;
+/** Activación de las rutas del área con esos cambios aplicados (simulación: no toca nada). */
+function aaActivasCon_(D, ops) {
+  const items = D.items, cache = D.sigAct, por = {};
+  ops.forEach(o => { por[String(o.it.id)] = o; });
+  D.items = items.map(i => {
+    const o = por[String(i.id)];
+    if (!o) return i;
+    return o.accion === 'eliminar' ? null : Object.assign({}, i, { g: o.g, desc: o.desc != null ? o.desc : i.desc, _partes: null, _caja: null });
+  }).filter(Boolean);
+  D.sigAct = null;
   const res = aaSigeiActivas_(D);
   D.items = items; D.sigAct = cache;
   return res;
 }
-/** Qué se puede sacar en cada escenario SIN cambiar ninguna otra ruta SIGEI:
- *  { esc: { copias, libres (ids que se eliminan), bloq: [nombres de otras rutas que se quitarían], queda (sigue activada), porTrazado } }.
- *  Solo se eliminan COPIAS de esta ruta (las sumadas con su nombre); una copia editada o unida que también cubre otras rutas no se elimina. */
+/** Qué se hace en cada escenario: { esc: { activa, ops: [{ it, accion 'eliminar'|'recortar', g, km, desc }], otras (rutas que también dejan
+ *  de contar porque comparten ese camino), queda (seguiría activada) } }. */
 function aaPlanSacar_(D, s) {
-  const lin = aaLineasDeRuta_(D, s), base = aaSigeiActivas_(D), out = {};
-  const nombre = r => r.nombre_ruta || r.alias || r.id;
+  const base = aaSigeiActivas_(D), out = {};   // deja _partes / _caja en cada línea
+  const partes = aaPartes_(s.g), yo = { _partes: partes, _caja: aaCaja_(partes) }, caja = yo._caja, { tLat, tLng } = aaTolGrados_(caja);
+  const nombre = r => r.nombre_ruta || r.alias || r.id, k = areaClave_(s.r.nombre_ruta || s.r.id);
   AA_ESC.forEach(([e]) => {
-    const activa = !!((base[s.r.id] || { act: {} }).act[e]);
-    const copias = lin[e].filter(o => o.por === 'nombre').map(o => String(o.x.id));
-    const otrasQueCambian = ex => { const r = aaActivasSin_(D, ex);
-      return D.sigei.filter(o => o.r.id !== s.r.id && !!((base[o.r.id] || { act: {} }).act[e]) !== !!((r[o.r.id] || { act: {} }).act[e])); };
-    let libres = [], bloq = [];
-    copias.forEach(id => { const c = otrasQueCambian(new Set([id])); if (c.length) bloq = bloq.concat(c.map(o => nombre(o.r))); else libres.push(id); });
-    if (libres.length > 1) { const c = otrasQueCambian(new Set(libres)); if (c.length) { bloq = bloq.concat(c.map(o => nombre(o.r))); libres = []; } }
-    const queda = activa && !!((aaActivasSin_(D, new Set(libres))[s.r.id] || { act: {} }).act[e]);
-    out[e] = { activa, copias, libres, bloq: [...new Set(bloq)], queda, porTrazado: activa && !copias.length };
+    const activa = !!((base[s.r.id] || { act: {} }).act[e]), ops = [];
+    D.items.forEach(x => {
+      if (x.esc !== e || x.fig !== 'ruta' || String(x.id).indexOf('ya-') === 0 || !x._caja) return;
+      const porNombre = !!k && aaNombreDesc_(x.desc) === k;
+      const cerca = !(x._caja[2] < caja[0] - tLng || x._caja[0] > caja[2] + tLng || x._caja[3] < caja[1] - tLat || x._caja[1] > caja[3] + tLat);
+      if (!porNombre && !cerca) return;
+      const rc = cerca ? aaRecortarLinea_(x.g, yo) : { cambia: false };
+      if (porNombre) {
+        // Copia de esta ruta: se elimina, salvo que estuviera unida a otros tramos (queda lo demás, sin el nombre de esta ruta)
+        if (rc.cambia && rc.g && rc.km >= 0.25 * (x.km || 0)) ops.push({ it: x, accion: 'recortar', g: rc.g, km: rc.km, desc: 'Recorrido de patrullaje (sin ' + nombre(s.r) + ')' });
+        else ops.push({ it: x, accion: 'eliminar' });
+      } else if (rc.cambia) ops.push(rc.g ? { it: x, accion: 'recortar', g: rc.g, km: rc.km } : { it: x, accion: 'eliminar' });
+    });
+    let otras = [], queda = false;
+    if (ops.length) {
+      const r = aaActivasCon_(D, ops);
+      queda = activa && !!((r[s.r.id] || { act: {} }).act[e]);
+      otras = D.sigei.filter(o => o.r.id !== s.r.id && !!((base[o.r.id] || { act: {} }).act[e]) && !((r[o.r.id] || { act: {} }).act[e])).map(o => nombre(o.r));
+    }
+    out[e] = { activa, ops, otras: [...new Set(otras)], queda };
   });
   return out;
 }
@@ -795,31 +832,31 @@ function aaAbrirSacar_(id) {
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && m.classList.contains('show')) m.classList.remove('show'); });
   }
   A.sacando = id; A.sacPlan = plan;
-  const comunas = [...new Set(x.D.items.filter(i => plan[i.esc] && plan[i.esc].copias.indexOf(String(i.id)) !== -1).map(i => i.comuna).filter(Boolean))];
+  const comunas = [...new Set(x.D.items.filter(i => plan[i.esc] && plan[i.esc].ops.some(o => o.it === i)).map(i => i.comuna).filter(Boolean))];
   const lista = n => n.length > 3 ? n.slice(0, 3).join(', ') + ' y ' + (n.length - 3) + ' más' : n.join(', ');
   const fila = (e, ico) => {
-    // Se puede sacar solo si al eliminar sus copias libres la ruta deja de estar activada (si no, no cambiaría nada)
-    const p = plan[e], puede = p.libres.length > 0 && !p.queda;
-    let estado, nota = '';
+    const p = plan[e], puede = p.activa && p.ops.length > 0;
+    const el = p.ops.filter(o => o.accion === 'eliminar').length, rec = p.ops.length - el;
+    let estado, info = '', ojo = '';
     if (!p.activa) estado = 'No está en el copamiento';
-    else if (p.porTrazado) { estado = 'Activada porque otra ruta del plan pasa por el mismo camino';
-      nota = 'No es una copia de esta ruta SIGEI: se revisa en el Planificador de la comuna.'; }
-    else if (puede) estado = 'En el copamiento';
-    else { estado = 'En el copamiento';
-      nota = p.bloq.length
-        ? '⚠️ Su copia en el plan también cubre ' + lista(p.bloq) + ': no se saca para no quitar esas rutas. Recórtala en el Planificador de la comuna.'
-        : '⚠️ Otra ruta del plan pasa por el mismo camino: aunque se saque, seguiría activada. Se revisa en el Planificador de la comuna.'; }
+    else if (!puede) { estado = 'En el copamiento'; ojo = '⚠️ No se encontró en el plan un tramo que coincida con esta ruta: se revisa en el Planificador de la comuna.'; }
+    else {
+      estado = 'En el copamiento';
+      info = 'Se quita del plan el tramo de esta ruta' + (rec ? '; el resto del plan queda igual.' : '.');
+      if (p.otras.length) ojo = '⚠️ También deja de contar ' + lista(p.otras) + ': comparte ese mismo camino.';
+      else if (p.queda) ojo = '⚠️ Aun así seguiría activada: otras líneas del plan la cubren en tramos cortos. Se revisa en el Planificador de la comuna.';
+    }
     return '<label class="aa-sac-e' + (puede ? '' : ' off') + '"><input type="checkbox" data-aa-sac-esc="' + escapeHtml_(e) + '"' +
       (puede ? (e === A.esc ? ' checked' : '') : ' disabled') + '>' +
       '<span><b>' + ico + ' ' + escapeHtml_(nombreEscenario_(e)) + '</b><small>' + escapeHtml_(estado) + '</small>' +   // xss-ok: ico es constante de AA_ESC
-      (nota ? '<em class="' + (nota.indexOf('⚠️') === 0 ? 'ojo' : 'info') + '">' + escapeHtml_(nota) + '</em>' : '') + '</span></label>';
+      (info ? '<em class="info">' + escapeHtml_(info) + '</em>' : '') + (ojo ? '<em class="ojo">' + escapeHtml_(ojo) + '</em>' : '') + '</span></label>';
   };
   m.innerHTML = '<div class="aa-modal-caja aa-modal-chica"><div class="aa-modal-h"><b>⏬ Sacar del copamiento</b>' +
       '<button type="button" class="aa-btn aa-modal-x" data-aa-sac="cerrar" title="Cerrar (Esc)">✕</button></div>' +
     '<div class="aa-modal-cuerpo aa-form">' +
       '<div class="aa-sum-ruta">🚓 <b>' + escapeHtml_(r.nombre_ruta || r.alias || r.id) + '</b><small>' +
         escapeHtml_(['Ruta SIGEI', aTitulo_(x.D.h.area), r.sector ? 'Sector ' + r.sector : '', aaNum_(x.s.km, 1) + ' km', comunas.length ? 'copamiento de ' + comunas.join(', ') : ''].filter(Boolean).join(' · ')) + '</small></div>' +
-      '<div class="aa-nota">Solo esta ruta deja de contar en el copamiento de los escenarios que marques. Sigue en el mapa, en la capa de rutas SIGEI, y las demás rutas no cambian.</div>' +
+      '<div class="aa-nota">Esta ruta sale del plan de los escenarios que marques y deja de contar en el copamiento. Sigue en el mapa, en la capa de rutas SIGEI.</div>' +
       '<div class="aa-sac-g">' + AA_ESC.map(([e, i]) => fila(e, i)).join('') + '</div>' +   // xss-ok: fila() escapa cada valor
       '<div class="aa-sum-err" id="aa-sac-err"></div>' +
       '<div class="aa-acciones aa-sum-acc"><button type="button" class="aa-btn" data-aa-sac="cerrar">Cancelar</button>' +
@@ -837,37 +874,54 @@ async function aaConfirmarSacar_() {
   const A = state.aa, x = A.rutaIdx[A.sacando], plan = A.sacPlan; if (!x || !plan) return;
   const err = document.getElementById('aa-sac-err'), btn = document.getElementById('aa-sac-ok');
   err.classList.remove('show');
-  const escs = [...document.querySelectorAll('#aa-sac-modal [data-aa-sac-esc]:checked')].map(c => c.dataset.aaSacEsc).filter(e => plan[e] && !plan[e].queda);
-  const ids = [].concat(...escs.map(e => plan[e].libres));
-  if (!ids.length) return;
-  const r = x.s.r, k = areaClave_(r.nombre_ruta || r.id), quitadas = [], fallos = [];
+  const escs = [...document.querySelectorAll('#aa-sac-modal [data-aa-sac-esc]:checked')].map(c => c.dataset.aaSacEsc).filter(e => plan[e] && plan[e].ops.length);
+  const ops = [].concat(...escs.map(e => plan[e].ops));
+  if (!ops.length) return;
+  const r = x.s.r, k = areaClave_(r.nombre_ruta || r.id), hechas = [], fallos = [];
   btn.disabled = true;
   try {
-    for (const id of ids) {
-      const it = x.D.items.find(i => String(i.id) === id); if (!it) continue;
+    for (const op of ops) {
+      const it = op.it;
       btn.textContent = 'Sacando de ' + nombreEscenario_(it.esc) + '…';
       // .select('*') = filas realmente borradas (un DELETE que el RLS no deja responde éxito con cero filas)
-      const { data, error } = await supabaseClient.from('planificacion_recursos').delete().eq('id', id).select('*');
+      const { data, error } = await supabaseClient.from('planificacion_recursos').delete().eq('id', it.id).select('*');
       if (error) { fallos.push(error.message); continue; }
       if (!data || !data.length) { fallos.push('sin permiso sobre esa línea o ya no existe'); continue; }
-      quitadas.push({ fila: data[0], it });
+      const fila = data[0], antes = { g: it.g, desc: it.desc, km: it.km };
+      if (op.accion === 'recortar') {
+        // Misma fila (mismo id, plan, institución…) con la forma sin el tramo de esta ruta
+        const nueva = Object.assign({}, fila, { geom: op.g }, op.desc != null ? { descripcion: op.desc } : {});
+        const { error: e2 } = await supabaseClient.rpc('restaurar_entidad_planificada', { p_fila: nueva });
+        if (e2) {
+          const { error: e3 } = await supabaseClient.rpc('restaurar_entidad_planificada', { p_fila: fila });
+          fallos.push(e2.message + (e3 ? ' · y no se pudo devolver la línea original: queda en 🗑️ Recuperar' : ''));
+          if (e3) hechas.push({ fila, it, accion: 'eliminar', antes });
+          continue;
+        }
+        it.g = op.g; it.km = op.km; if (op.desc != null) it.desc = op.desc;
+        delete it._partes; delete it._caja;
+      }
+      hechas.push({ fila, it, accion: op.accion, antes });
     }
-    if (!quitadas.length) { err.textContent = 'No se pudo sacar: ' + (fallos[0] || 'error'); err.classList.add('show'); return; }
-    // Papelera del Planificador (js/26): «🗑️ Recuperar» de esa comuna también las lista
-    const papel = quitadas.map(q => ({ fila: q.fila, eliminada_en: new Date().toISOString(), comuna: q.it.comunaId || null,
-      texto: [q.it.inst, q.it.tipo, q.it.desc].filter(Boolean).join(' · ') || 'Entidad planificada', tipo: q.fila.tipo_geometria || '' }));
-    const idsQ = new Set(quitadas.map(q => String(q.fila.id)));
-    guardarPapelera_(papel.concat(leerPapelera_().filter(p => !idsQ.has(String(p.fila.id)))));
-    // Al día sin volver a leer: fuera las líneas y las marcas «ya estaba» de esa ruta en esos escenarios
-    const hechos = new Set(quitadas.map(q => q.it.esc));
-    x.D.items = x.D.items.filter(i => !idsQ.has(String(i.id)) && !(String(i.id).indexOf('ya-') === 0 && hechos.has(i.esc) && aaNombreDesc_(i.desc) === k));
+    if (!hechas.length) { err.textContent = 'No se pudo sacar: ' + (fallos[0] || 'error'); err.classList.add('show'); return; }
+    // Papelera del Planificador (js/26): las líneas eliminadas también se recuperan con «🗑️ Recuperar» de esa comuna
+    const elim = hechas.filter(q => q.accion === 'eliminar'), idsE = new Set(elim.map(q => String(q.fila.id))), hechos = new Set(hechas.map(q => q.it.esc));
+    if (elim.length) {
+      const papel = elim.map(q => ({ fila: q.fila, eliminada_en: new Date().toISOString(), comuna: q.it.comunaId || null,
+        texto: [q.it.inst, q.it.tipo, q.antes.desc].filter(Boolean).join(' · ') || 'Entidad planificada', tipo: q.fila.tipo_geometria || '' }));
+      guardarPapelera_(papel.concat(leerPapelera_().filter(p => !idsE.has(String(p.fila.id)))));
+    }
+    // Al día sin volver a leer: fuera las líneas eliminadas y las marcas «ya estaba» de esa ruta en esos escenarios
+    x.D.items = x.D.items.filter(i => !idsE.has(String(i.id)) && !(String(i.id).indexOf('ya-') === 0 && hechos.has(i.esc) && aaNombreDesc_(i.desc) === k));
     x.D.sigAct = null;
     A.fijas.add(String(r.id));   // la ruta sacada se sigue dibujando aunque la capa «Sin activar» esté apagada
     document.getElementById('aa-sac-modal').classList.remove('show');
     aaPintarMapa_(); aaPintarLado_();
-    const sigue = [...hechos].filter(e => (aaSigeiActivas_(x.D)[r.id] || { act: {} }).act[e]);
-    aaAvisoDeshacerSacar_(x.D, quitadas, '«' + (r.nombre_ruta || r.id) + '» sacada del copamiento en ' + [...hechos].map(e => nombreEscenario_(e)).join(', ') +
-      (sigue.length ? ' · sigue activada en ' + sigue.map(e => nombreEscenario_(e)).join(', ') + ' porque otra ruta del plan pasa por el mismo camino' : '') + (fallos.length ? ' · falló: ' + fallos[0] : ''));
+    const act = aaSigeiActivas_(x.D), sigue = [...hechos].filter(e => (act[r.id] || { act: {} }).act[e]);
+    const otras = [...new Set([].concat(...[...hechos].map(e => plan[e].otras)))];
+    aaAvisoDeshacerSacar_(x.D, hechas, '«' + (r.nombre_ruta || r.id) + '» sacada del copamiento en ' + [...hechos].map(e => nombreEscenario_(e)).join(', ') +
+      (otras.length ? ' · también dejó de contar ' + otras.join(', ') : '') +
+      (sigue.length ? ' · sigue activada en ' + sigue.map(e => nombreEscenario_(e)).join(', ') : '') + (fallos.length ? ' · falló: ' + fallos[0] : ''));
   } catch (e) {
     err.textContent = 'No se pudo sacar: ' + (e.message || e); err.classList.add('show');
   } finally {
@@ -875,8 +929,8 @@ async function aaConfirmarSacar_() {
   }
 }
 
-/** Aviso con «↶ Deshacer» (20 s): vuelve a poner las líneas con restaurar_entidad_planificada (SQL 135, mismo id). */
-function aaAvisoDeshacerSacar_(D, quitadas, texto) {
+/** Aviso con «↶ Deshacer» (AA_REC_AVISO_MS): devuelve cada línea tal como estaba (restaurar_entidad_planificada, SQL 135, mismo id). */
+function aaAvisoDeshacerSacar_(D, hechas, texto) {
   let av = document.getElementById('aa-aviso-sacar');
   if (!av) { av = document.createElement('div'); av.id = 'aa-aviso-sacar'; av.className = 'aa-aviso'; document.body.appendChild(av); }
   clearTimeout(av._t);
@@ -887,21 +941,30 @@ function aaAvisoDeshacerSacar_(D, quitadas, texto) {
   bDes.addEventListener('click', async () => {
     bDes.disabled = true; bDes.textContent = 'Recuperando…';
     const vuelven = [], fallos = [];
-    for (const q of quitadas) {
+    for (const q of hechas.slice().reverse()) {
+      if (q.accion === 'recortar') {
+        // Fuera la forma recortada y vuelve la original (sin UPDATE: no se copia a las otras alertas)
+        const { error: e1 } = await supabaseClient.from('planificacion_recursos').delete().eq('id', q.fila.id);
+        if (e1) { fallos.push(e1.message); continue; }
+      }
       const { error } = await supabaseClient.rpc('restaurar_entidad_planificada', { p_fila: q.fila });
       if (error) fallos.push(error.message); else vuelven.push(q);
     }
     if (vuelven.length) {
       const idsV = new Set(vuelven.map(q => String(q.fila.id)));
       guardarPapelera_(leerPapelera_().filter(p => !idsV.has(String(p.fila.id))));
-      vuelven.forEach(q => { delete q.it._partes; delete q.it._caja; D.items.push(q.it); });
+      vuelven.forEach(q => {
+        q.it.g = q.antes.g; q.it.desc = q.antes.desc; q.it.km = q.antes.km;
+        delete q.it._partes; delete q.it._caja;
+        if (D.items.indexOf(q.it) === -1) D.items.push(q.it);
+      });
       D.sigAct = null;
       aaPintarMapa_(); aaPintarLado_();
     }
     av.classList.remove('show');
     mostrarToast_(fallos.length ? '⚠️ No se pudo deshacer todo: ' + fallos[0] : '↶ Ruta devuelta al copamiento.');
   });
-  av._t = setTimeout(() => av.classList.remove('show'), 20000);
+  av._t = setTimeout(() => av.classList.remove('show'), AA_REC_AVISO_MS);
 }
 
 /** Plan de la comuna para el escenario (lo crea si falta, como planEscenarioTraspaso_ de js/19). */
