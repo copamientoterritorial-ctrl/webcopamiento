@@ -201,7 +201,9 @@ async function descargarImplementacion_() {
  * meta mensual (totales de la Asociación), registros desde la app de terreno (app-agricultores/app.html) o desde aquí,
  * planificación con frecuencia (semanal / quincenal / mensual) y ficha de cada agricultor.
  *   Ven: Administrador, Asociación (Visor + perfil_asociacion) y Jefes con el área VICTORIA (puede_ver_agricultores_).
- *   Registran y planifican: Administrador y Asociación. Metas: Administrador; la Asociación solo A8 (escuelas). */
+ *     Desde el SQL 233 (15-12-2026) también los Jefes de Área y GRT de Collipulli y Lumaco (AGR_AREAS_EXTRA), solo consulta.
+ *   Registran y planifican: Administrador y Asociación. Metas: Administrador; la Asociación solo A8 (escuelas).
+ *   Actividades agregadas (A10, A11…; creado_en con fecha): las crea y administra SOLO el Administrador (abrirActividadAgr_, SQL 233). */
 const AGR_FORMULARIOS = {
   agricultor: { nombre: 'Agricultor / evaluación de riesgo', campos: [
     { k: 'nombre_agricultor', t: 'Nombre del agricultor', tipo: 'text', req: true },
@@ -260,8 +262,11 @@ function esAsociacion_() { return !!state.asociacion; }
 function puedeAgricultores_() {
   if (esAdminPerfil_() || esAsociacion_()) return true;
   if (!state.perfil || !esJefeAreaPerfil_(state.perfil.perfil)) return false;
-  return (state.misAreasIds || []).some(a => SG_KEY(a) === SG_KEY(AGR_AREA_VISIBLE));
+  const mias = (state.misAreasIds || []).map(a => SG_KEY(a));
+  return [AGR_AREA_VISIBLE].concat(AGR_AREAS_EXTRA).some(a => mias.includes(SG_KEY(a)));   // + SQL 233
 }
+/** Actividades vigentes de la agenda (las desactivadas no cuentan en el tablero ni en el cumplimiento). */
+function agrActivas_() { return state.ag.datos.actividades.filter(a => a.activo !== false); }
 function agrPuedeRegistrar_() { return esAdminPerfil_() || esAsociacion_(); }
 /** 04-11-2026 (SQL 154): un registro o una planificación solo la modifica o elimina QUIEN LA CREÓ o el Administrador. */
 function agrPuedeModificar_(creadorId) { return esAdminPerfil_() || (agrPuedeRegistrar_() && !!creadorId && !!state.user && creadorId === state.user.id); }
@@ -363,7 +368,7 @@ function agrRealizadas_() {
 function agrCumplimiento_(meses) {
   const D = state.ag.datos, R = agrRealizadas_();
   let meta = 0, ok = 0;
-  D.actividades.forEach(a => meses.forEach(m => { const mt = D.metas[a.id + '|' + m] || 0; meta += mt; ok += Math.min(R[a.id + '|' + m] || 0, mt); }));
+  agrActivas_().forEach(a => meses.forEach(m => { const mt = D.metas[a.id + '|' + m] || 0; meta += mt; ok += Math.min(R[a.id + '|' + m] || 0, mt); }));
   return meta ? Math.round(ok * 100 / meta) : null;
 }
 
@@ -394,22 +399,92 @@ function renderAgTablero_() {
       kpi('📝', D.registros.filter(r => agrDiaDe_(r.fecha) === hoy).length, 'Registros de hoy', D.registros.filter(r => (r.fotos || []).length).length + ' con fotos en total') +
     '</div>' +
     '<div class="ag-caja"><h4>📋 Agenda de trabajo · meta mensual vs realizado <small style="font-weight:500;color:var(--text-tertiary);">🟢 ≥ 90 % · 🟡 60–89 % · 🔴 &lt; 60 % · totales de la Asociación' +
-      (D.actividades.some(a => agrPuedeMeta_(a)) ? ' · ✏️ cambia la meta en la fila «Meta»' : '') + '</small></h4>' +
+      (D.actividades.some(a => agrPuedeMeta_(a)) ? ' · ✏️ cambia la meta en la fila «Meta»' : '') + '</small>' +
+      (esAdminPerfil_() ? '<button class="btn-primary" id="ag-act-nueva" style="width:auto;margin-left:auto;padding:7px 12px;">➕ Agregar actividad</button>' : '') + '</h4>' +
     '<div style="overflow:auto;"><table class="ag-tabla"><thead><tr><th class="izq">Actividad</th>' + D.meses.map(m => '<th>' + agrMesTxt_(m) + (m === mesAct ? ' ◀' : '') + '</th>').join('') + '<th>Temporada</th></tr></thead><tbody>' +
-    D.actividades.map(a => {
+    agrActivas_().map(a => {
       const tr = D.meses.reduce((s, m) => s + (R[a.id + '|' + m] || 0), 0), tm = D.meses.reduce((s, m) => s + (D.metas[a.id + '|' + m] || 0), 0);
-      const fila = '<tr><td class="izq"><b>' + escapeHtml_((a.icono || '') + ' ' + a.id + ' · ' + a.nombre) + '</b><br><small style="color:var(--text-tertiary);">' + escapeHtml_(a.tipo) + ' · formulario ' + escapeHtml_((AGR_FORMULARIOS[a.formulario] || {}).nombre || a.formulario) + '</small></td>' +
+      const fila = '<tr><td class="izq"><b>' + escapeHtml_((a.icono || '') + ' ' + a.id + ' · ' + a.nombre) + '</b>' +
+          (esAdminPerfil_() && a.creado_en ? ' <button class="turnos-btn" data-ag-act="' + escapeHtml_(a.id) + '" title="Modificar, desactivar o eliminar esta actividad">✏️</button>' : '') + '<br><small style="color:var(--text-tertiary);">' + escapeHtml_(a.tipo) + ' · formulario ' + escapeHtml_((AGR_FORMULARIOS[a.formulario] || {}).nombre || a.formulario) + '</small></td>' +
         D.meses.map(m => '<td>' + celda(R[a.id + '|' + m] || 0, D.metas[a.id + '|' + m] || 0, m > mesAct) + '</td>').join('') + '<td>' + celda(tr, tm, false) + '</td></tr>';
       const filaMeta = agrPuedeMeta_(a) ? '<tr><td class="izq" style="font-size:11px;color:var(--text-tertiary);">✏️ Meta ' + escapeHtml_(a.id) + (a.meta_editable_asociacion ? ' (la ingresa la Asociación)' : '') + '</td>' +
         D.meses.map(m => '<td><input type="number" min="0" class="ag-meta-in" data-ag-meta="' + escapeHtml_(a.id + '|' + m) + '" value="' + (D.metas[a.id + '|' + m] || 0) + '"></td>').join('') + '<td></td></tr>' : '';
       return fila + filaMeta;
     }).join('') +
     '</tbody><tfoot><tr><td class="izq"><b>Cumplimiento (tope 100 % por actividad)</b></td>' + D.meses.map(m => { const c = agrCumplimiento_([m]); return '<td><span class="ag-celda ' + (m > mesAct ? 'ag-n' : agrClaseCump_(c)) + '">' + (c == null ? '—' : c + '%') + '</span></td>'; }).join('') +
-      '<td><span class="ag-celda ' + agrClaseCump_(cTemp) + '">' + (cTemp == null ? '—' : cTemp + '%') + '</span></td></tr></tfoot></table></div></div>' +
+      '<td><span class="ag-celda ' + agrClaseCump_(cTemp) + '">' + (cTemp == null ? '—' : cTemp + '%') + '</span></td></tr></tfoot></table></div>' + agrHtmlDesactivadas_() + '</div>' +
     '<div class="ag-caja"><h4>👥 Registros por gestor · ' + agrMesTxt_(mesAct) + '</h4>' +
       (Object.keys(porGestor).length ? '<table class="ag-tabla" style="max-width:520px;"><tbody>' + Object.keys(porGestor).sort((a, b) => porGestor[b] - porGestor[a])
         .map(id => '<tr><td class="izq">' + escapeHtml_(agrNombre_(id)) + '</td><td><b>' + porGestor[id] + '</b></td></tr>').join('') + '</tbody></table>'
         : '<div class="tb-vacio">Sin registros este mes.</div>') + '</div>';
+}
+
+/* ── ➕ Actividades agregadas por el Administrador (15-12-2026, SQL 233) ── */
+const AGR_ACT_TIPOS = [['Reunión', 'reunion'], ['Visita', 'agricultor'], ['Capacitación', 'capacitacion'], ['Operativo', 'operativo'], ['Evaluación', 'agricultor']];   // tipo → formulario propuesto
+const AGR_ACT_ICONOS = ['📌', '🤝', '🏘️', '👨‍🌾', '🎓', '🗣️', '🏫', '🚧', '📋', '🔥', '🌲', '🚜', '🚒', '📢', '📰', '🧯', '🗺️', '📞'];
+/** Actividades desactivadas (solo las ve el Administrador): se tocan para reactivarlas. */
+function agrHtmlDesactivadas_() {
+  const off = esAdminPerfil_() ? state.ag.datos.actividades.filter(a => a.activo === false) : [];
+  if (!off.length) return '';
+  return '<p class="coords" style="margin:10px 0 0;">Desactivadas: ' + off.map(a => '<button class="turnos-btn" data-ag-act="' + escapeHtml_(a.id) + '" title="Abrir para reactivarla">' + escapeHtml_((a.icono || '') + ' ' + a.id + ' · ' + a.nombre) + '</button>').join(' ') + '</p>';   // xss-ok: todos los valores van con escapeHtml_
+}
+function agrErrorActividad_(e) {
+  const m = (e && e.message) || String(e);
+  return /schema cache|could not find the function/i.test(m) ? 'Falta ejecutar el SQL 233 en Supabase.' : m;
+}
+/** ➕ Agregar (sin id) o ✏️ administrar (con id) una actividad de la agenda. Solo el Administrador; A1 a A9 no se tocan. */
+function abrirActividadAgr_(id) {
+  const D = state.ag.datos; if (!D || !esAdminPerfil_()) return;
+  const a = id ? D.actividades.find(x => x.id === id) : null; if (id && !(a && a.creado_en)) return;
+  const regs = a ? D.registros.filter(r => r.actividad_id === a.id).length : 0, planes = a ? D.plan.filter(p => p.actividad_id === a.id).length : 0;
+  const nums = D.actividades.map(x => Number(String(x.id).replace(/^A/, ''))).filter(n => n > 0);
+  const codigo = a ? a.id : 'A' + (Math.max(9, Number(D.asoc.ultima_actividad) || 0, ...nums) + 1);
+  const iconos = a && a.icono && !AGR_ACT_ICONOS.includes(a.icono) ? [a.icono].concat(AGR_ACT_ICONOS) : AGR_ACT_ICONOS;
+  const op = (v, t, sel) => '<option value="' + escapeHtml_(v) + '"' + (sel ? ' selected' : '') + '>' + escapeHtml_(t) + '</option>';   // xss-ok: todos los valores van con escapeHtml_
+  const mesAct = tbHoyISO_().slice(0, 7);
+  const ov = agrModal_('<h3>' + (a ? '✏️ Actividad ' : '➕ Agregar actividad ') + escapeHtml_(codigo) + '</h3>' +
+    '<div class="form-group"><label>Nombre *</label><input id="aga-nom" maxlength="120" placeholder="Ej. Entrega de material preventivo" value="' + escapeHtml_(a ? a.nombre : '') + '"></div>' +
+    '<div class="form-group"><label>Descripción</label><textarea id="aga-desc" rows="2">' + escapeHtml_((a && a.descripcion) || '') + '</textarea></div>' +
+    '<div class="fila"><div class="form-group"><label>Tipo</label><select id="aga-tipo">' + AGR_ACT_TIPOS.map(([t]) => op(t, t, a && a.tipo === t)).join('') + '</select></div>' +   // xss-ok: todos los valores van con escapeHtml_ (op)
+      '<div class="form-group"><label>Ícono</label><select id="aga-ico">' + iconos.map(i => op(i, i, a && a.icono === i)).join('') + '</select></div></div>' +   // xss-ok: todos los valores van con escapeHtml_ (op)
+    '<div class="form-group"><label>Formulario que llena quien la registra</label><select id="aga-form"' + (regs ? ' disabled' : '') + '>' +
+      Object.keys(AGR_FORMULARIOS).map(f => op(f, AGR_FORMULARIOS[f].nombre, (a ? a.formulario : 'reunion') === f)).join('') + '</select>' +   // xss-ok: todos los valores van con escapeHtml_ (op)
+      (regs ? '<small style="color:var(--text-tertiary);">Ya tiene ' + escapeHtml_(regs) + ' registro(s): el formulario no se puede cambiar.</small>' : '') + '</div>' +
+    (a ? '<p class="coords">Las metas de cada mes se cambian en la fila «Meta» del tablero.' + (a.activo === false ? ' <b>Está desactivada.</b>' : '') + '</p>'
+      : '<div class="form-group"><label>Meta de cada mes</label><div style="display:flex;gap:8px;flex-wrap:wrap;">' + D.meses.map(m => '<label style="font-weight:500;text-align:center;">' + escapeHtml_(agrMesTxt_(m)) +   // xss-ok: todos los valores van con escapeHtml_
+          '<br><input type="number" min="0" class="ag-meta-in" style="width:62px;" data-aga-mes="' + escapeHtml_(m) + '" value="0"' + (m < mesAct ? ' title="Mes ya terminado"' : '') + '></label>').join('') + '</div></div>') +
+    '<p id="aga-error" style="color:#B91C1C;font-size:12px;"></p>' +
+    '<div class="modal-actions" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">' +
+      (a && !regs && !planes ? '<button class="btn-secondary" data-x="eliminar" style="color:#B91C1C;">🗑️ Eliminar</button>' : '') +
+      (a ? '<button class="btn-secondary" data-x="activo">' + (a.activo === false ? '↩️ Reactivar' : '🚫 Desactivar') + '</button>' : '') +
+      '<button class="btn-secondary" data-x="cerrar">Cancelar</button><button class="btn-primary" data-x="ok">' + (a ? 'Guardar' : 'Agregar actividad') + '</button></div>', 560);
+  const $ = s => ov.querySelector(s);
+  if (!a) $('#aga-tipo').addEventListener('change', e => { const t = AGR_ACT_TIPOS.find(x => x[0] === e.target.value); if (t) $('#aga-form').value = t[1]; });
+  const ejecutar = async (rpc, args, aviso) => {
+    const bs = [...ov.querySelectorAll('[data-x]')]; bs.forEach(b => { b.disabled = true; }); $('#aga-error').textContent = '';
+    try {
+      const { data, error } = await supabaseClient.rpc(rpc, args); if (error) throw error;
+      state.agPl.actividades = null;   // el Planificador de Alertas vuelve a leer los nombres
+      agrCerrarModal_(); mostrarToast_(aviso(data)); await cargarAgricultores_();
+    } catch (e) { bs.forEach(b => { b.disabled = false; }); const er = $('#aga-error'); if (er) er.textContent = agrErrorActividad_(e); }
+  };
+  const datos = () => ({ id: a ? a.id : null, nombre: $('#aga-nom').value.trim(), descripcion: $('#aga-desc').value.trim(), tipo: $('#aga-tipo').value, formulario: $('#aga-form').value, icono: $('#aga-ico').value });
+  ov.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => {
+    const x = b.dataset.x;
+    if (x === 'cerrar') { agrCerrarModal_(); return; }
+    if (x === 'eliminar') { if (confirm('¿Eliminar la actividad «' + a.id + ' · ' + a.nombre + '» y sus metas?')) ejecutar('agr_eliminar_actividad', { p_id: a.id }, () => '🗑️ Actividad ' + a.id + ' eliminada.'); return; }
+    if (x === 'activo') {
+      const on = a.activo === false;
+      if (!on && !confirm('¿Desactivar «' + a.id + ' · ' + a.nombre + '»?\n\nDeja de aparecer en la app y en el tablero, y no cuenta en el cumplimiento. Lo ya registrado se conserva y puedes reactivarla.')) return;
+      ejecutar('agr_guardar_actividad', { p: { id: a.id, nombre: a.nombre, descripcion: a.descripcion, tipo: a.tipo, formulario: a.formulario, icono: a.icono, activo: on } }, () => (on ? '↩️ Reactivada ' : '🚫 Desactivada ') + a.id + '.');
+      return;
+    }
+    const p = datos();
+    if (!p.nombre) { $('#aga-error').textContent = 'Escribe el nombre de la actividad.'; return; }
+    if (!a) { p.metas = {}; ov.querySelectorAll('[data-aga-mes]').forEach(i => { p.metas[i.dataset.agaMes] = Math.max(0, parseInt(i.value, 10) || 0); }); }
+    ejecutar('agr_guardar_actividad', { p }, r => '✅ Actividad ' + ((r && r.id) || codigo) + (a ? ' guardada.' : ' agregada.'));
+  }));
+  $('#aga-nom').focus();
 }
 
 function renderAgDiario_() {
@@ -905,6 +980,8 @@ function agrPlSeccionCapas_(c) {
 function clicAgricultores_(e) {
   const D = state.ag.datos; if (!D) return;
   const t = e.target;
+  if (t.closest('#ag-act-nueva')) { abrirActividadAgr_(); return; }
+  const ac = t.closest('[data-ag-act]'); if (ac) { abrirActividadAgr_(ac.dataset.agAct); return; }
   const nav = t.closest('[data-ag-dia]');
   if (nav) {
     const v = nav.dataset.agDia;
@@ -1136,7 +1213,7 @@ function abrirRegistroAgr_(op) {
   const fechaIni = R ? dtl(R.fecha) : plan ? plan.fecha + 'T' + ahora.toISOString().slice(11, 16) : ahora.toISOString().slice(0, 16);
   const actSel = R ? R.actividad_id : plan ? plan.actividad_id : null;
   const ov = agrModal_('<h3>' + (R ? '✏️ Modificar registro' : '➕ Registrar actividad') + '</h3>' +
-    '<div class="fila"><div class="form-group"><label>Actividad</label><select id="agr-act"' + (R ? ' disabled' : '') + '>' + D.actividades.filter(a => a.activo !== false || (R && a.id === R.actividad_id)).map(a => '<option value="' + a.id + '"' + (actSel === a.id ? ' selected' : '') + '>' + escapeHtml_((a.icono || '') + ' ' + a.id + ' · ' + a.nombre) + '</option>').join('') + '</select></div>' +
+    '<div class="fila"><div class="form-group"><label>Actividad</label><select id="agr-act"' + (R ? ' disabled' : '') + '>' + D.actividades.filter(a => a.activo !== false || a.id === actSel).map(a => '<option value="' + a.id + '"' + (actSel === a.id ? ' selected' : '') + '>' + escapeHtml_((a.icono || '') + ' ' + a.id + ' · ' + a.nombre) + '</option>').join('') + '</select></div>' +
       '<div class="form-group"><label>Fecha y hora</label><input type="datetime-local" id="agr-fecha" value="' + fechaIni + '"></div></div>' +
     '<div class="form-group"' + (R ? ' style="display:none;"' : '') + '><label>Planificada (opcional)</label><select id="agr-plan"></select></div>' +
     '<div class="form-group" id="agr-agr-w"><label>Agricultor</label><select id="agr-agr"' + (R ? ' disabled' : '') + '><option value="">' + (R ? '—' : '➕ Nuevo agricultor') + '</option>' +
@@ -1245,7 +1322,7 @@ async function descargarAgricultores_() {
     mostrarToast_('Generando Excel…');
     const XLSX = await tbCargarSheetJs_(), R = agrRealizadas_(), wb = XLSX.utils.book_new();
     const avance = [];
-    D.actividades.forEach(a => D.meses.forEach(m => { const mt = D.metas[a.id + '|' + m] || 0, r = R[a.id + '|' + m] || 0;
+    agrActivas_().forEach(a => D.meses.forEach(m => { const mt = D.metas[a.id + '|' + m] || 0, r = R[a.id + '|' + m] || 0;
       avance.push({ 'Actividad': a.id + ' · ' + a.nombre, 'Mes': m, 'Meta': mt, 'Realizado': r, 'Cumplimiento %': mt ? Math.round(r * 100 / mt) : '' }); }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(avance), 'Metas y avance');
     const regs = D.registros.map(r => Object.assign({ 'Fecha': new Date(r.fecha).toLocaleString('es-CL'), 'Actividad': r.actividad_id + ' · ' + agrAct_(r.actividad_id).nombre,

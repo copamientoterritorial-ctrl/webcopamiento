@@ -958,7 +958,8 @@ function esMiArea_(nombre, idArea) {
   const k = areaClave_(nombre);
   return !!k && (state.misAreasIds || []).some(a => areaClave_(a) === k);
 }
-const AGR_AREA_VISIBLE = 'VICTORIA';   // = agr_asociaciones.area_visible: los Jefes de esta área ven el tablero
+const AGR_AREA_VISIBLE = 'VICTORIA';   // = agr_asociaciones.area_visible: Jefes, Subgerente y GRT de esta área ven el tablero
+const AGR_AREAS_EXTRA = ['COLLIPULLI', 'LUMACO'];   // = agr_asociaciones.areas_gestores (SQL 233): sus Jefes y GRT también lo ven (consulta)
 const PERFILES_CONFIGURABLES = ['Administrador', 'Subgerente de Relacionamiento', 'Jefe de Área Relacionamiento', PERFIL_GRT, 'GRD', 'Visor'];
 /** Perfil que se muestra y que usan los permisos por perfil. */
 function perfilEfectivo_() {
@@ -1206,7 +1207,7 @@ async function entrarAlSistemaInterno_() {
         } catch (e) { /* solo sus comunas asignadas */ }
       }
     }
-    // Los menús que dependen de las ÁREAS del usuario (🌾 Agricultores: Jefes y GRT del área Victoria) se recalculan
+    // Los menús que dependen de las ÁREAS del usuario (🌾 Agricultores: Victoria, Collipulli y Lumaco) se recalculan
     // ahora que perfil_areas ya está cargado: la primera pasada de aplicarPermisosMenu_ corre antes y los dejaba ocultos.
     aplicarPermisosMenu_();
     poblarSelectorArea_();

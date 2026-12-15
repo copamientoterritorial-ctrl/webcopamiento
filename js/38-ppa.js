@@ -10,7 +10,8 @@
  * Regla de metas para los totales:
  *   - por quincena: la meta Q1 / Q2 del mes; si la acción no tiene metas quincenales ese mes, su meta Mensual vence en la Q2;
  *   - por mes: la meta Mensual; si no tiene, Q1 + Q2;
- *   - «exigible a la fecha» = metas de las quincenas YA TERMINADAS (la quincena en curso aún no vence). */
+ *   - «exigible a la fecha» = metas de las quincenas YA TERMINADAS (la quincena en curso aún no vence);
+ *   - % a la fecha (ppaALaFecha_, 15-12-2026): lo hecho antes de plazo también cuenta, como exigido y cumplido (hasta la meta del período). */
 const PPA_SUBS = {
   ppadetalle: { t: '📄 Detalle del PPA' }, ppaavance: { t: '📊 Tablero de Avance' },
   ppametas: { t: '🎯 Metas por fecha' }, ppagestion: { t: '🧭 Tablero de Gestión' }, ppasector: { t: '🧩 Avance por sector' },
@@ -79,8 +80,9 @@ async function cargarPpa_() {
     if (!S.periodo) throw new Error('No hay un período del PPA activo (SQL 160).');
     const [acc, metas, av, areas, sect, ag, gp, causas] = await Promise.all([
       ppaLeerTodo_('v_ppa', '*', q => q.eq('id_periodo', S.periodo.id_periodo).order('id_ppa')),
-      ppaLeerTodo_('ppa_metas', 'id_ppa, mes, periodo, meta'),
-      ppaLeerTodo_('ppa_avances', 'id, id_ppa, fecha, cantidad, detalle, origen, periodo_excel, mes, quincena, creado_en'),
+      // 15-12-2026: SIEMPRE con orden fijo: se lee de a 1.000 filas y sin orden una página podía repetir u omitir metas (ya son > 1.400)
+      ppaLeerTodo_('ppa_metas', 'id_ppa, mes, periodo, meta', q => q.order('id_ppa').order('mes').order('periodo')),
+      ppaLeerTodo_('ppa_avances', 'id, id_ppa, fecha, cantidad, detalle, origen, periodo_excel, mes, quincena, creado_en', q => q.order('id')),
       ppaLeerTodo_('area_homologacion', 'id_area, area, nombre, id_subg, subgerencia'),
       ppaLeerTodo_('sector_homologacion', 'id_area, id_sector, sector'),
       ppaLeerTodo_('ppa_acciones_generales', 'id_accion_general, nombre'),
@@ -149,8 +151,29 @@ function ppaSlotAvance_(id, mes, per, meta) {
   const ini = per === 'Q2' ? mes.slice(0, 8) + '16' : mes;
   const fin = per === 'Q1' ? mes.slice(0, 8) + '15' : mes.slice(0, 8) + String(ppaUltimoDia_(mes)).padStart(2, '0');
   const regs = (state.ppa.avPorId.get(id) || []).filter(v => String(v.mes).slice(0, 10) === mes && (per === 'M' || 'Q' + v.quincena === per));
-  const est = !(m > 0) ? (av > 0 ? 'extra' : '') : av >= m ? 'ok' : fin < h ? 'falta' : av > 0 ? 'parcial' : 'pend';
-  return { av, meta: m, est, ini, fin, regs, enCurso: ini <= h && h <= fin };
+  // 15-12-2026: lo hecho en otra fecha que no cubre ninguna meta de la suya cubre esta (caso AC287: meta en dic., avances en oct. y nov.)
+  const otras = m > av ? ppaCubreOtras_(id, mes, per, m) : 0, tot = av + otras;
+  const est = !(m > 0) ? (av > 0 ? 'extra' : '') : tot >= m ? 'ok' : fin < h ? 'falta' : tot > 0 ? 'parcial' : 'pend';
+  return { av, otras, meta: m, est, ini, fin, regs, enCurso: ini <= h && h <= fin };
+}
+/** Cuánto de la meta de UNA celda queda cubierto con avances de OTRAS fechas (15-12-2026). Cada avance cubre primero la meta de su propia quincena /
+ *  mes; lo que sobra (avance sin meta en su fecha o sobre la meta) cubre, en orden de fecha, las metas incompletas. Así nada se cuenta dos veces. */
+function ppaCubreOtras_(id, mes, per, meta) {
+  const total = ppaAvanceTotal_(id); if (!(total > 0)) return 0;
+  const a = state.ppa.porId.get(id), perm = ppaSlotsPermitidos_(a);
+  if (perm.length && !perm.includes(per)) return 0;   // celda que la frecuencia no usa
+  const celdas = ppaQuincenas_().map(q => {
+    const mensual = q.per === 'Q2' && (perm.length ? perm[0] === 'M' : ppaMetaRaw_(id, q.mes, 'Q1') == null && ppaMetaRaw_(id, q.mes, 'Q2') == null);
+    const p = mensual ? 'M' : q.per, esta = q.mes === mes && p === per, m = esta ? meta : ppaMetaQ_(id, q.mes, q.per);
+    return { esta, m, propio: m > 0 ? Math.min(ppaAvanceSlot_(id, q.mes, p), m) : 0 };
+  });
+  let sobra = total - celdas.reduce((s, c) => s + c.propio, 0);
+  for (const c of celdas) {
+    const usa = Math.max(0, Math.min(sobra, c.m - c.propio));
+    if (c.esta) return usa;
+    sobra -= usa;
+  }
+  return 0;
 }
 const PPA_AV_EST = {
   ok:      { ico: '✅', t: 'Cumplida' },
@@ -165,15 +188,15 @@ function ppaHtmlSlotAvance_(id, mes, per, meta) {
   if (!x.est) return '';
   const E = PPA_AV_EST[x.est];
   const tit = E.t + ' · ' + (per === 'M' ? 'mes' : per) + ' ' + ppaFechaTxt_(x.ini) + ' al ' + ppaFechaTxt_(x.fin) +
-    ' · meta ' + ppaNum_(x.meta) + ', avance ' + ppaNum_(x.av) + (x.regs.length ? ' (' + x.regs.length + ' registro' + (x.regs.length > 1 ? 's' : '') + ': ' +
+    ' · meta ' + ppaNum_(x.meta) + ', avance ' + ppaNum_(x.av) + (x.otras ? ' + ' + ppaNum_(x.otras) + ' hecho en otra fecha' : '') + (x.regs.length ? ' (' + x.regs.length + ' registro' + (x.regs.length > 1 ? 's' : '') + ': ' +
     x.regs.map(v => ppaFechaTxt_(v.fecha) + ' × ' + ppaNum_(v.cantidad)).join(', ') + ')' : '') + (x.enCurso ? ' · en curso' : '');
   return '<span class="ppa-av ppa-av-' + x.est + '" title="' + escapeHtml_(tit) + '">' + E.ico + ' ' + // xss-ok: est = clave fija de PPA_AV_EST, ico constante
-    (x.est === 'extra' ? '+' + ppaNum_(x.av) : ppaNum_(x.av) + '/' + ppaNum_(x.meta)) + '</span>'; // xss-ok: solo números (ppaNum_)
+    (x.est === 'extra' ? '+' + ppaNum_(x.av) : ppaNum_(x.av + x.otras) + '/' + ppaNum_(x.meta) + (x.otras ? '*' : '')) + '</span>'; // xss-ok: solo números (ppaNum_)
 }
 /** Leyenda de las insignias de avance. */
 function ppaHtmlLeyendaAvance_() {
   return '<div class="ppa-av-ley">Avance de cada meta: ' + Object.keys(PPA_AV_EST).map(k => '<span class="ppa-av ppa-av-' + k + '">' + PPA_AV_EST[k].ico + ' ' + PPA_AV_EST[k].t + '</span>').join('') +
-    '<small>Pasa el mouse sobre una insignia para ver el plazo y los registros.</small></div>';
+    '<small>* Incluye avances hechos en otra fecha. Pasa el mouse sobre una insignia para ver el plazo y los registros.</small></div>';
 }
 /** Celdas de meta que valen según la FRECUENCIA de la acción (07-11-2026):
  *  Quincenal / Semanal → Q1 y Q2 · Mensual → Mes (vence en la Q2) · sin frecuencia → ninguna (bloqueada hasta definirla). */
@@ -208,11 +231,21 @@ function ppaEstadoDistrib_(a) {
 function ppaMetaPeriodo_(id) { return ppaQuincenas_().reduce((s, q) => s + ppaMetaQ_(id, q.mes, q.per), 0); }
 function ppaExigible_(id) { const h = ppaHoy_(); return ppaQuincenas_().filter(q => q.fin < h).reduce((s, q) => s + ppaMetaQ_(id, q.mes, q.per), 0); }
 function ppaAvanceTotal_(id) { return (state.ppa.avPorId.get(id) || []).reduce((s, a) => s + (Number(a.cantidad) || 0), 0); }
-/** Estado de la acción a la fecha: sinmeta (sin metas), pendiente (aún no vence ninguna), aldia, atrasada (≥ 50 %), critica. */
+/** 📅 Avance a la fecha de UNA acción (15-12-2026, decisión del usuario, caso AC287): lo hecho ANTES de plazo también cuenta.
+ *    exig     = metas de las quincenas ya terminadas (decide si está vencida)
+ *    debe     = lo mayor entre exig y lo ya hecho (hasta la meta del período): el denominador del % a la fecha
+ *    lleva    = lo hecho, hasta la meta del período · adelanto = debe − exig (hecho antes de plazo)
+ *  Lo adelantado suma igual arriba y abajo: la acción queda en 100 % y no tapa lo atrasado de otra. Es la ÚNICA regla del % a la fecha de la web. */
+function ppaALaFecha_(id) {
+  const total = ppaMetaPeriodo_(id), exig = ppaExigible_(id), av = ppaAvanceTotal_(id);
+  const lleva = Math.min(av, total), debe = Math.max(exig, lleva);
+  return { total, exig, av, lleva, debe, adelanto: debe - exig };
+}
+/** Estado de la acción a la fecha: sinmeta (sin metas), pendiente (aún no vence ninguna y sin avance), aldia, atrasada (≥ 50 %), critica. */
 function ppaEstado_(id) {
   const total = ppaMetaPeriodo_(id), exig = ppaExigible_(id), av = ppaAvanceTotal_(id);
   if (!total) return 'sinmeta';
-  if (!exig) return 'pendiente';
+  if (!exig) return av > 0 ? 'aldia' : 'pendiente';   // 15-12-2026: con avance antes de plazo = al día
   if (av >= exig) return 'aldia';
   return av >= exig * 0.5 ? 'atrasada' : 'critica';
 }
@@ -369,7 +402,7 @@ function ppaRenderCuerpo_() {
  * Por acción y quincena: la meta que vale según la frecuencia (ppaMetaQ_: la mensual vence en la Q2) y lo que se lleva en esa quincena.
  * En rojo, quincena ya terminada con avance menor que la meta; resaltada, la quincena en curso. */
 function ppaHtmlMetasJefe_(lista) {
-  const S = state.ppa, h = ppaHoy_(), qAct = ppaQuincenaActual_(), MAX = 200;
+  const S = state.ppa, qAct = ppaQuincenaActual_(), MAX = 200;
   const ver = lista.slice(0, MAX), meses = ppaMesesVisibles_(lista);   // 23-11-2026: solo los meses con metas
   const qs = ppaQuincenas_().filter(q => meses.includes(q.mes));
   if (!lista.length) return '<div class="tb-vacio">No hay acciones con estos filtros.</div>';
@@ -389,12 +422,12 @@ function ppaHtmlMetasJefe_(lista) {
           qs.map(q => {
             // 12-12-2026: insignia de avance; acción Mensual = la meta vence en la Q2 y cuenta el avance de TODO el mes (en la Q1 no se repite)
             const mensual = a.frecuencia === 'Mensual', per = mensual && q.per === 'Q2' ? 'M' : q.per;
-            const m = ppaMetaQ_(id, q.mes, q.per), av = ppaAvanceSlot_(id, q.mes, per);
-            const falta = q.fin < h && m > 0 && av < m, enCurso = qAct && qAct.mes === q.mes && qAct.per === q.per;
+            const m = ppaMetaQ_(id, q.mes, q.per);
+            const falta = m > 0 && ppaSlotAvance_(id, q.mes, per, m).est === 'falta', enCurso = qAct && qAct.mes === q.mes && qAct.per === q.per;
             const insignia = mensual && q.per === 'Q1' ? '' : ppaHtmlSlotAvance_(id, q.mes, per, m);
             return '<td class="' + (falta ? 'ppa-falta' : '') + (enCurso ? ' ppa-qact' : '') + '">' + (m ? '<b>' + ppaNum_(m) + '</b>' : '') + insignia + '</td>'; // xss-ok: número + insignia ya escapada
           }).join('') +
-          '<td class="cel">' + ppaNum_(ppaMetaPeriodo_(id)) + '</td><td class="cel">' + ppaNum_(ppaExigible_(id)) + '</td><td class="cel">' + ppaNum_(ppaAvanceTotal_(id)) + '</td>' +
+          '<td class="cel">' + ppaNum_(ppaMetaPeriodo_(id)) + '</td><td class="cel">' + ppaNum_(ppaALaFecha_(id).debe) + '</td><td class="cel">' + ppaNum_(ppaAvanceTotal_(id)) + '</td>' +
           '<td>' + ppaChipEstado_(ppaEstado_(id)) + '</td></tr>';
       }).join('') + '</tbody></table></div></div>';
 }
@@ -435,7 +468,7 @@ function ppaHtmlSector_(lista) {
       '</div></div>';
   }).join('');
   return '<p class="tb-sub" style="margin:0 0 8px;"><b>📊 Avance general</b> = acciones hechas ÷ meta de todo el período. ' +
-      '<b>📅 Avance a la fecha</b> = acciones que lleva ÷ acciones que debe llevar (metas de las quincenas ya terminadas). ' +
+      '<b>📅 Avance a la fecha</b> = acciones que lleva ÷ acciones que debe llevar (metas de las quincenas ya terminadas + lo hecho antes de plazo). ' +
       '<b>⏰ Vencida</b>: no alcanzó lo exigido. <b>⏳ Por vencer</b>: al día, con meta pendiente antes de fin de ' + escapeHtml_(mesTxt) + '. Usa los filtros de arriba (sector, plan…).</p>' +
     '<div class="sg-resumen sg-ppa-resumen">' +
       '<div style="--c:#2563EB"><b>' + T.total + '</b><span>📋 acciones (' + lst.length + ' sector(es))</span></div>' +
@@ -491,7 +524,7 @@ function ppaHtmlReporte_(lista) {
   const porPlan = agrupar('P-', a => a.grupo || '', a => a.grupo || 'Sin grupo plan');
   return '<p class="tb-sub" style="margin:0 0 8px;">Reporte al <b>' + ppaFechaTxt_(hoy) + '</b>' + (varias ? ' · ' + areas.length + ' áreas' : '') + '. ' +
       '<b>📊 Avance general</b> = acciones hechas ÷ meta de todo el período (cada acción aporta hasta su meta). ' +
-      '<b>📅 Avance a la fecha</b> = acciones que lleva ÷ acciones que debía llevar (quincenas ya terminadas). ' +
+      '<b>📅 Avance a la fecha</b> = acciones que lleva ÷ acciones que debía llevar (quincenas ya terminadas + lo hecho antes de plazo). ' +
       '<b>⏳ Por vencer</b>: meta pendiente antes de fin de ' + escapeHtml_(mesTxt) + '. Usa los filtros de arriba (área, sector, plan…).</p>' +
     '<div class="sg-resumen sg-ppa-resumen">' +
       '<div style="--c:' + SG_PPA_COL(T.pctGen) + '"><b>' + pctTxt(T.pctGen) + '</b><span>📊 avance general (' + n(T.llevaGen) + ' de ' + n(T.metaTot) + ' del período)</span></div>' +
@@ -524,7 +557,7 @@ function ppaHtmlDetalle_(lista) {
     '<div class="ppa-tabla-wrap"><table class="tb-tabla ppa-tabla"><thead><tr><th>ID</th><th>Área / Sector</th><th>Acción</th><th>Acción general</th><th>Grupo</th><th>Causa</th>' +
     '<th>Frec.</th><th>Plazo</th><th>Meta gral.</th><th>Meta período</th><th>Exigible hoy</th><th>Avance</th><th>% a la fecha</th><th>Estado</th></tr></thead><tbody>' +
     ver.map(a => {
-      const exig = ppaExigible_(a.id_ppa), av = ppaAvanceTotal_(a.id_ppa), p = ppaPct_(av, exig), est = ppaEstado_(a.id_ppa);
+      const F = ppaALaFecha_(a.id_ppa), av = F.av, p = ppaPct_(F.lleva, F.debe), est = ppaEstado_(a.id_ppa);
       const fueraPlazo = a.plazo && (a.plazo < state.ppa.periodo.fecha_inicio || a.plazo > state.ppa.periodo.fecha_fin);
       return '<tr data-ppa-id="' + a.id_ppa + '" class="ppa-fila"><td><b>' + a.id_ppa + '</b></td>' +
         '<td>' + escapeHtml_(a.area_nombre) + '<small>' + escapeHtml_(a.sector || 'Toda el área') + '</small></td>' +
@@ -532,7 +565,7 @@ function ppaHtmlDetalle_(lista) {
         '<td>' + escapeHtml_(a.causa || '—') + '</td><td>' + escapeHtml_(a.frecuencia || '—') + '</td>' +
         '<td' + (fueraPlazo ? ' title="Plazo fuera del período del PPA" style="color:#DC2626;font-weight:700;"' : '') + '>' + ppaFechaTxt_(a.plazo) + '</td>' +
         '<td class="cel">' + (a.meta_general ?? '—') + '</td><td class="cel">' + ppaNum_(ppaMetaPeriodo_(a.id_ppa)) + '</td>' +
-        '<td class="cel">' + ppaNum_(exig) + '</td><td class="cel">' + ppaNum_(av) + '</td>' +
+        '<td class="cel"' + (F.adelanto > 0 ? ' title="Vencido ' + ppaNum_(F.exig) + ' + hecho antes de plazo ' + ppaNum_(F.adelanto) + '"' : '') + '>' + ppaNum_(F.debe) + '</td><td class="cel">' + ppaNum_(av) + '</td>' +
         '<td class="cel" style="color:' + ppaColorPct_(p) + '">' + (p == null ? '—' : p + ' %') + '</td><td>' + ppaChipEstado_(est) + '</td></tr>';
     }).join('') + '</tbody></table></div>';
 }
@@ -885,12 +918,10 @@ function ppaAbrirNueva_() {
 function ppaAbrirFicha_(id) {
   const S = state.ppa, a = S.porId.get(id); if (!a) return;
   const ov = ppaModal_();
-  const meses = ppaMesesPeriodo_(), h = ppaHoy_();
+  const meses = ppaMesesPeriodo_(), F = ppaALaFecha_(id);
   const celda = (mes, per) => {
-    const m = ppaMetaRaw_(id, mes, per), av = ppaAvanceSlot_(id, mes, per);
-    const fin = per === 'Q1' ? mes.slice(0, 8) + '15' : mes.slice(0, 8) + String(ppaUltimoDia_(mes)).padStart(2, '0');
-    const vencida = fin < h, falta = vencida && m != null && av < m;
-    return '<td class="' + (falta ? 'ppa-falta' : '') + '"><b>' + (m == null ? '·' : ppaNum_(m)) + '</b><small>' + ppaNum_(av) + '</small></td>';
+    const m = ppaMetaRaw_(id, mes, per), x = ppaSlotAvance_(id, mes, per, m);   // 15-12-2026: misma regla que 🎯 Metas (lo hecho en otra fecha cubre la meta)
+    return '<td class="' + (x.est === 'falta' ? 'ppa-falta' : '') + '"><b>' + (m == null ? '·' : ppaNum_(m)) + '</b><small>' + ppaNum_(x.av) + (x.otras ? ' +' + ppaNum_(x.otras) + '*' : '') + '</small></td>';
   };
   const avs = (S.avPorId.get(id) || []).slice().sort((x, y) => String(y.fecha).localeCompare(String(x.fecha)));
   ov.innerHTML = '<div class="modal-card" style="width:min(1060px,96vw);">' +
@@ -900,14 +931,14 @@ function ppaAbrirFicha_(id) {
       '<button class="turnos-btn" data-ppa-cerrar>✕</button></div></div>' +
     '<div class="ppa-ficha-datos">' +
       [['Causa', a.causa], ['Frecuencia', a.frecuencia], ['Plazo', ppaFechaTxt_(a.plazo) + (a.plazo_texto && a.plazo_texto !== a.plazo ? ' (' + a.plazo_texto + ')' : '')],
-       ['Meta general', a.meta_general], ['Meta del período', ppaNum_(ppaMetaPeriodo_(id))], ['Exigible a hoy', ppaNum_(ppaExigible_(id))],
-       ['Avance', ppaNum_(ppaAvanceTotal_(id))], ['Estado', ppaChipEstado_(ppaEstado_(id))]]
+       ['Meta general', a.meta_general], ['Meta del período', ppaNum_(ppaMetaPeriodo_(id))], ['Exigible a hoy', ppaNum_(F.debe) + (F.adelanto > 0 ? ' (' + ppaNum_(F.adelanto) + ' antes de plazo)' : '')],
+       ['Avance', ppaNum_(F.av)], ['Avance a la fecha', F.debe > 0 ? ppaPct_(F.lleva, F.debe) + ' %' : '—'],['Estado', ppaChipEstado_(ppaEstado_(id))]]
         .map(([k, v]) => '<div><span>' + k + '</span><b>' + (k === 'Estado' ? v : escapeHtml_(v == null || v === '' ? '—' : String(v))) + '</b></div>').join('') + '</div>' +
     '<div class="ppa-tabla-wrap" style="margin:10px 0;"><table class="tb-tabla ppa-grilla"><thead><tr><th>Mes</th>' +
       meses.map(m => '<th colspan="3">' + ppaMesTxt_(m, true) + '</th>').join('') + '</tr><tr><th>Periodo</th>' +
       meses.map(() => '<th>Q1</th><th>Q2</th><th>Mes</th>').join('') + '</tr></thead><tbody><tr><td><b>Meta</b><small>avance</small></td>' +
       meses.map(m => celda(m, 'Q1') + celda(m, 'Q2') + celda(m, 'M')).join('') + '</tr></tbody></table>' +
-      '<small style="color:var(--text-tertiary);">En rojo: quincena o mes ya terminado con avance menor que la meta.</small></div>' +
+      '<small style="color:var(--text-tertiary);">En rojo: quincena o mes ya terminado con avance menor que la meta. * Avances registrados en otra fecha que cubren esta meta.</small></div>' +
     '<h4 style="margin:12px 0 6px;">Avances registrados (' + avs.length + ')</h4>' +
     (avs.length ? '<div class="ppa-tabla-wrap" style="max-height:220px;"><table class="tb-tabla"><thead><tr><th>Fecha</th><th>Quincena</th><th>Cantidad</th><th>Origen</th><th>Detalle</th>' + (ppaEsAdmin_() ? '<th></th>' : '') + '</tr></thead><tbody>' +
       avs.map(v => '<tr><td>' + ppaFechaTxt_(v.fecha) + '</td><td>' + ppaMesTxt_(String(v.mes).slice(0, 10), true) + ' Q' + v.quincena + '</td><td class="cel">' + ppaNum_(v.cantidad) + '</td>' +
@@ -938,12 +969,16 @@ function ppaSerie_(lista, modo) {
 function ppaKpis_(lista) {
   const ids = lista.map(a => a.id_ppa);
   const total = ids.reduce((s, id) => s + ppaMetaPeriodo_(id), 0), exig = ids.reduce((s, id) => s + ppaExigible_(id), 0);
-  const av = ids.reduce((s, id) => s + ppaAvanceTotal_(id), 0), p = ppaPct_(av, exig);
+  const av = ids.reduce((s, id) => s + ppaAvanceTotal_(id), 0);
+  // 15-12-2026: a la fecha = lo que lleva ÷ lo que debe llevar, acción por acción (ppaALaFecha_; igual que el Tablero de Avance, js/07)
+  let debe = 0, lleva = 0;
+  ids.forEach(id => { const F = ppaALaFecha_(id); debe += F.debe; lleva += F.lleva; });
+  const p = ppaPct_(lleva, debe), adelanto = debe - exig;
   // 18-11-2026: avance GENERAL del PPA = avance ÷ meta de todo el período; cada acción aporta hasta su meta
   // (lo adelantado en una acción no tapa lo pendiente de otra)
   const avGen = ids.reduce((s, id) => s + Math.min(ppaAvanceTotal_(id), ppaMetaPeriodo_(id)), 0), pGen = ppaPct_(avGen, total);
   const est = {}; ids.forEach(id => { const e = ppaEstado_(id); est[e] = (est[e] || 0) + 1; });
-  return { total, exig, av, p, avGen, pGen, est, n: ids.length };
+  return { total, exig, av, p, debe, lleva, adelanto, avGen, pGen, est, n: ids.length };
 }
 function ppaPeriodoTxt_() {
   const m = ppaMesesPeriodo_(); return m.length ? ppaMesTxt_(m[0], true) + ' a ' + ppaMesTxt_(m[m.length - 1], true) : 'período';
@@ -954,7 +989,7 @@ function ppaHtmlKpis_(k) {
   const grande = (t, p, s) => { const c = ppaColorPct_(p); return '<div class="tb-kpi ppa-kpi-grande" style="--c:' + c + '"><span>' + t + '</span><b>' + (p == null ? '—' : p + ' %') + '</b>' + barra(c, p) + '<small>' + s + '</small></div>'; };
   return '<div class="tb-kpis ppa-kpis ppa-kpis-avance">' +
       grande('📊 Avance general del PPA', k.pGen, '🎯 Meta general: <b>' + ppaNum_(k.total) + '</b> acciones (' + ppaPeriodoTxt_() + ') · realizadas ' + ppaNum_(k.avGen)) +
-      grande('📅 Avance a la fecha', k.p, '🎯 Meta que debe llevar hoy: <b>' + ppaNum_(k.exig) + '</b> (quincenas terminadas al ' + ppaFechaTxt_(ppaHoy_()) + ') · lleva ' + ppaNum_(k.av)) +
+      grande('📅 Avance a la fecha', k.p, '🎯 Meta que debe llevar hoy: <b>' + ppaNum_(k.debe) + '</b> (' + ppaNum_(k.exig) + ' de quincenas terminadas al ' + ppaFechaTxt_(ppaHoy_()) + ' + ' + ppaNum_(k.adelanto) + ' hechas antes de plazo) · lleva ' + ppaNum_(k.lleva)) +
     '</div>' +
     '<div class="tb-kpis ppa-kpis">' +
     kpi('#2563EB', k.n, 'Acciones', 'con los filtros') + kpi('#7C3AED', ppaNum_(k.total), 'Meta del período', ppaPeriodoTxt_()) +
@@ -1275,8 +1310,8 @@ function ppaGraficosGestion_(lista) {
 }
 
 /* ── 📈 Cumplimiento de las medidas a la fecha (16-11-2026) ──────────────
- * Barra 100 % por grupo plan / área / acción general / medida: cumplido = avance ÷ exigible a la fecha (metas de las quincenas
- * YA TERMINADAS). El avance de cada medida cuenta hasta lo exigible (lo adelantado en una medida no tapa lo atrasado de otra).
+ * Barra 100 % por grupo plan / área / acción general / medida: cumplido = lleva ÷ debe llevar (ppaALaFecha_: metas de las quincenas
+ * YA TERMINADAS + lo hecho antes de plazo). Lo adelantado en una medida no tapa lo atrasado de otra.
  * Solo entran las medidas con algo exigible; se descarga como imagen PNG (fondo blanco, con título, fecha y filtros). */
 const PPA_CUMPL_POR = { grupo: 'Grupo plan', area: 'Área', ag: 'Acción general', medida: 'Acción (AC)' };
 const PPA_CUMPL_MAX_MEDIDAS = 40;
@@ -1284,9 +1319,8 @@ function ppaCumplimientoDatos_(lista) {
   const S = state.ppa, por = S.cumplPor || 'grupo', m = new Map();
   let sinExig = 0;
   lista.forEach(a => {
-    const ex = ppaExigible_(a.id_ppa);
+    const F = ppaALaFecha_(a.id_ppa), ex = F.debe, av = F.lleva;   // 15-12-2026: incluye lo hecho antes de plazo
     if (!(ex > 0)) { sinExig++; return; }
-    const av = Math.min(ppaAvanceTotal_(a.id_ppa), ex);
     const [k, n] = por === 'area' ? [a.id_area, a.area_nombre] : por === 'ag' ? [a.id_accion_general, a.accion_general]
       : por === 'medida' ? [a.id_ppa, a.id_ppa + ' · ' + a.accion] : [a.id_grupo, a.grupo];
     const key = String(k ?? '—');
@@ -1305,7 +1339,7 @@ function ppaHtmlCumplimiento_(lista) {
   return '<div class="tb-card" style="margin-top:12px;">' +
     '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">' +
       '<div><h3 style="margin:0;">📈 Cumplimiento de las acciones a la fecha</h3>' +
-        '<p class="tb-sub" style="margin:2px 0 0;">Avance ÷ exigible al ' + ppaFechaTxt_(ppaHoy_()) + ' (metas de las quincenas ya terminadas). Total: <b style="color:' + ppaColorPct_(d.p) + '">' +
+        '<p class="tb-sub" style="margin:2px 0 0;">Avance ÷ exigible al ' + ppaFechaTxt_(ppaHoy_()) + ' (metas de las quincenas ya terminadas + lo hecho antes de plazo). Total: <b style="color:' + ppaColorPct_(d.p) + '">' +
         (d.p == null ? '—' : d.p + ' %') + '</b> · ' + ppaNum_(d.av) + ' de ' + ppaNum_(d.ex) + ' acciones' +
         (d.sinExig ? ' · ' + d.sinExig + ' acción(es) aún sin metas vencidas (no entran)' : '') +
         (d.filas.length < d.total ? ' · se muestran las ' + d.filas.length + ' acciones más atrasadas de ' + d.total : '') + '</p></div>' +

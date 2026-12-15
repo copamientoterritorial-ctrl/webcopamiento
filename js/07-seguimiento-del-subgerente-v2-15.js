@@ -713,11 +713,11 @@ async function renderSgGestores_() {
  * Usa los datos y las reglas del módulo PPA (js/38: cargarPpa_, ppaExigible_, ppaMetaQ_, ppaAvanceTotal_; misma regla de frecuencia).
  *   Total medidas · ⏰ Vencidas = las metas de las quincenas YA TERMINADAS superan el avance cargado ·
  *   ⏳ Por vencer = al día, pero con meta pendiente en lo que queda del mes vigente (vence antes de fin de mes) ·
- *   % de avance a la fecha = acciones que lleva ÷ acciones que debe llevar (exigible a hoy); cada medida aporta como
- *   máximo lo que se le exige (lo adelantado en una no tapa lo atrasado de otra).
+ *   % de avance a la fecha = acciones que lleva ÷ acciones que debe llevar (ppaALaFecha_ de js/38; desde el 15-12-2026 lo hecho
+ *   antes de plazo cuenta como exigido y cumplido, hasta la meta del período; lo adelantado en una no tapa lo atrasado de otra).
  * La subgerencia sale del área de cada medida (area_homologacion); el RLS del PPA ya limita a las áreas del usuario. */
 function sgPpaMedida_(a, hoy, mesAct) {
-  const id = a.id_ppa, exig = ppaExigible_(id), av = ppaAvanceTotal_(id);
+  const id = a.id_ppa, F = ppaALaFecha_(id), exig = F.exig, av = F.av;   // 15-12-2026: debe / lleva incluyen lo hecho antes de plazo
   let pendMes = 0;
   if (mesAct) ['Q1', 'Q2'].forEach(per => {
     const fin = per === 'Q1' ? mesAct.slice(0, 8) + '15' : mesAct.slice(0, 8) + String(ppaUltimoDia_(mesAct)).padStart(2, '0');
@@ -729,7 +729,7 @@ function sgPpaMedida_(a, hoy, mesAct) {
   // 30-11-2026: meta de la quincena EN CURSO (aún no exigible; vence al cierre de la quincena de hoy)
   const qAct = ppaQuincenaActual_();
   const metaQAct = qAct ? ppaMetaQ_(id, qAct.mes, qAct.per) : 0;
-  return { a, exig, av, lleva: Math.min(av, exig), metaTot, llevaGen: Math.min(av, metaTot), vencida, porVencer, metaQAct,
+  return { a, exig, av, debe: F.debe, lleva: F.lleva, adelanto: F.adelanto, metaTot, llevaGen: Math.min(av, metaTot), vencida, porVencer, metaQAct,
     falta: Math.max(0, exig - av), faltaMes: Math.max(0, exig + pendMes - av), vence: sgPpaVence_(a, av, hoy) };
 }
 /** 29-11-2026 · Vencimiento de la meta pendiente: la PRIMERA quincena (o mes, si la medida es mensual) cuya meta acumulada supera el
@@ -770,9 +770,9 @@ function sgPpaDatos_() {
 function sgPpaMesVigente_() { const m = ppaHoy_().slice(0, 7) + '-01'; return ppaMesesPeriodo_().includes(m) ? m : null; }
 /** Totales de un grupo de medidas (área o sector): medidas, vencidas, por vencer, al día, debe llevar, lleva y %. */
 function sgPpaResumir_(med) {
-  const r = { total: med.length, vencidas: 0, porVencer: 0, alDia: 0, sinExig: 0, debe: 0, lleva: 0, falta: 0, metaTot: 0, llevaGen: 0, metaQAct: 0 };
-  med.forEach(m => { r.debe += m.exig; r.lleva += m.lleva; r.falta += m.falta; r.metaTot += m.metaTot || 0; r.llevaGen += m.llevaGen || 0; r.metaQAct += m.metaQAct || 0;
-    if (m.vencida) r.vencidas++; else if (m.porVencer) r.porVencer++; else if (m.exig > 0) r.alDia++; else r.sinExig++; });
+  const r = { total: med.length, vencidas: 0, porVencer: 0, alDia: 0, sinExig: 0, debe: 0, lleva: 0, falta: 0, adelanto: 0, metaTot: 0, llevaGen: 0, metaQAct: 0 };
+  med.forEach(m => { r.debe += m.debe; r.adelanto += m.adelanto; r.lleva += m.lleva; r.falta += m.falta; r.metaTot += m.metaTot || 0; r.llevaGen += m.llevaGen || 0; r.metaQAct += m.metaQAct || 0;
+    if (m.vencida) r.vencidas++; else if (m.porVencer) r.porVencer++; else if (m.debe > 0) r.alDia++; else r.sinExig++; });
   r.pct = r.debe > 0 ? Math.round(r.lleva * 1000 / r.debe) / 10 : null;
   r.pctGen = r.metaTot > 0 ? Math.round(r.llevaGen * 1000 / r.metaTot) / 10 : null;   // avance general (todo el período)
   return r;
@@ -849,7 +849,7 @@ async function renderSgPpa_(host) {
   // acciones FIJO (sticky, alto de lo visible: sgPpaAjustarAlto_). Bajo 1100 px vuelve a una columna (css/04 .sg-ppa-2col).
   const izq =
     '<div class="sg-chips"><span style="font-size:11.5px;color:var(--text-tertiary);">PPA ' + escapeHtml_(state.ppa.periodo ? state.ppa.periodo.nombre : '') + ' al ' + ppaFechaTxt_(R.hoy) +
-      '. <b>% de avance a la fecha</b> = acciones que lleva ÷ acciones que debe llevar (metas de las quincenas ya terminadas). <b>⏰ Vencida</b>: no alcanzó lo exigido. ' +
+      '. <b>% de avance a la fecha</b> = acciones que lleva ÷ acciones que debe llevar (metas de las quincenas ya terminadas + lo hecho antes de plazo). <b>⏰ Vencida</b>: no alcanzó lo exigido. ' +
       '<b>⏳ Por vencer</b>: al día, con meta pendiente antes de fin de ' + escapeHtml_(mesTxt) + '.</span>' +
       '<button class="sg-chip" data-sg-f="ppaRecargar|1" style="margin-left:auto;">🔄 Volver a leer</button></div>' +
     filtroArea +
@@ -1030,7 +1030,7 @@ function sgPpaHtmlResumen_(R, mesTxt) {
       kpi('#10B981', 'barras', 'Avance general', pc(T.pctGen), 'avance general del período', [
         ['🎯 Meta general del período', n(T.metaTot)], ['Acciones realizadas', n(T.llevaGen)]], T.pctGen) +
       kpi('#F59E0B', 'reloj', 'Avance a la fecha', pc(T.pct), 'de lo exigible hoy', [
-        ['🎯 Meta que debe llevar hoy', n(T.debe)], ['Lleva', n(T.lleva)], ['Faltan (acciones vencidas)', n(T.falta)],
+        ['🎯 Meta que debe llevar hoy', n(T.debe)], ['↗️ De ellas, hechas antes de plazo', n(T.adelanto)], ['Lleva', n(T.lleva)], ['Faltan (acciones vencidas)', n(T.falta)],
         ['⏳ Meta de la quincena en curso' + (qAct ? ' (vence ' + ppaFechaTxt_(qAct.fin) + ')' : ''), n(T.metaQAct)]], T.pct) +
       kpi('#0EA5E9', 'camara', 'Acciones registradas', n(avs.length), 'registros desde la App Prevención', [
         ['Acciones con avance', n(conAvance) + ' de ' + n(T.total) + pctDe(conAvance, T.total)], ['Último registro', ultimo ? ppaFechaTxt_(ultimo) : '—']]) +
@@ -1318,8 +1318,8 @@ function sgPpaModalPendientes_(k, filtro) {
   lista.forEach(m => { const s = m.a.sector || 'Toda el área'; if (!sectores.has(s)) sectores.set(s, []); sectores.get(s).push(m); });
   const orden = [...sectores.entries()].sort((p, q) => q[1].filter(m => m.vencida).length - p[1].filter(m => m.vencida).length || p[0].localeCompare(q[0], 'es'));
   const cuerpo = orden.map(([s, ms]) => {
-    const nv = ms.filter(m => m.vencida).length, np = ms.length - nv;
-    const tot = x.med.filter(m => (m.a.sector || 'Toda el área') === s), debe = tot.reduce((t, m) => t + m.exig, 0), lleva = tot.reduce((t, m) => t + m.lleva, 0);
+    const nv = ms.filter(m => m.vencida).length, np = ms.filter(m => m.porVencer).length;
+    const tot = x.med.filter(m => (m.a.sector || 'Toda el área') === s), debe = tot.reduce((t, m) => t + m.debe, 0), lleva = tot.reduce((t, m) => t + m.lleva, 0);
     const pS = debe > 0 ? Math.round(lleva * 1000 / debe) / 10 : null;
     return '<h5 class="sg-ppa-sect">📍 ' + escapeHtml_(s) + '<span>' + tot.length + ' acción(es) · ' + (nv ? '<b class="ve">⏰ ' + nv + ' vencida(s)</b>' : '') + (nv && np ? ' · ' : '') +
         (np ? '<b class="pv">⏳ ' + np + ' por vencer</b>' : '') + ' · avance ' + pctTxt(pS) + ' (lleva ' + n(lleva) + ' de ' + n(debe) + ')</span></h5>' +
@@ -1327,9 +1327,9 @@ function sgPpaModalPendientes_(k, filtro) {
         const nAv = (state.ppa.avPorId.get(m.a.id_ppa) || []).length;
         const estado = m.vencida ? ['⏰ ', '', 'Vencida · faltan ' + n(m.falta)]
           : m.porVencer ? ['⏳ ', ' style="color:#D97706;"', 'Por vencer · faltan ' + n(m.faltaMes) + ' antes de fin de mes']
-          : m.exig > 0 ? ['✅ ', ' style="color:#16A34A;"', 'Al día'] : ['⚪ ', ' style="color:var(--text-tertiary);"', 'Aún sin metas vencidas'];
+          : m.debe > 0 ? ['✅ ', ' style="color:#16A34A;"', m.adelanto > 0 ? 'Al día · ' + n(m.adelanto) + ' antes de plazo' : 'Al día'] : ['⚪ ', ' style="color:var(--text-tertiary);"', 'Aún sin metas vencidas'];
         // 29-11-2026: la descripción de la medida va como título, el id en gris; fecha de vencimiento de la meta (quincena o mes) y color suave por estado
-        const clase = m.vencida ? 've' : m.porVencer ? 'pv' : m.exig > 0 ? 'ok' : '';
+        const clase = m.vencida ? 've' : m.porVencer ? 'pv' : m.debe > 0 ? 'ok' : '';
         const v = m.vence;
         const vence = v ? '<small class="sg-ppa-vence' + (v.pasada ? ' pasada' : '') + '">📅 ' + (v.pasada ? 'Venció el ' : 'Vence el ') + ppaFechaTxt_(v.fin) +
             ' · ' + escapeHtml_(v.txt) + ' (' + ppaFechaTxt_(v.ini).slice(0, 5) + ' al ' + ppaFechaTxt_(v.fin).slice(0, 5) + ')</small>'
@@ -1338,7 +1338,7 @@ function sgPpaModalPendientes_(k, filtro) {
           vence +
           '<small class="sg-ppa-grupo">🗂️ ' + escapeHtml_(m.a.grupo || 'Sin grupo plan') + (x.k && x.k.startsWith('G_') ? ' · 🧭 ' + escapeHtml_(aTitulo_(m.a.area_nombre || m.a.area || '')) : '') + '</small>' +
           '<em' + estado[1] + '>' + estado[2] + '</em>' +
-          '<small>Lleva ' + n(m.av) + ' de ' + n(m.exig) + ' a la fecha</small>' +
+          '<small>Lleva ' + n(m.av) + ' de ' + n(m.debe) + ' a la fecha</small>' +
           (nAv ? '<a href="#" class="sg-ppa-link" data-sg-ppa="acc|' + escapeHtml_(k) + '|' + escapeHtml_(m.a.id_ppa) + '">📸 Ver sus ' + nAv + ' acción(es) registrada(s)</a>' : '<small style="color:var(--text-tertiary);">Sin acciones registradas</small>') +
         '</div>';
       }).join('');
@@ -1831,12 +1831,12 @@ async function descargarSeguimiento_() {
     if (PP) {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(PP.areas.map(x => ({
         'Área': aTitulo_(x.nombre), 'Total acciones': x.total, 'Por vencer': x.porVencer, 'Vencidas': x.vencidas,
-        'Al día': x.alDia, 'Sin metas vencidas aún': x.sinExig, 'Acciones que debe llevar': ppaNum_(x.debe), 'Acciones que lleva': ppaNum_(x.lleva),
+        'Al día': x.alDia, 'Sin metas vencidas aún': x.sinExig, 'Acciones que debe llevar': ppaNum_(x.debe), 'De ellas, hechas antes de plazo': ppaNum_(x.adelanto), 'Acciones que lleva': ppaNum_(x.lleva),
         'Avance a la fecha %': x.pct,
       }))), 'PPA por área');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(PP.areas.flatMap(x => x.med.filter(m => m.vencida || m.porVencer).map(m => ({
         'Área': aTitulo_(x.nombre), 'ID': m.a.id_ppa, 'Acción': m.a.accion, 'Sector': m.a.sector || 'Toda el área', 'Grupo plan': m.a.grupo || '',
-        'Estado': m.vencida ? 'Vencida' : 'Por vencer', 'Debe llevar a la fecha': ppaNum_(m.exig), 'Lleva': ppaNum_(m.av),
+        'Estado': m.vencida ? 'Vencida' : 'Por vencer', 'Debe llevar a la fecha': ppaNum_(m.debe), 'Lleva': ppaNum_(m.av),
         'Faltan': ppaNum_(m.vencida ? m.falta : m.faltaMes),
       })))), 'PPA acciones');
     }

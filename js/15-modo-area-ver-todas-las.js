@@ -168,7 +168,7 @@ const MENU_MODULOS = [
   // 📦 Insumos · entregas a las EESS (07-12-2026, SQL 216, js/46): solo el Administrador (no al simular); se registra en la App Prevención
   { id: 'tab-insumos', grupo: '🌲 Planificador CMPC', nombre: 'Insumos: stock, entregas y préstamos a las EESS (con fotos y firma)', ver: () => puedeInsumos_(), nivel: () => 'editar' },
   { id: 'tab-agricultores', grupo: '🌾 Agricultores', nombre: 'Gestión Asociación Malleco (Tablero de seguimiento)', ver: () => puedeAgricultores_(),
-    nivel: () => agrPuedeRegistrar_() ? 'editar' : 'ver', nota: () => esAsociacion_() ? 'Registra; meta solo escuelas' : (esAdminPerfil_() ? '' : 'Área Victoria') },
+    nivel: () => agrPuedeRegistrar_() ? 'editar' : 'ver', nota: () => esAsociacion_() ? 'Registra; meta solo escuelas' : (esAdminPerfil_() ? '' : 'Áreas Victoria, Collipulli y Lumaco') },
   // 📋 PPA (06-11-2026, SQL 160; js/38): 1ª etapa solo Administrador, para revisar y validar
   // 16-11-2026: Jefes de Área, Gestores (GRT) y Subgerentes ven, solo consulta y de sus áreas, Detalle, Metas y Avance por sector
   { id: 'tab-ppareporte', grupo: '📋 PPA', nombre: 'Reporte del área del PPA (avance general y a la fecha)', ver: () => puedePpa_(), nivel: () => 'ver', nota: () => ppaEsAdmin_() ? 'Todas las áreas' : 'Sus áreas' },

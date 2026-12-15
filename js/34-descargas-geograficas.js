@@ -13,12 +13,53 @@ const DG_CAPAS = [
   { k: 'rutasRec', nom: '🔗 Rutas asociadas a los recursos (Normal)', color: '#16A34A' },
   { k: 'bmp', nom: '🚒 Rutas de Brigadas Multipropósito (BMP)', color: '#EA580C' },
   { k: 'sigei', nom: '🚓 Rutas de Patrullaje SIGEI', color: '#DC2626' },
+  // 15-12-2026: solo LÍNEAS del plan de copamiento, cada ruta UNA vez con sus escenarios (dgRutasInstitucion_); arch = nombre en el archivo
+  { k: 'rutasMun', nom: '🏛️ Rutas de Municipalidades', color: '#0D9488', arch: 'rutas_municipalidades' },
+  { k: 'rutasInst', nom: '🤝 Rutas de otras instituciones (sin CMPC)', color: '#9333EA', arch: 'rutas_otras_instituciones' },
   { k: 'entidades', nom: '🧭 Entidades planificadas (escenarios)', color: '#7C3AED' },
   { k: 'comunas', nom: '🏘️ Límites de comunas', color: '#475569' },
   { k: 'predios', nom: '🌾 Predios de agricultores', color: '#65A30D' },   // SQL 150 (agr_predios)
 ];
 function puedeDescargasGeo_() { return !!(state.perfil && state.perfil.perfil === 'Administrador'); }
 function dgEsBmp_(tipo) { return areaClave_(tipo).includes('MULTIPROPOSITO'); }
+
+/** Municipalidad = institución cuyo nombre contiene «MUNICIPAL» (misma regla que la base, SQL 231). */
+function dgEsMunicipal_(nombre) { return areaClave_(nombre).includes('MUNICIPAL'); }
+
+/** Rutas (líneas) planificadas de las municipalidades (`mun`) y de las demás instituciones salvo CMPC (`otras`). La misma ruta copiada en
+ *  varias alertas o comunas (misma institución y mismo trazado a 6 decimales) sale UNA vez con la lista de escenarios y comunas. Solo comunas
+ *  de un área vigente; las demás se cuentan en `fuera`. filas = planificacion_recursos_geojson; ctx = { escPlan, comunaPlan, comunaDe(slug),
+ *  areasDe(id_comuna) → nombres de las áreas vigentes }. */
+function dgRutasInstitucion_(filas, ctx) {
+  const grupos = new Map(), fuera = { mun: new Set(), otras: new Set() };
+  filas.forEach(f => {
+    const g = dgGeom_(f.geom_geojson);
+    if (!g || (g.type !== 'LineString' && g.type !== 'MultiLineString')) return;
+    const inst = f.instituciones || {};
+    if (esInstitucionCmpc_(inst)) return;
+    const k = dgEsMunicipal_(inst.nombre) ? 'mun' : 'otras', geom = dgGeom6_(g), clave = String(f.institucion_id) + '|' + JSON.stringify(geom.coordinates);
+    const com = ctx.comunaDe(ctx.comunaPlan[f.plan_id]), areas = com ? ctx.areasDe(Number(com.id_comuna)) : [];
+    if (!areas.length) { fuera[k].add(clave); return; }
+    let x = grupos.get(clave);
+    if (!x) { x = { k, geom, inst, idInst: String(f.institucion_id), escs: new Set(), comunas: new Set(), areas: new Set(), tipos: new Set(), descs: new Set(), recs: new Set() }; grupos.set(clave, x); }
+    x.escs.add(ctx.escPlan[f.plan_id]); x.comunas.add(com.comuna); areas.forEach(a => x.areas.add(a));
+    if (f.tipo_recurso) x.tipos.add(f.tipo_recurso);
+    if (f.descripcion && String(f.descripcion).trim()) x.descs.add(String(f.descripcion).trim());
+    if (f.recurso_ref_clave) x.recs.add(f.recurso_ref_clave);
+  });
+  const junto = s => [...s].join(' / ') || null, sal = { mun: [], otras: [] };
+  grupos.forEach((x, clave) => {
+    const institucion = x.inst.nombre || 'Sin institución', comuna = junto(x.comunas);
+    fuera[x.k].delete(clave);                                   // la misma ruta también está en una comuna de área vigente
+    sal[x.k].push({ geometry: x.geom, _nombre: institucion + ' · ' + (junto(x.descs) || junto(x.tipos) || 'Ruta') + ' · ' + comuna,
+      _color: x.inst.color_hex || (x.k === 'mun' ? '#0D9488' : '#9333EA'), _carpeta: x.k === 'mun' ? comuna : institucion, _idInst: x.idInst, _inst: institucion,
+      properties: { institucion, comuna, area_relacionamiento: junto(x.areas), escenarios: ['Verde', 'Amarilla', 'Roja'].filter(e => x.escs.has(e)).map(nombreEscenario_).join(', '),
+        tipo_recurso: junto(x.tipos), descripcion: junto(x.descs), recurso_asociado: junto(x.recs), km_calculado: Math.round(dgKmGeom_(x.geom) * 100) / 100 } });
+  });
+  const orden = (a, b) => a._inst.localeCompare(b._inst, 'es') || a.properties.comuna.localeCompare(b.properties.comuna, 'es') || a._nombre.localeCompare(b._nombre, 'es');
+  sal.mun.sort(orden); sal.otras.sort(orden);
+  return { mun: sal.mun, otras: sal.otras, fuera: { mun: fuera.mun.size, otras: fuera.otras.size } };
+}
 
 /** Áreas vigentes de area_homologacion y cómo ubicar el área de una ruta / recurso (mismas reglas que conteo_rutas_por_area.sql:
  *  id_area si es vigente; si no, por nombre con areaClave_ = clave_area_red_vial_). */
@@ -123,8 +164,8 @@ function dgArmarPantalla_() {
   document.getElementById('dg-sigei-ver').addEventListener('click', dgSigeiAbrir_);
   document.getElementById('dg-descargas').addEventListener('click', e => {
     const b = e.target.closest('[data-dg-bajar]'); if (!b) return;
-    const [capa, formato] = b.dataset.dgBajar.split('|');
-    dgDescargar_(capa, formato);
+    const [capa, formato, idInst] = b.dataset.dgBajar.split('|');
+    dgDescargar_(capa, formato, idInst);
   });
 }
 
@@ -272,16 +313,35 @@ async function dgAplicar_() {
       properties: { nombre_ruta: r.nombre_ruta || null, alias: r.alias || null, temporada: r.temporada || null, tipo_recurso: r.tipo_recurso || null, actividad: r.actividad || null,
         tipo_movil: r.tipo_movil || null, km: r.km != null ? Number(r.km) : null, empresa: r.empresa || null, subgerencia: r.subgerencia || null, area: r.area || null,
         sector: r.sector || null, comuna: r.comuna || null, zona_alerta: r.zona_alerta || null } })).filter(x => x.geometry);
-    // 🧭 Entidades planificadas (por escenario, comuna e institución)
-    if (F.capas.includes('entidades') && F.escs.length) {
-      const ic = iDe('entidades');
+    /** Entidades del plan según los filtros (escenario, comuna, institución, tipo). Se leen UNA vez aunque las usen varias capas. */
+    let planificadas = null;
+    const leerPlanificadas = async k => {
+      if (planificadas) return planificadas;
+      const ic = iDe(k);
       prog(ic, 0, 'Leyendo entidades planificadas…');
       const slugs = F.idsComuna ? new Set((state.comunas || []).filter(c => F.idsComuna.has(Number(c.id_comuna))).map(c => c.id)) : null;
       const planIds = B.planes.filter(p => F.escs.includes(p.escenario) && (!slugs || slugs.has(p.comuna_id))).map(p => p.id);
       const filas = await dgLotes_(planIds, 8,
         lote => supabaseClient.from('planificacion_recursos_geojson').select(selCols).in('plan_id', lote),
         f => prog(ic, f, 'Leyendo entidades planificadas… ' + Math.round(f * 100) + '%'));
-      res.entidades = filas.filter(f => (!F.insts.length || F.insts.includes(String(f.institucion_id))) && (!F.tipos.length || F.tipos.includes(f.tipo_recurso))).map(f => {
+      planificadas = filas.filter(f => (!F.insts.length || F.insts.includes(String(f.institucion_id))) && (!F.tipos.length || F.tipos.includes(f.tipo_recurso)));
+      return planificadas;
+    };
+    // 🏛️ Rutas de Municipalidades y 🤝 de otras instituciones (solo líneas, cada ruta una vez)
+    const kInst = ['rutasMun', 'rutasInst'].filter(k => F.capas.includes(k));
+    state.dg.fueraInst = null;
+    if (kInst.length && F.escs.length) {
+      const areasCom = {};
+      B.ac.forEach(x => { const a = B.V.deNombre(x.area), id = Number(x.id_comuna); if (a) (areasCom[id] = areasCom[id] || new Set()).add(a.area); });
+      const R = dgRutasInstitucion_(await leerPlanificadas(kInst[0]), { escPlan, comunaPlan,
+        comunaDe: slug => (state.comunas || []).find(c => c.id === slug) || null, areasDe: id => [...(areasCom[id] || [])] });
+      if (kInst.includes('rutasMun')) res.rutasMun = R.mun;
+      if (kInst.includes('rutasInst')) res.rutasInst = R.otras;
+      state.dg.fueraInst = { rutasMun: R.fuera.mun, rutasInst: R.fuera.otras };
+    }
+    // 🧭 Entidades planificadas (por escenario, comuna e institución)
+    if (F.capas.includes('entidades') && F.escs.length) {
+      res.entidades = (await leerPlanificadas('entidades')).map(f => {
         const inst = f.instituciones || {}, esc = escPlan[f.plan_id];
         return { geometry: dgGeom_(f.geom_geojson), _nombre: (inst.nombre || 'Institución') + ' · ' + (f.tipo_recurso || ''), _color: inst.color_hex || '#7C3AED',
           _carpeta: nombreEscenario_(esc) + ' · ' + nomComuna(comunaPlan[f.plan_id]),
@@ -351,8 +411,23 @@ function dgPintar_() {
     ? '<div class="dg-bajar dg-bajar-todo"><div class="dg-bajar-nom">📦 Todas las capas</div>' +
         '<div class="dg-bajar-btns"><button class="turnos-btn" data-dg-bajar="__todas__|kml">🌍 KML</button><button class="turnos-btn" data-dg-bajar="__todas__|geojson">🧩 GeoJSON</button></div></div>' +
       total.map(c => '<div class="dg-bajar"><div class="dg-bajar-nom"><i style="background:' + c.color + '"></i>' + c.nom + ' <small>(' + res[c.k].length.toLocaleString('es-CL') + ')</small></div>' +
-        '<div class="dg-bajar-btns"><button class="popup-btn" data-dg-bajar="' + c.k + '|kml">🌍 KML</button><button class="popup-btn" data-dg-bajar="' + c.k + '|geojson">🧩 GeoJSON</button></div></div>').join('')
+        '<div class="dg-bajar-btns"><button class="popup-btn" data-dg-bajar="' + c.k + '|kml">🌍 KML</button><button class="popup-btn" data-dg-bajar="' + c.k + '|geojson">🧩 GeoJSON</button></div>' + dgHtmlPorInstitucion_(c.k) + '</div>').join('')
     : '<span class="dg-nota">No hay elementos con estos filtros.</span>';
+}
+
+/** Bajo las capas de rutas por institución: total de km, rutas fuera de áreas vigentes y, si hay más de una institución, un archivo por cada una. */
+function dgHtmlPorInstitucion_(k) {
+  if (k !== 'rutasMun' && k !== 'rutasInst') return '';
+  const lista = state.dg.res[k] || [], fuera = (state.dg.fueraInst || {})[k] || 0, porInst = new Map();
+  const n = (v, d) => Number(v).toLocaleString('es-CL', { maximumFractionDigits: d || 0 });
+  let km = 0;
+  lista.forEach(f => { const x = porInst.get(f._idInst) || { id: f._idInst, nom: f._inst, n: 0, km: 0 }; x.n++; x.km += f.properties.km_calculado; km += f.properties.km_calculado; porInst.set(f._idInst, x); });
+  const filas = [...porInst.values()].sort((a, b) => b.n - a.n || a.nom.localeCompare(b.nom, 'es'));
+  const txtFuera = fuera ? ' · ' + n(fuera) + ' ruta(s) fuera por estar en comunas sin área vigente' : '';
+  return '<div class="dg-nota">' + escapeHtml_(n(km, 1)) + ' km · cada ruta una sola vez, con sus escenarios' + escapeHtml_(txtFuera) + '</div>' +
+    (filas.length > 1 ? '<details class="dg-mas dg-por-inst"><summary>📂 Un archivo por institución (' + escapeHtml_(n(filas.length)) + ')</summary>' +
+      filas.map(x => '<div class="dg-inst-fila"><span>' + escapeHtml_(x.nom) + ' <small>(' + escapeHtml_(n(x.n) + ' · ' + n(x.km, 1)) + ' km)</small></span>' +
+        '<button class="popup-btn" data-dg-bajar="' + escapeHtml_(k + '|geojson|' + x.id) + '">🧩 GeoJSON</button></div>').join('') + '</details>' : '');
 }
 
 /** Nombre de archivo según los filtros: sig_<capa>_<área o comuna>_<fecha>. */
@@ -361,14 +436,17 @@ function dgNombreArchivo_(capa) {
   const lugar = F.comuna ? F.comuna : F.area ? (B.nombreArea[F.area] || F.area) : F.subg ? 'subg_' + F.subg : 'todo';
   return ('sig_' + capa + '_' + plNorm_(String(lugar)).replace(/[^A-Z0-9]+/g, '_') + '_' + fechaISO_(new Date())).toLowerCase();
 }
-function dgDescargar_(capa, formato) {
-  const res = state.dg.res || {};
+/** idInst (opcional): solo las rutas de esa institución (capas rutasMun / rutasInst). */
+function dgDescargar_(capa, formato, idInst) {
+  let res = state.dg.res || {};
+  if (idInst) res = { [capa]: (res[capa] || []).filter(f => f._idInst === idInst) };
   const capas = capa === '__todas__' ? DG_CAPAS.filter(c => res[c.k] && res[c.k].length) : DG_CAPAS.filter(c => c.k === capa);
-  if (!capas.length) { mostrarToast_('No hay elementos para descargar.'); return; }
-  const nombre = dgNombreArchivo_(capa === '__todas__' ? 'capas' : capa);
+  if (!capas.length || !capas.some(c => (res[c.k] || []).length)) { mostrarToast_('No hay elementos para descargar.'); return; }
+  const nombre = dgNombreArchivo_(capa === '__todas__' ? 'capas'
+    : idInst ? 'rutas_' + plNorm_(res[capa][0]._inst).replace(/[^A-Z0-9]+/g, '_') : (capas[0].arch || capa));
   if (formato === 'geojson') {
     const fc = { type: 'FeatureCollection', name: nombre, features: [] };
-    capas.forEach(c => res[c.k].forEach(f => fc.features.push({ type: 'Feature', geometry: f.geometry, properties: Object.assign({ capa: c.k, nombre: f._nombre }, f.properties) })));
+    capas.forEach(c => res[c.k].forEach(f => fc.features.push({ type: 'Feature', geometry: f.geometry, properties: Object.assign({ capa: c.arch || c.k, nombre: f._nombre }, f.properties) })));
     descargarArchivo_(JSON.stringify(fc), nombre + '.geojson', 'application/geo+json;charset=utf-8');
   } else {
     descargarArchivo_(dgKml_(nombre, capas.map(c => ({ nombre: c.nom.replace(/^\S+\s/, ''), features: res[c.k] }))), nombre + '.kml', 'application/vnd.google-earth.kml+xml;charset=utf-8');

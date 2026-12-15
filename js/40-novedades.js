@@ -6,6 +6,43 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-15-ppa-antes-de-plazo', fecha: '15-12-2026', titulo: 'PPA: lo hecho antes de plazo ya cuenta en el avance a la fecha',
+    items: [
+      { ico: '📅', t: 'El avance a la fecha incluye las acciones adelantadas', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'Si una acción se hizo <b>antes de que venciera su meta</b>, ahora muestra su avance de inmediato (antes salía «—» hasta la fecha de vencimiento). Por eso los ' +
+           '<b>porcentajes por área pueden cambiar</b>; las acciones vencidas siguen marcadas igual. En <b>🎯 Metas por fecha</b>, el <b>*</b> indica una meta cubierta ' +
+           'con avances hechos en otra fecha.' }
+    ]
+  },
+  {
+    id: '2026-12-15-territorial-eliminar-varias', fecha: '15-12-2026', titulo: 'Planificación Territorial: elimina una capa completa de una vez',
+    items: [
+      { ico: '🗑️', t: 'Botón «Eliminar varias»', perfiles: ['admin', 'subgerente', 'jefe', 'grt', 'grd'],
+        d: 'En Gestión SIG › Planificación Territorial Comuna, botón 🗺️ del mapa › <b>🗑️ Eliminar varias</b>: marca una capa completa que hayas importado (puentes, ' +
+           'cortafuegos…) o solo algunos elementos, y elimínalos juntos. Ya no hay que hacerlo uno a uno.' }
+    ]
+  },
+  {
+    id: '2026-12-15-agricultores-actividades', fecha: '15-12-2026', titulo: 'Agricultores: actividades nuevas y acceso para Collipulli y Lumaco',
+    items: [
+      { ico: '➕', t: 'Agrega actividades a la agenda de la Asociación', perfiles: ['admin'],
+        d: 'En 🌾 Agricultores › Gestión Asociación Malleco › 📊 Tablero, <b>➕ Agregar actividad</b> suma una actividad a las 9 existentes (A10, A11…) con su tipo, ' +
+           'formulario y meta de cada mes. Con <b>✏️</b> la modificas, desactivas o eliminas. Solo el Administrador las administra; la Asociación las registra desde su app.' },
+      { ico: '🌾', t: 'Jefes de Área y GRT de Collipulli y Lumaco: gestiones con los agricultores', perfiles: ['admin', 'jefe', 'grt'],
+        d: 'Si tu área es <b>Collipulli</b> o <b>Lumaco</b>, ahora ves el menú <b>🌾 Agricultores</b>: metas y avance, control diario con fotos, planificación, ' +
+           'agricultores y mapa. Es solo consulta.' }
+    ]
+  },
+  {
+    id: '2026-12-15-rutas-por-institucion', fecha: '15-12-2026', titulo: 'Descargas geográficas: rutas de Municipalidades y de otras instituciones',
+    items: [
+      { ico: '🏛️', t: 'Dos capas nuevas para guardar las rutas en GeoJSON o KML', perfiles: ['admin'],
+        d: 'En Planificador CMPC › 🗺️ Descargas geográficas están <b>🏛️ Rutas de Municipalidades</b> y <b>🤝 Rutas de otras instituciones</b> (sin CMPC). Cada ruta ' +
+           'sale <b>una sola vez</b>, con su institución, comuna, área, km y los escenarios en que está (Normal, Alerta Amarilla, Alerta Roja). En «📂 Un archivo ' +
+           'por institución» guardas las de una sola.' }
+    ]
+  },
+  {
     id: '2026-12-14-ppa-mapa-fijo', fecha: '14-12-2026', titulo: 'PPA: el mapa de las acciones queda fijo a la derecha',
     items: [
       { ico: '🗺️', t: 'Tablero de Avance en dos columnas: gráficos a la izquierda, mapa siempre a la vista', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],

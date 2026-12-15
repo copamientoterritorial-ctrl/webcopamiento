@@ -409,7 +409,7 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px s
 //   fotos desde la cámara o la galería, mapa Satélite, capas Red Vial MOP · Predios de agricultores ·
 //   Incendios por temporada (apagados por defecto) y buscador de lugares (datos del teléfono + Esri en línea).
 // ════════════════════════════════════════════════════════════════
-const APP_VERSION = '1.5.4';   // ⚠️ al publicar cambios: subir aquí, en sw-agricultores.js (VERSION) y en version.json
+const APP_VERSION = '1.5.5';   // ⚠️ al publicar cambios: subir aquí, en sw-agricultores.js (VERSION) y en version.json
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
 // Sesión propia de la app (no se cierra al salir del sistema web en el mismo navegador)
@@ -497,7 +497,7 @@ function fmtDia(isoTxt) { return fecha(isoTxt).toLocaleDateString('es-CL', { wee
 function fmtFechaHora(ts) { const d = new Date(ts); return d.toLocaleDateString('es-CL', { day: '2-digit', month: 'short' }) + ' ' + d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }); }
 function esErrorDeRed(e) { return !navigator.onLine || /fetch|network|Failed|Load failed|timeout|NetworkError/i.test(e && (e.message || String(e)) || ''); }
 function esErrorDeSesion(e) { return /JWT|jwt|401|invalid claim|not authenticated|Auth session missing|refresh token/i.test(e && (e.message || String(e)) || ''); }
-function act(id) { return ((state.inicio && state.inicio.actividades) || []).find(a => a.id === id) || { id, nombre: id, icono: '•', formulario: 'reunion' }; }
+function act(id) { const I = state.inicio || {}; return (I.actividades || []).concat(I.desactivadas || []).find(a => a.id === id) || { id, nombre: id, icono: '•', formulario: 'reunion' }; }
 function nombreDe(id) { return (state.inicio && state.inicio.nombres && state.inicio.nombres[id]) || (id === (state.yo && state.yo.id) ? state.yo.nombre : 'Gestor'); }
 function modal(html) { $('modal-caja').innerHTML = html; $('modal').classList.remove('hidden'); return $('modal-caja'); }
 function cerrarModal() { $('modal').classList.add('hidden'); $('modal-caja').innerHTML = ''; }
@@ -623,7 +623,7 @@ async function cargarInicio() {
   const hace = new Date(hoy); hace.setDate(hace.getDate() - 14);
   const [as, ac, me, pl, ag, re, pa] = await Promise.all([
     sb.from('agr_asociaciones').select('*').eq('id', state.yo.asociacion || 'MALLECO').maybeSingle(),
-    sb.from('agr_actividades').select('*').eq('activo', true).order('orden'),
+    sb.from('agr_actividades').select('*').order('orden'),   // también las desactivadas (SQL 233): sus registros conservan nombre y formulario
     sb.from('agr_metas').select('actividad_id, mes, meta').eq('mes', mesIni),
     sb.from('agr_planificacion').select('*').gte('fecha', iso(hace)).lte('fecha', iso(hasta)).order('fecha'),
     sb.from('agr_agricultores').select('id, codigo, nombre, fundo, telefono, superficie_ha, cultivos, nivel_riesgo, recursos_proteccion, recursos_detalle, cortafuegos, zona_poblada, vinculacion, fecha_cosecha, fecha_quema, lat, lng, comuna, visitas').order('nombre'),
@@ -639,7 +639,7 @@ async function cargarInicio() {
   nombres[state.yo.id] = state.yo.nombre;
   let comunas = [];
   try { const { data } = await sb.from('comunas').select('id, comuna, id_comuna').in('id_comuna', asoc.comunas || []); comunas = (data || []).sort((a, b) => a.comuna.localeCompare(b.comuna, 'es')); } catch (e) {}
-  state.inicio = { fecha: new Date().toISOString(), asoc, comunas, actividades: ac.data || [], metas: me.data || [], mes: mesIni.slice(0, 7), plan: pl.data || [],
+  state.inicio = { fecha: new Date().toISOString(), asoc, comunas, actividades: (ac.data || []).filter(a => a.activo !== false), desactivadas: (ac.data || []).filter(a => a.activo === false), metas: me.data || [], mes: mesIni.slice(0, 7), plan: pl.data || [],
     agricultores: ag.data || [], registros: re.data || [], gestores, nombres };
   await DB.put('kv', state.inicio, 'inicio');
   // Capas del mapa sin conexión (una vez por semana, si no están o si son de la versión anterior, sin fundos)
@@ -997,6 +997,7 @@ async function abrirEdicion(id) {
 function pintarFormulario() {
   const F = state.form, I = state.inicio, a = act(F.actividad), form = FORMULARIOS[a.formulario], ed = !!F.editar;
   $('f-titulo').textContent = (ed ? '✏️ ' : (a.icono || '') + ' ') + a.nombre; $('f-sub').textContent = ed ? 'Corregir registro · ' + form.nombre : form.nombre;
+  const actsForm = I.actividades.some(x => x.id === a.id) ? I.actividades : [a].concat(I.actividades);   // + la desactivada que se está editando
   const pend = ed ? [] : planLocal().filter(p => p.actividad_id === a.id && p.estado === 'pendiente');
   const agr = !ed && a.formulario === 'agricultor' && F.agricultor ? listaAgricultores().find(x => x.id === F.agricultor) : null;
   const pre = Object.assign({}, agr ? { nombre_agricultor: agr.nombre, fundo: agr.fundo, telefono: agr.telefono, superficie_ha: agr.superficie_ha, cultivos: agr.cultivos, nivel_riesgo: agr.nivel_riesgo,
@@ -1005,7 +1006,7 @@ function pintarFormulario() {
   if (F.mapa) { F.mapa.remove(); F.mapa = null; F.marca = null; }
   $('f-cuerpo').innerHTML =
     '<div class="paso"><span>1</span>' + (ed ? 'Actividad y fecha' : '¿Qué actividad hiciste?') + '</div>' +
-    '<div class="campo"><select id="f-act"' + (ed ? ' disabled' : '') + '>' + I.actividades.map(x => '<option value="' + x.id + '"' + (x.id === a.id ? ' selected' : '') + '>' + esc((x.icono || '') + ' ' + x.nombre) + '</option>').join('') + '</select>' +
+    '<div class="campo"><select id="f-act"' + (ed ? ' disabled' : '') + '>' + actsForm.map(x => '<option value="' + esc(x.id) + '"' + (x.id === a.id ? ' selected' : '') + '>' + esc((x.icono || '') + ' ' + x.nombre) + '</option>').join('') + '</select>' +
       (ed ? '<p class="ayuda" style="margin:6px 0 0;">La actividad no se cambia. Si te equivocaste de actividad, registra una nueva.</p>' : '') + '</div>' +
     '<div class="campo"><label>Fecha y hora en que se realizó</label><input type="datetime-local" id="f-fecha" value="' + esc(F.fecha || dtLocal(new Date())) + '" max="' + dtLocal(new Date(Date.now() + 5 * 60000)) + '"></div>' +
     (pend.length ? '<div class="campo"><label>¿Estaba planificada?</label><select id="f-plan"><option value="">No estaba planificada</option>' + pend.map(p => '<option value="' + p.id + '"' + (p.id === F.plan ? ' selected' : '') + '>' + esc(fmtDia(p.fecha) + (p.titulo ? ' · ' + p.titulo : '')) + '</option>').join('') + '</select></div>' : '') +

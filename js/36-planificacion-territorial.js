@@ -235,12 +235,13 @@ function terrIniciarListeners_() {
     else if (a === 'importar') terrAbrirImportar_();
     else if (a === 'exportar') terrAbrirExportar_();
     else if (a === 'tablero') terrAbrirTablero_();
+    else if (a === 'eliminar') terrAbrirEliminarVarias_();
   });
 }
 function terrActualizarMenu_() {
   const edit = terrPuedeEditarPerfil_();
   const ver = (id, v) => { const el = document.querySelector('#terr-menu [data-terr="' + id + '"]'); if (el) el.style.display = v ? 'flex' : 'none'; };
-  ver('elementos', edit); ver('incendios', edit); ver('importar', edit);
+  ver('elementos', edit); ver('incendios', edit); ver('importar', edit); ver('eliminar', edit);
   const n = document.getElementById('terr-menu-n');
   if (n) n.textContent = state.activeComunaId ? terrNombreComuna_(state.activeComunaId) + ' · ' + state.terr.elementos.length + ' elementos · ' + state.terr.incendios.length + ' incendios'
     : 'Elige una comuna para comenzar';
@@ -445,6 +446,149 @@ async function terrEliminar_(id) {
   if (error) { mostrarToast_('No se pudo eliminar: ' + error.message); return; }
   mostrarToast_('🗑️ Eliminado.');
   await terrCargar_();
+}
+
+/* ── 🗑️ Eliminar varias (15-12-2026, SQL 234) ──
+ * Lista lo registrado en la comuna agrupado por «capa cargada» = entidad + geometría + quién la cargó + día, para borrar de una vez una
+ * importación completa (p. ej. todos los puentes) o solo algunos elementos. Vías, según lo que exista en la base:
+ *   'lote'  → RPC terr_eliminar_lote (SQL 234): todos los que editan la comuna; queda en la papelera.
+ *   'admin' → RPC admin_limpieza_eliminar (SQL 154): Administrador mientras falte el 234; queda en la papelera.
+ *   'directo' → DELETE con RLS (otros perfiles sin el 234): no hay papelera, así que antes se descarga un respaldo GeoJSON importable. */
+const TERR_DEL_LOTE = 100;
+async function terrAbrirEliminarVarias_() {
+  if (!state.activeComunaId) { mostrarToast_('Elige primero una comuna.'); return; }
+  if (!terrPuedeEditarPerfil_()) { mostrarToast_('Tu perfil solo puede consultar.'); return; }
+  if (state.terr.comuna !== state.activeComunaId) { mostrarToast_('Espera a que terminen de cargar las entidades de la comuna.'); return; }
+  const { cuerpo } = terrModal_('terr-eliminar', '🗑️ Eliminar varias · ' + terrNombreComuna_(state.activeComunaId), 860);
+  cuerpo.innerHTML = '<div class="tb-vacio">Cargando…</div>';
+  const D = state.terr.del = { comuna: state.activeComunaId, capa: 'elementos', quien: '', sel: new Set(), abiertos: new Set(), nombres: {}, via: 'directo', ocupado: false };
+  if (!state.terr.elementos.length && state.terr.incendios.length) D.capa = 'incendios';
+  const ids = [...new Set(state.terr.elementos.concat(state.terr.incendios).map(x => x.creado_por).filter(Boolean))];
+  const [nombres, prueba] = await Promise.all([nombresPerfiles_(ids), supabaseClient.rpc('terr_eliminar_lote', { p_capa: 'elementos', p_ids: [] })]);
+  if (state.terr.del !== D) return;   // se volvió a abrir mientras cargaba
+  D.nombres = nombres;
+  D.via = !prueba.error ? 'lote' : esAdminPerfil_() ? 'admin' : 'directo';
+  cuerpo.onchange = terrDelCambio_;
+  cuerpo.onclick = ev => {
+    const b = ev.target.closest('[data-del-abrir]'); if (!b) return;
+    const k = b.dataset.delAbrir; if (D.abiertos.has(k)) D.abiertos.delete(k); else D.abiertos.add(k);
+    terrDelPintar_();
+  };
+  terrDelPintar_();
+}
+function terrDelQuien_(r) {
+  const D = state.terr.del;
+  if (!r.creado_por) return '(sin usuario)';
+  return D.nombres[r.creado_por] || (state.user && r.creado_por === state.user.id ? 'Tú' : 'Otro usuario');
+}
+function terrDelEntidad_(r) { return state.terr.del.capa === 'incendios' ? '🔥 Incendio ' + (r.tipo === 'Interfaz' ? 'de interfaz' : 'rural') : (r.icono || '📍') + ' ' + r.tipo_nombre; }
+function terrDelFilas_() {
+  const D = state.terr.del;
+  return state.terr[D.capa].filter(r => !D.quien || String(r.creado_por || '') === D.quien);
+}
+function terrDelGrupos_() {
+  const g = {};
+  terrDelFilas_().forEach(r => {
+    const dia = r.creado_en ? fechaISO_(new Date(r.creado_en)) : '';
+    const k = [terrDelEntidad_(r), r.tipo_geometria, r.creado_por || '', dia].join('|');
+    (g[k] = g[k] || { k, entidad: terrDelEntidad_(r), geom: r.tipo_geometria, quien: terrDelQuien_(r), dia, filas: [] }).filas.push(r);
+  });
+  return Object.values(g).sort((a, b) => a.entidad.localeCompare(b.entidad, 'es') || b.dia.localeCompare(a.dia));
+}
+/** Fila de una capa cargada (n = cuántos de sus elementos están elegidos) y, si está abierta, su lista uno a uno. */
+function terrDelFilaHtml_(g, i, n) {
+  const D = state.terr.del, total = g.filas.length, abierto = D.abiertos.has(g.k);
+  const marca = n === total ? ' checked' : '', parcial = n > 0 && n < total;
+  const txtVer = abierto ? '▾ Ocultar' : '▸ Ver uno a uno';
+  let html = '<tr><td><input type="checkbox" data-del="grupo" data-i="' + i + '"' + escapeHtml_(marca) + '></td>' +
+    '<td><b>' + escapeHtml_(g.entidad) + '</b></td><td>' + escapeHtml_(TERR_GEOM_TXT[g.geom] || '') + '</td><td>' + escapeHtml_(g.quien) + '</td><td>' + escapeHtml_(terrFecha_(g.dia)) + '</td>' +
+    '<td><b>' + total + '</b>' + (parcial ? ' <small>(elegidos: ' + n + ')</small>' : '') + '</td>' +
+    '<td><button class="popup-btn" type="button" data-del-abrir="' + escapeHtml_(g.k) + '">' + escapeHtml_(txtVer) + '</button></td></tr>';
+  if (abierto) {
+    html += '<tr class="terr-del-det"><td></td><td colspan="6">';
+    g.filas.forEach(r => {
+      html += '<label><input type="checkbox" data-del="uno" data-id="' + escapeHtml_(r.id) + '"' + (D.sel.has(r.id) ? ' checked' : '') + '> ' + escapeHtml_(r.nombre || '(sin nombre)') + '</label>';
+    });
+    html += '</td></tr>';
+  }
+  return html;
+}
+function terrDelPintar_() {
+  const D = state.terr.del, m = document.getElementById('terr-eliminar');
+  const cuerpo = m.querySelector('.terr-modal-cuerpo'), pie = m.querySelector('.terr-modal-pie');
+  const grupos = D.grupos = terrDelGrupos_(), filas = terrDelFilas_();
+  const autores = [...new Map(state.terr[D.capa].filter(r => r.creado_por).map(r => [r.creado_por, terrDelQuien_(r)])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
+  const marcados = g => g.filas.filter(r => D.sel.has(r.id)).length;
+  const opcion = (v, t, on) => '<option value="' + escapeHtml_(v) + '"' + (on ? ' selected' : '') + '>' + escapeHtml_(t) + '</option>';   // xss-ok: los parámetros v y t van con escapeHtml_
+  const opAutores = autores.map(a => opcion(a[0], a[1], D.quien === a[0])).join('');
+  const html = grupos.map((g, i) => terrDelFilaHtml_(g, i, marcados(g))).join('');
+  const arriba = cuerpo.scrollTop;
+  cuerpo.innerHTML = '<div class="terr-del-filtros">' +
+      '<label>Capa <select data-del="capa">' + opcion('elementos', '🏷️ Entidades (' + state.terr.elementos.length + ')', D.capa === 'elementos') +
+        opcion('incendios', '🔥 Incendios registrados (' + state.terr.incendios.length + ')', D.capa === 'incendios') + '</select></label>' +
+      '<label>Cargado por <select data-del="quien">' +
+        opcion('', 'Todos', !D.quien) +
+        opAutores +
+        '</select></label></div>' +
+    (grupos.length ? '<table class="emp-tabla terr-del-tabla"><thead><tr><th><input type="checkbox" data-del="todos" title="Seleccionar todo lo listado"' +
+        (filas.every(r => D.sel.has(r.id)) ? ' checked' : '') + '></th><th>Capa cargada</th><th>Geometría</th><th>Cargado por</th><th>Fecha</th><th>Cantidad</th><th></th></tr></thead><tbody>' +
+      html + '</tbody></table>'
+      : '<div class="tb-vacio">No hay nada registrado con ese filtro.</div>');
+  cuerpo.querySelectorAll('[data-del="grupo"]').forEach(c => { const g = grupos[Number(c.dataset.i)], n = marcados(g); c.indeterminate = n > 0 && n < g.filas.length; });
+  cuerpo.scrollTop = arriba;
+  pie.innerHTML = '<span id="terr-del-nota" class="terr-del-nota">' + (D.via === 'directo'
+      ? '⚠️ Se descargará un respaldo GeoJSON antes de eliminar; con 📥 Importar se puede volver a cargar.'
+      : '🗑️ Quedan en la papelera: el Administrador las puede restaurar en 🧹 Limpieza de datos.') + '</span>' +
+    '<button class="turnos-btn" data-terr-cerrar="1">Cerrar</button><button class="turnos-btn terr-del-btn" id="terr-del-ok"' + (D.sel.size ? '' : ' disabled') + '>🗑️ Eliminar ' + Number(D.sel.size) + '</button>';
+  document.getElementById('terr-del-ok').onclick = terrDelEjecutar_;
+}
+function terrDelCambio_(ev) {
+  const D = state.terr.del, t = ev.target, k = t.dataset.del;
+  if (!k || D.ocupado) return;
+  const marcar = (lista, on) => lista.forEach(r => { if (on) D.sel.add(r.id); else D.sel.delete(r.id); });
+  // Al cambiar de capa o de autor se limpia la selección: nunca se elimina algo que no está a la vista
+  if (k === 'capa') { D.capa = t.value; D.quien = ''; D.sel.clear(); }
+  else if (k === 'quien') { D.quien = t.value; D.sel.clear(); }
+  else if (k === 'todos') marcar(terrDelFilas_(), t.checked);
+  else if (k === 'grupo') marcar(D.grupos[Number(t.dataset.i)].filas, t.checked);
+  else if (k === 'uno') marcar([{ id: t.dataset.id }], t.checked);
+  terrDelPintar_();
+}
+/** Elimina un lote y devuelve { n } (filas realmente eliminadas) o { error }. */
+async function terrDelLote_(via, capa, ids) {
+  const tabla = capa === 'incendios' ? 'terr_incendios' : 'terr_elementos';
+  if (via === 'lote') { const { data, error } = await supabaseClient.rpc('terr_eliminar_lote', { p_capa: capa, p_ids: ids }); return { n: data || 0, error }; }
+  if (via === 'admin') { const { data, error } = await supabaseClient.rpc('admin_limpieza_eliminar', { p_fuente: tabla, p_ids: ids, p_motivo: 'Planificación Territorial · Eliminar varias' }); return { n: data || 0, error }; }
+  const { data, error } = await supabaseClient.from(tabla).delete().in('id', ids).select('id');   // el RLS omite en silencio lo no permitido: se cuenta lo devuelto
+  return { n: (data || []).length, error };
+}
+async function terrDelEjecutar_() {
+  const D = state.terr.del; if (D.ocupado || !D.sel.size) return;
+  const filas = terrDelFilas_().filter(r => D.sel.has(r.id)), capa = D.capa;
+  const cuenta = {}; filas.forEach(r => { const e = terrDelEntidad_(r); cuenta[e] = (cuenta[e] || 0) + 1; });
+  if (!confirm('🗑️ ¿Eliminar ' + filas.length + (capa === 'incendios' ? ' incendio(s)' : ' elemento(s)') + ' de ' + terrNombreComuna_(D.comuna) + '?\n\n' +
+    Object.keys(cuenta).map(e => '• ' + e + ': ' + cuenta[e]).join('\n') + '\n\n' +
+    (D.via === 'directo' ? 'Antes se descarga un respaldo GeoJSON.' : 'Quedan en la papelera (el Administrador los puede restaurar).'))) return;
+  if (D.via === 'directo') {
+    const props = capa === 'incendios' ? terrPropsIncendio_ : terrPropsElemento_;
+    descargarArchivo_(JSON.stringify({ type: 'FeatureCollection', features: filas.map(r => ({ type: 'Feature', geometry: r.geojson, properties: props(r) })) }),
+      'respaldo_territorial_' + String(D.comuna).replace(/[^\w-]+/g, '_') + '_' + fechaISO_(new Date()) + '.geojson', 'application/geo+json;charset=utf-8');
+  }
+  const btn = document.getElementById('terr-del-ok'), nota = document.getElementById('terr-del-nota'), ids = filas.map(r => r.id);
+  D.ocupado = true; btn.disabled = true;
+  let n = 0, falla = null;
+  try {
+    for (let i = 0; i < ids.length && !falla; i += TERR_DEL_LOTE) {
+      nota.textContent = 'Eliminando… ' + i + ' de ' + ids.length;
+      const r = await terrDelLote_(D.via, capa, ids.slice(i, i + TERR_DEL_LOTE));
+      if (r.error) falla = r.error.message; else n += r.n;
+    }
+  } catch (e) { falla = e.message || String(e); }
+  D.ocupado = false; D.sel.clear(); D.quien = '';
+  mostrarToast_(falla ? '⚠️ Se eliminaron ' + n + ' de ' + ids.length + ': ' + falla : n < ids.length ? '⚠️ Se eliminaron ' + n + ' de ' + ids.length + ' (el resto ya no existía o no tienes permiso).' : '🗑️ ' + n + ' eliminado(s).');
+  state.terr.comuna = null;
+  await terrCargar_();
+  if (state.terr.del === D && state.terr.comuna === D.comuna) terrDelPintar_(); else document.getElementById('terr-eliminar').style.display = 'none';
 }
 
 /* ── Capas (sección propia en 🗂️ Capas, js/32) ── */

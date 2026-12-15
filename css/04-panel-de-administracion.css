@@ -1310,6 +1310,9 @@ path.mon-ruta-libre{cursor:pointer;}
 .dg-bajar small{color:var(--text-tertiary);font-weight:500;}
 .dg-bajar-todo{padding-bottom:6px;border-bottom:1px dashed var(--border);margin-bottom:2px;}
 .dg-nota{color:var(--text-tertiary);font-size:11.5px;}
+.dg-por-inst{margin-top:6px;}
+.dg-inst-fila{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid #F1F5F9;}
+.dg-inst-fila span{flex:1;min-width:0;font-weight:600;color:var(--text-primary);}
 .dg-mapa-caja{flex:1;min-width:0;position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--border);}
 #dg-mapa{position:absolute;inset:0;}
 .dg-estado{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:500;background:#0F172A;color:#fff;border-radius:8px;padding:5px 12px;font-size:12px;font-weight:600;}
