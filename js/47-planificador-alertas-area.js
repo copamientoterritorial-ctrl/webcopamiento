@@ -1133,9 +1133,12 @@ function aaPintarSigeiTodas_() {
 }
 
 /** Excel de las rutas SIGEI de las áreas indicadas (las que ya están leídas): por área, por sector y por ruta. */
-function aaExcelSigei_(lista, nombre) {
+async function aaExcelSigei_(lista, nombre) {
   const A = state.aa;
-  if (typeof XLSX === 'undefined') { mostrarToast_('La librería de Excel no está disponible.'); return; }
+  // SheetJS se carga bajo demanda (js/06), no está en la página desde el inicio
+  let XLSX;
+  try { XLSX = await tbCargarSheetJs_(); }
+  catch (e) { mostrarToast_('No se pudo cargar la librería de Excel: ' + (e.message || e)); return; }
   const areas = (lista || []).filter(h => A.datos[String(h.id_area)]);
   if (!areas.length) { mostrarToast_('Todavía no hay datos para descargar.'); return; }
   const r1 = n => Math.round((Number(n) || 0) * 10) / 10;

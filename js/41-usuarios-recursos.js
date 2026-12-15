@@ -87,7 +87,7 @@ function urTextoCredencial_(c) {
 }
 
 async function adminSeccionUsuariosRecursos_(c) {
-  c.innerHTML = adminHead_('🔑 Usuarios de Recursos CMPC', 'Cargando…');
+  c.innerHTML = adminHead_('🔑 Usuarios · Recursos Relac.', 'Cargando…');
   const [{ data, error }, pers, def, ses] = await Promise.all([
     supabaseClient.rpc('bit_cuentas_recursos'),
     (async () => {   // personas de los recursos (SQL 147) para el líder / titular
@@ -108,7 +108,7 @@ async function adminSeccionUsuariosRecursos_(c) {
   state.ur.lideres = {};
   pers.forEach(p => { (state.ur.lideres[p.recurso_id] = state.ur.lideres[p.recurso_id] || []).push(p); });
   if (error) {
-    c.innerHTML = adminHead_('🔑 Usuarios de Recursos CMPC', '') + '<div class="gr-aviso">⚠️ ' + escapeHtml_(/bit_cuentas_recursos|function|schema cache/i.test(error.message) ? 'Falta ejecutar en Supabase el SQL 186.' : error.message) + '</div>';
+    c.innerHTML = adminHead_('🔑 Usuarios · Recursos Relac.', '') + '<div class="gr-aviso">⚠️ ' + escapeHtml_(/bit_cuentas_recursos|function|schema cache/i.test(error.message) ? 'Falta ejecutar en Supabase el SQL 186.' : error.message) + '</div>';
     return;
   }
   state.ur.filas = data || [];
@@ -155,7 +155,7 @@ function urRender_(c) {
       '<td style="text-align:center;">' + (r.usuario_id ? Number(r.n_jornadas || 0) : '') + '</td>' +
       '<td style="white-space:nowrap;">' + acc + '</td></tr>';
   }).join('');
-  c.innerHTML = adminHead_('🔑 Usuarios de Recursos CMPC',
+  c.innerHTML = adminHead_('🔑 Usuarios · Recursos Relac.',
     'Cuentas con las que cada recurso de prevención ingresa a la <b>App Bitácora</b> (' + escapeHtml_(UR_APP_URL.replace('https://', '')) + ') con su usuario y la clave que asignes. No entran a la web del copamiento.',
     '<button class="btn-secondary" id="ur-defecto" title="Clave con la que se crean las cuentas (por tipo de recurso); se guarda solo en la base">⚙️ Clave predeterminada</button> ' +
     '<button class="btn-secondary" id="ur-excel">⬇️ Excel</button>') +

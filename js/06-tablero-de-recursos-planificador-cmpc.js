@@ -472,6 +472,36 @@ const GR_COLS_KEY = 'gr-cols-ocultas';
 try { state.gr.colsOcultas = new Set(JSON.parse(localStorage.getItem(GR_COLS_KEY) || '[]')); } catch (e) { /* sin almacenamiento */ }
 function grColsVisibles_() { return GR_COLS.filter((c, i) => i === 0 || !state.gr.colsOcultas.has(c.k)); }
 function grGuardarCols_() { try { localStorage.setItem(GR_COLS_KEY, JSON.stringify([...state.gr.colsOcultas])); } catch (e) { /* sin almacenamiento */ } }
+/* ── ⇅ Orden de la tabla (14-12-2026): clic en el encabezado = A→Z, otro clic = Z→A. Preferencia por navegador.
+ * Ordena por el valor GUARDADO (no por el cambio pendiente: la fila no salta mientras se edita); vacíos siempre al final;
+ * empate = orden original (área › tipo › clave). Lo aplica grFiltrados_ → tabla, Excel y plantillas salen en el mismo orden. */
+const GR_ORDEN_KEY = 'gr-orden';
+state.gr.orden = null;   // { k, dir: 1 | -1 } o null = orden original
+try { const o = JSON.parse(localStorage.getItem(GR_ORDEN_KEY) || 'null'); if (o && GR_COLS.some(c => c.k === o.k)) state.gr.orden = { k: o.k, dir: o.dir === -1 ? -1 : 1 }; } catch (e) { /* sin almacenamiento */ }
+function grCambiarOrden_(k) {
+  if (!GR_COLS.some(c => c.k === k)) return;
+  const o = state.gr.orden;
+  state.gr.orden = o && o.k === k ? { k, dir: -o.dir } : { k, dir: 1 };
+  try { localStorage.setItem(GR_ORDEN_KEY, JSON.stringify(state.gr.orden)); } catch (e) { /* sin almacenamiento */ }
+  renderGestion_();
+}
+function grOrdenar_(lista) {
+  const o = state.gr.orden;
+  if (!o) return lista;
+  const col = GR_COLS.find(c => c.k === o.k); if (!col) return lista;
+  const pos = new Map(state.gr.recursos.map((r, i) => [r.id, i]));
+  const val = r => grValorActual_(r, col.k);
+  const cmp = (a, b) => {
+    if (col.k === 'tipo_recurso') return compararTipoRecurso_(a, b);
+    if (col.tipo === 'num') return Number(a) - Number(b);
+    return a.localeCompare(b, 'es', { numeric: true, sensitivity: 'base' });
+  };
+  return lista.slice().sort((x, y) => {
+    const a = val(x), b = val(y);
+    if (!a !== !b) return a ? -1 : 1;   // vacíos al final en los dos sentidos
+    return (a && b ? o.dir * cmp(a, b) : 0) || (pos.get(x.id) - pos.get(y.id));
+  });
+}
 /** Empresas activas que trabajan en el área (comparación sin tildes); null si no hay catálogo (SQL 100). */
 function grEmpresasDeArea_(area) {
   if (!state.gr.empresas) return null;
@@ -663,7 +693,7 @@ function grFiltrados_() {
   const q = normalizarBusqueda_(document.getElementById('gr-buscar').value || '');
   const fS = document.getElementById('gr-subg').value, fA = document.getElementById('gr-area').value;
   const fC = document.getElementById('gr-contacto').value;
-  return state.gr.recursos.filter(r => {
+  return grOrdenar_(state.gr.recursos.filter(r => {
     if (!pasaSel_('gr-tipo', r.tipo_recurso)) return false;         // tipo(s) guardado(s) del recurso
     if (!grPasaConSin_('gr-empresa', r.empresa)) return false;      // empresa(s), o «Sin empresa»
     if (fS && r.subgerencia !== fS) return false;
@@ -682,7 +712,7 @@ function grFiltrados_() {
       if (!txt.includes(q)) return false;
     }
     return true;
-  });
+  }));
 }
 
 /* ── Render ── */
@@ -722,8 +752,15 @@ function renderGestion_() {
   const cont = document.getElementById('gr-tabla');
   if (!lista.length) { cont.innerHTML = '<div class="tb-vacio">No hay recursos con estos filtros.</div>'; return; }
   const cols = grColsVisibles_();
-  const cab = '<tr>' + cols.map((c, i) => '<th class="' + (i === 0 ? 'gr-fijo ' : '') + (c.c ? 'gr-th-contacto' : '') + '">' +
-    (c.lock ? '🔒 ' : c.c ? '👤 ' : '') + escapeHtml_(c.t) + (i === 0 ? ' · 👥' : '') + '</th>').join('') +
+  const ord = state.gr.orden;
+  const cab = '<tr>' + cols.map((c, i) => {
+    const activa = ord && ord.k === c.k;
+    const flecha = activa ? (ord.dir === 1 ? '▲' : '▼') : '⇅';
+    const tit = activa ? (ord.dir === 1 ? 'Ordenado A → Z. Clic para Z → A' : 'Ordenado Z → A. Clic para A → Z') : 'Clic para ordenar A → Z';
+    return '<th class="gr-th-orden ' + (i === 0 ? 'gr-fijo ' : '') + (c.c ? 'gr-th-contacto ' : '') + (activa ? 'activa' : '') + '" data-gr-orden="' + escapeHtml_(c.k) + '"' +
+      ' title="' + escapeHtml_(tit) + '" aria-sort="' + (activa ? (ord.dir === 1 ? 'ascending' : 'descending') : 'none') + '">' +
+      (c.lock ? '🔒 ' : c.c ? '👤 ' : '') + escapeHtml_(c.t) + (i === 0 ? ' · 👥' : '') + ' <span class="gr-orden-ind">' + escapeHtml_(flecha) + '</span></th>';
+  }).join('') +
     '<th>Contacto</th><th title="Eliminar recurso (solo si no tiene rutas)"></th></tr>';
   const cuerpo = lista.map(r => {
     const editable = grPuedeEditar_(r) && !state.gr.sinSql92;
@@ -2040,6 +2077,7 @@ function iniciarListenersGestion_() {
   document.getElementById('gr-tabla').addEventListener('click', e => {
     const b = e.target.closest('[data-gr-eliminar]'); if (b) eliminarRecursoGestion_(b.dataset.grEliminar);
     const bp = e.target.closest('[data-gr-personas]'); if (bp) abrirPersonasRecurso_(bp.dataset.grPersonas);
+    const th = e.target.closest('th[data-gr-orden]'); if (th) grCambiarOrden_(th.dataset.grOrden);   // ⇅ ordenar por la columna
   });
   document.getElementById('gr-pdf').addEventListener('click', descargarResumenGestionPdf_);
   document.getElementById('gr-subir').addEventListener('click', () => {

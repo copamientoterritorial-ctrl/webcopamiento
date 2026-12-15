@@ -6,6 +6,48 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-14-ppa-mapa-fijo', fecha: '14-12-2026', titulo: 'PPA: el mapa de las acciones queda fijo a la derecha',
+    items: [
+      { ico: '🗺️', t: 'Tablero de Avance en dos columnas: gráficos a la izquierda, mapa siempre a la vista', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'En 📋 PPA › 📊 Tablero de Avance (y en 📈 Seguimiento › 📋 PPA) los indicadores y gráficos quedan a la <b>izquierda</b> y se deslizan, mientras el ' +
+           '<b>🗺️ Mapa de las acciones</b> queda <b>fijo a la derecha</b>. Con <b>⛶ Ampliar</b> se abre en una ventana grande con la misma simbología por grupo, ' +
+           'las capas y las fotos; se cierra con <b>✕</b>, <b>Esc</b> o tocando fuera. En pantallas angostas el mapa va debajo de los gráficos.' }
+    ]
+  },
+  {
+    id: '2026-12-14-gestion-recursos-orden', fecha: '14-12-2026', titulo: 'Gestión de Recursos: ordena la tabla por cualquier columna',
+    items: [
+      { ico: '⇅', t: 'Clic en el encabezado de una columna para ordenar A → Z; otro clic, Z → A', perfiles: ['admin', 'subgerente', 'jefe', 'grt', 'sup', 'sso'],
+        d: 'En Planificador CMPC › 🗂️ Gestión de Recursos toca el título de una columna (Clave radial, ID, Tipo, Sector, Empresa, Patente, Turno…) y la tabla ' +
+           'se ordena alfabéticamente; la flecha <b>▲ / ▼</b> indica el sentido. Los números se ordenan bien (CBL1.4, CBL1.9, CBL1.10), los campos vacíos van al ' +
+           'final y el tipo sigue el orden del sistema. El orden se mantiene al filtrar y al recargar, y el <b>Excel</b> sale en el mismo orden.' }
+    ]
+  },
+  {
+    id: '2026-12-14-usuarios-en-4-vistas', fecha: '14-12-2026', titulo: 'Usuarios en 4 vistas, con los de la App de Patrullaje',
+    items: [
+      { ico: '👥', t: 'Administración › Usuarios: Copamiento Territorial · Recursos Relac. · Supervisores EESS · Apps Patrullaje', perfiles: ['admin'],
+        d: 'La nueva vista <b>📱 Apps Patrullaje</b> reúne las cuentas de la App de Patrullaje de todas las comunas, también las que <b>aprueba el GRD</b> ' +
+           'en 🛰️ Monitor › 📱 Patrulleros (dice quién la aprobó y cuándo), y las <b>solicitudes pendientes</b>. Desde ahí apruebas, suspendes, editas o creas ' +
+           'una cuenta con clave, y descargas el Excel. Reemplaza a «📱 Patrulleros App».' },
+      { ico: '🛰️', t: 'Monitor › Asignación de rutas: el GRD asigna rutas a patrulleros de cualquier institución, salvo CMPC', perfiles: ['admin', 'grd'],
+        d: 'En el periodo crítico, el GRD puede asignar una ruta a un patrullero de <b>otra institución</b> de su comuna (por ejemplo, una ruta de la Municipalidad ' +
+           'a un patrullero de Bomberos). Las <b>rutas y los patrulleros de CMPC</b> los asigna <b>solo el Administrador</b>. Las demás instituciones <b>eligen su ruta</b> ' +
+           'en la App de Patrullaje y en el Monitor se ve «✋ la eligió él»; la <b>Municipalidad</b> solo patrulla las rutas que le asigna el GRD (o patrullaje libre).' }
+    ]
+  },
+  {
+    id: '2026-12-14-turnos-gestores-excel-periodo', fecha: '14-12-2026', titulo: 'Turnos de Gestores: días en los títulos y Excel por periodo',
+    items: [
+      { ico: '📅', t: 'El día en el título de cada columna de 👥 Turnos de Gestores', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'Cada columna dice el día: <b>Sáb 20</b>, <b>Dom 21</b>, <b>Vie 25 🎉</b> (feriado).' },
+      { ico: '⬇️', t: 'Excel por periodo con la base de turnos y el resumen', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: '<b>⬇️ Excel</b> abre una ventana para elegir <b>Desde / Hasta</b> (o Temporada, Lo que va, Este mes, Mes anterior) y el área. Muestra por persona de turno ' +
+           'la suma de <b>sábados</b>, <b>domingos</b>, <b>feriados</b>, el <b>efectivo</b> (total de días de turno) y <b>los días de turno</b>. El Excel trae solo a las ' +
+           '<b>personas de turno</b>, con <b>teléfono y correo</b>: hoja <b>Resumen</b> y hoja <b>Base</b> (una fila por persona y día, para ir juntando periodos).' }
+    ]
+  },
+  {
     id: '2026-12-13-usuarios-en-3-vistas', fecha: '13-12-2026', titulo: 'Usuarios en 3 vistas y RUT de los supervisores',
     items: [
       { ico: '👥', t: 'Administración › Usuarios separados en 3 vistas', perfiles: ['admin'],

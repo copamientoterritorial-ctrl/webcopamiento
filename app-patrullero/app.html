@@ -993,7 +993,7 @@ textarea.campo:focus{border-color:var(--cobalt);}
 // Los reportes, turnos y puntos GPS se guardan primero en el teléfono (IndexedDB) y se envían cuando hay
 // señal: nada se pierde si se corta la conexión.
 // ════════════════════════════════════════════════════════════════
-const APP_VERSION = '3.1.0';
+const APP_VERSION = '3.2.0';
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -1253,7 +1253,7 @@ async function cerrarSesion(motivo) {
   if (!motivo && navigator.onLine && state.token) { try { await rpc('app_logout', { p_token: state.token }); } catch (e) { /* sin importancia */ } }
   detenerGps(); liberarWakeLock();
   await Promise.all(['kv', 'cola', 'gps', 'fotos'].map(s => DB.clear(s)));
-  Object.assign(state, { asignadas: [], periodoAsig: null });
+  Object.assign(state, { asignadas: [], periodoAsig: null, elegibles: [], modoRutas: 'elige' });
   Object.assign(state, { token: null, usuario: null, turno: null, rastro: [], cubiertos: new Set(), ultimoPunto: null, reportesServidor: [], rutasPlan: [], areasPlan: [], companeros: [], alertas: [], alertasVistas: null, misReportesMapa: [] });
   try { await DB.del('kv', 'alertas_iniciadas'); await DB.del('kv', 'alertas_vistas'); await DB.del('kv', 'alertas_comuna'); } catch (e) {}
   pintarContadorAlertas();
@@ -1317,7 +1317,7 @@ async function cargarAsignadas() {
     await DB.put('kv', r || {}, 'asignadas');
     const antes = new Set((state.asignadas || []).map(a => a.id));
     aplicarAsignadas(r || {});
-    const nuevas = state.asignadas.filter(a => !antes.has(a.id));
+    const nuevas = state.asignadas.filter(a => !antes.has(a.id) && !a.elegida);   // la que eligió él mismo no se avisa
     if (antes.size && nuevas.length) { toast('🛣️ Te asignaron una ruta: ' + nuevas[0].nombre, 5000); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
     renderAsignadas(); prepararRutaTurno();
     if (state.mapa) dibujarMapa();
@@ -1326,25 +1326,45 @@ async function cargarAsignadas() {
     console.warn('app_mis_asignaciones', e);   // sin el SQL 210: la app sigue igual, sin rutas asignadas
   }
 }
+// v3.2.0 (SQL 231, decisión del usuario 14-12-2026): modo 'elige' = las instituciones eligen su ruta del periodo crítico (queda registrada,
+// app_elegir_ruta; el GRD la ve «✋ elegida» en el Monitor) · modo 'asignada' = Municipalidad: solo las rutas que le asigna el GRD
+// (sin lista para elegir; patrullaje libre sí). Si el GRD ya le asignó una ruta, no la cambia eligiendo otra.
+function esModoAsignada() { return state.modoRutas === 'asignada'; }
 function aplicarAsignadas(r) {
   state.periodoAsig = r.periodo || null;
+  state.modoRutas = r.modo || 'elige';
+  const geo = x => typeof x.geometry === 'string' ? safeJson(x.geometry) : x.geometry;
   state.asignadas = (r.rutas || []).map(x => ({
-    id: 'plan:' + x.id, origen: 'plan', escenario: x.escenario, tipo_geometria: 'linea', asignada: true, propia: true,
-    nombre: x.nombre || 'Ruta asignada', detalle: [x.tipo, 'asignada por el GRD'].filter(Boolean).join(' · '),
-    institucion: x.institucion || '', color: x.color || '#F59E0B',
-    geometry: typeof x.geometry === 'string' ? safeJson(x.geometry) : x.geometry
+    id: 'plan:' + x.id, rutaId: x.id, origen: 'plan', escenario: x.escenario, tipo_geometria: 'linea', asignada: true, propia: true, elegida: !!x.elegida,
+    nombre: x.nombre || 'Ruta asignada', detalle: [x.tipo, x.elegida ? 'elegida por ti' : 'asignada por el GRD'].filter(Boolean).join(' · '),
+    institucion: x.institucion || '', color: x.color || '#F59E0B', geometry: geo(x)
   })).filter(a => a.geometry);
   state.asignadas.forEach(a => { a.km = kmGeom(a.geometry); });
+  // Rutas del periodo crítico de mi institución que puedo elegir (no viene en modo 'asignada' ni sin periodo)
+  state.elegibles = (r.elegibles || []).map(x => ({
+    id: 'plan:' + x.id, rutaId: x.id, origen: 'plan', tipo_geometria: 'linea', elegible: true, propia: true,
+    nombre: x.nombre || 'Ruta del periodo crítico', detalle: '🔥 Periodo crítico' + (x.patrulleros ? ' · ' + x.patrulleros + ' patrullero(s) ya la tienen' : ''),
+    institucion: x.institucion || '', color: x.color || '#DC2626', geometry: geo(x)
+  })).filter(a => a.geometry);
+  state.elegibles.forEach(a => { a.km = kmGeom(a.geometry); });
+  if (esModoAsignada()) state.rutasPlan = [];
 }
 function renderAsignadas() {
   const card = $('card-asignadas'); if (!card) return;
   const l = state.asignadas || [];
+  const per = state.periodoAsig;
+  if (!l.length && esModoAsignada()) {   // Municipalidad sin ruta: que sepa que se la asigna el GRD
+    card.classList.remove('hidden');
+    card.innerHTML = '<h4>🛣️ Tu ruta</h4><small>' + (per ? '🔥 Periodo crítico: ' + esc(per.nombre || '') + '<br>' : '') +
+      'Las rutas de la Municipalidad las asigna el GRD de tu comuna. Cuando te asigne una, aparece aquí. Mientras, puedes hacer patrullaje libre.</small>';
+    return;
+  }
   card.classList.toggle('hidden', !l.length);
   if (!l.length) return;
-  const per = state.periodoAsig;
-  card.innerHTML = '<h4>🛣️ ' + (l.length === 1 ? 'Tu ruta asignada' : 'Tus rutas asignadas (' + l.length + ')') + '</h4>' +
+  const todasElegidas = l.every(a => a.elegida);
+  card.innerHTML = '<h4>🛣️ ' + (l.length === 1 ? (todasElegidas ? 'Tu ruta (elegida por ti)' : 'Tu ruta asignada') : 'Tus rutas (' + l.length + ')') + '</h4>' +
     (per ? '<small>🔥 Periodo crítico: ' + esc(per.nombre || '') + '</small>' : '') +
-    l.map(a => `<div class="asig-r"><div><b>${esc(a.nombre)}</b><br><small>${esc([ESCENARIOS[a.escenario] || a.escenario, a.km ? a.km.toFixed(1) + ' km' : ''].filter(Boolean).join(' · '))}</small></div>` +
+    l.map(a => `<div class="asig-r"><div><b>${esc(a.nombre)}</b><br><small>${esc([a.elegida ? '✋ Elegida por ti' : '⭐ Asignada por el GRD', ESCENARIOS[a.escenario] || a.escenario, a.km ? a.km.toFixed(1) + ' km' : ''].filter(Boolean).join(' · '))}</small></div>` +
       `<div style="display:flex;gap:6px;"><button class="btn btn-sec" data-asig-ver="${esc(a.id)}">🗺️</button>` +
       (state.turno ? '' : `<button class="btn btn-ok" data-asig-ini="${esc(a.id)}">▶ Patrullar</button>`) + '</div></div>').join('');
   card.querySelectorAll('[data-asig-ver]').forEach(b => b.onclick = () => {
@@ -1391,7 +1411,7 @@ function aplicarRutasPlan(lista) {
     institucion: x.institucion || 'Sin institución', color: x.color || '#2563EB', propia: true,
     geometry: typeof x.geometry === 'string' ? safeJson(x.geometry) : x.geometry
   })).filter(r => r.geometry);
-  state.rutasPlan = propias.filter(r => r.tipo_geometria !== 'area');
+  state.rutasPlan = esModoAsignada() ? [] : propias.filter(r => r.tipo_geometria !== 'area');   // v3.2.0: la Municipalidad no elige rutas del plan
   state.areasPlan = propias.filter(r => r.tipo_geometria === 'area');
   state.rutasPlan.forEach(r => { r.km = kmGeom(r.geometry); });
   prepararRutaTurno();
@@ -1416,7 +1436,9 @@ function kmGeom(g) {
 }
 function todasRutas() {
   const ids = new Set((state.asignadas || []).map(a => a.id));
-  return (state.asignadas || []).concat(state.rutasPlan.filter(r => !ids.has(r.id)), state.rutas);
+  const eleg = (state.elegibles || []).filter(r => !ids.has(r.id));
+  eleg.forEach(r => ids.add(r.id));
+  return (state.asignadas || []).concat(eleg, state.rutasPlan.filter(r => !ids.has(r.id)), state.rutas);
 }
 
 // Patrulleros con turno activo en la misma comuna (SQL 123)
@@ -1696,7 +1718,10 @@ function elegirRutaEIniciar() {
   const h = abrirHoja(`<h3>▶ Iniciar patrullaje</h3>
     <div class="seg" id="ri-esc"><button data-esc="Verde" class="sel">Normal</button><button data-esc="Amarilla">Amarilla</button><button data-esc="Roja">Roja</button></div>
     <div class="ri-mapa" id="ri-mapa"></div>
-    <div class="ri-ayuda">Rutas y áreas de <b>${esc(state.usuario.institucion || 'tu institución')}</b>. Toca una ruta en el mapa o en la lista; la elegida se destaca.</div>
+    <div class="ri-ayuda">${esModoAsignada()
+      ? 'Las rutas de la <b>Municipalidad</b> las asigna el GRD de tu comuna: aquí ves solo las que te asignó. Sin ruta asignada, puedes hacer patrullaje libre.'
+      : 'Rutas y áreas de <b>' + esc(state.usuario.institucion || 'tu institución') + '</b>. Toca una ruta en el mapa o en la lista; la elegida se destaca.' +
+        ((state.elegibles || []).length ? ' Las 🔥 del periodo crítico quedan registradas como tu ruta al iniciar.' : '')}</div>
     <div id="ri-lista"></div>
     <button class="ruta-op sel" data-id=""><span style="font-size:22px">🧭</span><div><b>Patrullaje libre</b><small>Sin una ruta específica</small></div></button>
     <button class="btn btn-pri hidden" id="btn-ini-guiado" style="width:100%;margin-top:10px">🧭 Iniciar patrullaje guiado por esta ruta</button>
@@ -1729,9 +1754,13 @@ function elegirRutaEIniciar() {
   };
   const pintar = () => {
     // v3.0.0: las rutas ASIGNADAS por el GRD van primero (en cualquier escenario) y se preseleccionan
+    // v3.2.0: luego las del periodo crítico de mi institución que puedo elegir (🔥, en cualquier escenario); la Municipalidad, solo las asignadas
     const asig = state.asignadas || [], idsA = new Set(asig.map(a => a.id));
-    const plan = state.rutasPlan.filter(r => r.escenario === esc0 && !idsA.has(r.id));
-    lista = asig.map(a => Object.assign({}, a, { detalle: '⭐ Asignada por el GRD' + (a.escenario ? ' · ' + (ESCENARIOS[a.escenario] || a.escenario) : '') })).concat(plan, esc0 === 'Verde' ? state.rutas : []);
+    const eleg = esModoAsignada() ? [] : (state.elegibles || []).filter(r => !idsA.has(r.id));
+    eleg.forEach(r => idsA.add(r.id));
+    const plan = esModoAsignada() ? [] : state.rutasPlan.filter(r => r.escenario === esc0 && !idsA.has(r.id));
+    lista = asig.map(a => Object.assign({}, a, { detalle: (a.elegida ? '✋ Elegida por ti' : '⭐ Asignada por el GRD') + (a.escenario ? ' · ' + (ESCENARIOS[a.escenario] || a.escenario) : '') }))
+      .concat(eleg, plan, esc0 === 'Verde' && !esModoAsignada() ? state.rutas : []);
     if (!sel && asig.length) sel = String(asig[0].id);
     h.querySelector('#ri-lista').innerHTML = lista.map((r, i) => opcionRuta(r, i, PALETA_RUTAS[i % PALETA_RUTAS.length])).join('') ||
       `<div class="ubic">No hay rutas de tu institución en ${esc(ESCENARIOS[esc0])} para tu comuna.</div>`;
@@ -1790,6 +1819,8 @@ async function iniciarTurno(ruta) {
               ruta_nombre: ruta ? ruta.nombre + (ruta.escenario ? ' (' + (ESCENARIOS[ruta.escenario] || ruta.escenario) + ')' : '') : null, km: 0, puntos: 0 };
   state.turno = t; state.rastro = []; state.ultimoPunto = null; state.cubiertos = new Set();
   prepararRutaTurno();
+  // v3.2.0 (SQL 231): una ruta 🔥 del periodo crítico elegida aquí queda registrada como «elegida por el patrullero» (se ve en el Monitor)
+  if (ruta && ruta.elegible && ruta.rutaId && !(state.asignadas || []).some(a => a.id === ruta.id)) await encolar({ tipo: 'elegir_ruta', ruta_id: ruta.rutaId });
   await encolar({ tipo: 'turno_ini', turno: t });
   await guardarTurnoLocal();
   activarSeguimiento();
@@ -1933,6 +1964,14 @@ async function procesarItem(it) {
     // v2.6.0 (SQL 200): % de la ruta recorrida y si fue guiado. Sin el SQL 200 se descarta (no frena la cola)
     try { await rpc('app_turno_guiado', { p_token: state.token, p_turno: it.turno_id, p_pct: it.pct, p_km_ruta: it.km_ruta, p_guiado: !!it.guiado, p_fuera_n: it.fuera_n }); }
     catch (e) { if (e.sesion || !/app_turno_guiado|schema cache|does not exist|PGRST202|Could not find/i.test(e.message || '')) throw e; }
+  } else if (it.tipo === 'elegir_ruta') {
+    // v3.2.0 (SQL 231): sin el 231 o si el servidor la rechaza (Municipalidad, ruta ya asignada…) se avisa y se descarta (no frena la cola)
+    try { await rpc('app_elegir_ruta', { p_token: state.token, p_ruta: it.ruta_id }); }
+    catch (e) {
+      if (e.sesion || esErrorDeRed(e)) throw e;
+      if (!/app_elegir_ruta|schema cache|PGRST202|Could not find/i.test(e.message || '')) toast('Ruta no registrada: ' + String(e.message || '').replace(/^[A-Z_]+: /, ''), 5000);
+    }
+    setTimeout(() => cargarAsignadas(), 500);
   } else if (it.tipo === 'turno_fin') {
     await enviarGps(it.turno_id);   // los puntos del turno antes de cerrarlo (para el cálculo de km)
     await rpc('app_turno_terminar', { p_token: state.token, p_turno: it.turno_id, p_fin: it.fin });
@@ -2438,7 +2477,7 @@ function dibujarMapa() {
   (state.asignadas || []).forEach(a => {
     L.geoJSON(a.geometry, { style: { color: '#FFFFFF', weight: 13, opacity: .95 }, interactive: false }).addTo(state.capas.rutas);
     L.geoJSON(a.geometry, { style: { color: activa && activa.id === a.id ? '#16A34A' : '#F59E0B', weight: 8, opacity: 1, className: 'ruta-asig' } })
-      .bindPopup(`<b>🛣️ Ruta asignada: ${esc(a.nombre)}</b><br>${esc(ESCENARIOS[a.escenario] || a.escenario || '')}<br><small>${esc([a.institucion, a.km ? a.km.toFixed(1) + ' km' : ''].filter(Boolean).join(' · '))}</small>`)
+      .bindPopup(`<b>🛣️ ${a.elegida ? 'Ruta elegida por ti' : 'Ruta asignada por el GRD'}: ${esc(a.nombre)}</b><br>${esc(ESCENARIOS[a.escenario] || a.escenario || '')}<br><small>${esc([a.institucion, a.km ? a.km.toFixed(1) + ' km' : ''].filter(Boolean).join(' · '))}</small>`)
       .addTo(state.capas.rutas);
   });
   actualizarRastroMapa(); actualizarMapaPosicion(); renderReportes();

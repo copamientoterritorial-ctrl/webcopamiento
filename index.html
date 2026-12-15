@@ -300,11 +300,12 @@
       <aside class="admin-menu">
         <div class="admin-menu-title">Administración</div>
         <button class="admin-menu-item active" data-seccion="resumen">📈 Resumen del sistema</button>
-        <!-- 13-12-2026: usuarios separados en 3 vistas (pedido del usuario) -->
+        <!-- 14-12-2026: usuarios consolidados en 4 vistas (pedido del usuario) -->
         <div class="admin-menu-group">Usuarios</div>
-        <button class="admin-menu-item" data-seccion="usuarios" title="Cuentas de la plataforma (todos los perfiles salvo los Supervisores de empresa)">👥 Usuarios Copamiento Territorial</button>
-        <button class="admin-menu-item" data-seccion="usuariosRecursos" title="Cuentas de los recursos para ingresar a la App Bitácora">🔑 Usuarios de Recursos CMPC</button>
-        <button class="admin-menu-item" data-seccion="usuariosSupervisores" title="Supervisores de empresa (EESS): empresa, áreas y RUT (se propone al entregar GPS)">👷 Usuarios de Supervisores</button>
+        <button class="admin-menu-item" data-seccion="usuarios" title="Cuentas de la plataforma (todos los perfiles salvo los Supervisores de empresa)">👥 Copamiento Territorial</button>
+        <button class="admin-menu-item" data-seccion="usuariosRecursos" title="Cuentas de los recursos de relacionamiento para ingresar a la App Bitácora">🔑 Recursos Relac.</button>
+        <button class="admin-menu-item" data-seccion="usuariosSupervisores" title="Supervisores de empresa (EESS): empresa, áreas y RUT (se propone al entregar GPS)">👷 Supervisores EESS</button>
+        <button class="admin-menu-item" data-seccion="usuariosPatrullaje" title="Cuentas de la App de Patrullaje (también las que aprueba el GRD) y solicitudes de acceso">📱 Apps Patrullaje</button>
         <div class="admin-menu-group">Mantenedores</div>
         <button class="admin-menu-item" data-seccion="permisosPerfil">🛡️ Permisos por perfil</button>
         <button class="admin-menu-item" data-seccion="instituciones">🏢 Instituciones</button>
@@ -319,7 +320,6 @@
         <button class="admin-menu-item" data-seccion="sesiones">⏱️ Sesiones de usuarios</button>
           <div class="admin-menu-sep" style="margin:8px 0;border-top:1px solid var(--border);"></div>
           <div class="admin-menu-label" style="font-size:10px;font-weight:700;color:var(--text-tertiary);text-transform:uppercase;letter-spacing:.5px;padding:4px 8px;">App Patrullaje</div>
-          <button class="admin-menu-item" data-seccion="appPatrulleros">📱 Patrulleros App</button>
           <button class="admin-menu-item" data-seccion="appAcciones">⚠️ Acciones de Peligro</button>
         <button class="admin-menu-item" data-seccion="auditoria">🧾 Auditoría</button>
         <button class="admin-menu-item" data-seccion="modulosPerfil">🧩 Módulos por perfil</button>
@@ -782,7 +782,7 @@
         <div class="tg-pinceles" id="tg-pinceles"></div>
         <span class="turnos-estado" id="tg-estado">—</span>
         <button class="turnos-btn" id="tg-reporte" title="Reporte de los turnos de un día para copiar y pegar en un correo (solo Administrador)" style="display:none;">✉️ Reporte para correo</button>
-        <button class="turnos-btn" id="tg-excel" title="Descargar el mes a Excel">⬇️ Excel</button>
+        <button class="turnos-btn" id="tg-excel" title="Excel por periodo: base de las personas de turno por día + resumen (sábados, domingos, feriados y efectivo)">⬇️ Excel</button>
       </div>
     </div>
     <div class="gr-cuerpo" id="tg-cuerpo" style="overflow:auto;"><div class="tb-vacio">Cargando…</div></div>
@@ -2586,5 +2586,6 @@
 <script src="js/46-insumos.js"></script>
 <script src="js/47-planificador-alertas-area.js"></script>
 <script src="js/48-usuarios-supervisores.js"></script>
+<script src="js/49-usuarios-patrullaje.js"></script>
 </body>
 </html>

@@ -414,9 +414,41 @@ body.tema-oscuro .sg-ppa-medidor{--sg-medidor-fondo:#334155;}
 .sg-ppa-mapa-full .sg-ppa-gm-mapa{height:62vh;min-height:420px;}
 .sg-ppa-mapa-full .sg-ppa-gm-ley{gap:6px;}
 .sg-ppa-mapa-full .sg-ppa-gm-ley button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:var(--white);border-radius:99px;padding:3px 10px;font:inherit;font-size:11.5px;font-weight:600;color:var(--text-secondary);cursor:pointer;}
-/* ⛶ Mapa de las acciones del PPA ampliado a pantalla completa (01-12-2026; js/07 sgPpaAmpliarMapa_) */
-.sg-ppa-mapa-full.ampliado{position:fixed;inset:0;z-index:5000;border-radius:0;border:none;padding:10px;}
-.sg-ppa-mapa-full.ampliado .sg-ppa-gm-mapa{flex:1;height:auto;min-height:0;}
+/* 14-12-2026 (pedido del usuario): DOS COLUMNAS — gráficos a la izquierda (se deslizan con #ppa-cuerpo / #sg-cuerpo) y el mapa FIJO a la derecha
+   (sticky; alto = lo visible, --sg-ppa-alto lo pone js/07 sgPpaAjustarAlto_). La izquierda es contenedor de consultas (@container) para que
+   indicadores y gráficos se acomoden a SU ancho, no al de la ventana. */
+.sg-ppa-2col{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(400px,1fr);gap:14px;align-items:start;}
+.sg-ppa-2col-izq{min-width:0;container-type:inline-size;container-name:sgppa;}
+.sg-ppa-2col-der{position:sticky;top:8px;height:var(--sg-ppa-alto,calc(100vh - 150px));min-height:360px;display:flex;flex-direction:column;}
+.sg-ppa-2col-der .sg-ppa-mapa-full{flex:1;min-height:0;}
+.sg-ppa-2col-der .sg-ppa-mapa-full .sg-ppa-gm-mapa{flex:1;height:auto;min-height:220px;}
+.sg-ppa-2col-der .sg-ppa-gm-ley{max-height:30%;overflow:auto;flex:0 0 auto;}
+.sg-ppa-mapa-cab{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;}
+.sg-ppa-mapa-cab > b{font-size:13px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:#0F766E;}
+.sg-ppa-mapa-cab small{font-size:11.5px;font-weight:600;color:var(--text-tertiary);}
+.sg-ppa-mapa-btn{margin-left:auto;border:1px solid var(--border);background:var(--white);border-radius:9px;padding:5px 12px;font:inherit;font-size:12px;font-weight:700;color:var(--text-primary);cursor:pointer;}
+.sg-ppa-mapa-btn:hover{border-color:#0F766E;color:#0F766E;}
+.sg-ppa-gm-ley .tit{flex-basis:100%;font-size:10.5px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;color:var(--text-tertiary);}
+.sg-ppa-2col-izq .sg-ppa-kpis4{grid-template-columns:repeat(4,minmax(0,1fr));}
+@container sgppa (max-width:900px){ .sg-ppa-2col-izq .sg-ppa-kpis4{grid-template-columns:repeat(2,minmax(0,1fr));} }
+@container sgppa (max-width:460px){ .sg-ppa-2col-izq .sg-ppa-kpis4{grid-template-columns:1fr;} }
+@container sgppa (min-width:1000px){ .sg-ppa-2col-izq .sg-ppa-dist{grid-template-columns:minmax(0,.8fr) minmax(0,1.1fr) minmax(0,1.1fr);} .sg-ppa-2col-izq .sg-ppa-dist > :first-child{grid-row:auto;} }
+@container sgppa (max-width:999px){ .sg-ppa-2col-izq .sg-ppa-dist{grid-template-columns:1fr 1fr;} .sg-ppa-2col-izq .sg-ppa-dist > :first-child{grid-row:span 2;} }
+@container sgppa (max-width:640px){ .sg-ppa-2col-izq .sg-ppa-dist{grid-template-columns:1fr;} .sg-ppa-2col-izq .sg-ppa-dist > :first-child{grid-row:auto;} }
+@media (max-width:1100px){
+  .sg-ppa-2col{grid-template-columns:1fr;}
+  .sg-ppa-2col-der{position:static;height:auto;min-height:0;}
+  .sg-ppa-2col-der .sg-ppa-mapa-full .sg-ppa-gm-mapa{flex:none;height:60vh;min-height:320px;}
+  .sg-ppa-2col-der .sg-ppa-gm-ley{max-height:none;}
+}
+/* ⛶ Mapa de las acciones ampliado: modal desplegable (14-12-2026; antes pantalla completa, 01-12-2026; js/07 sgPpaAmpliarMapa_) */
+.sg-ppa-amp-modal{position:fixed;inset:0;z-index:5000;display:none;align-items:center;justify-content:center;padding:2.5vh 2vw;background:rgba(15,23,42,.58);}
+.sg-ppa-amp-modal.show{display:flex;animation:sgPpaFondo .18s ease-out;}
+.sg-ppa-amp-modal .sg-ppa-mapa-full{width:min(1600px,100%);height:100%;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:sgPpaDespliega .22s ease-out;}
+.sg-ppa-amp-modal .sg-ppa-gm-mapa{flex:1;height:auto;min-height:0;}
+.sg-ppa-amp-modal .sg-ppa-gm-ley{max-height:22%;overflow:auto;}
+@keyframes sgPpaFondo{from{background:rgba(15,23,42,0);}to{background:rgba(15,23,42,.58);}}
+@keyframes sgPpaDespliega{from{opacity:0;transform:translateY(-18px) scale(.97);}to{opacity:1;transform:none;}}
 body.sg-ppa-amp-on{overflow:hidden;}
 .sg-ppa-amp a{display:block;width:30px;height:30px;line-height:30px;text-align:center;font-size:16px;cursor:pointer;color:#1F2937;}
 .sg-ppa-mapa-full .sg-ppa-gm-ley button.off{opacity:.4;} .sg-ppa-mapa-full .sg-ppa-gm-ley button:hover{border-color:var(--text-tertiary);}
@@ -1405,6 +1437,24 @@ path.mon-ruta-libre{cursor:pointer;}
 .tg-del{background:#FFF7ED;border:1px solid #FED7AA;border-radius:99px;padding:2px 10px;}
 .tg-cob0{color:#DC2626;}
 .tg-ley{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);margin:10px 0 0;}
+/* 14-12-2026: día en el título de la columna y ⬇️ Excel por periodo */
+.tg-tabla thead tr:nth-child(2) th{min-width:36px;line-height:1.15;padding:2px 2px;white-space:nowrap;}
+.tgx-filtros{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;}
+.tgx-filtros label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text-secondary);font-weight:600;}
+.tgx-atajos{display:flex;gap:6px;flex-wrap:wrap;}
+.tgx-kpi{font-size:13px;margin:0 0 8px;}
+.tgx-vista{border:1px solid var(--border);border-radius:10px;overflow:auto;max-height:52vh;}
+.tgx-tabla{border-collapse:collapse;width:100%;font-size:12px;}
+.tgx-tabla th,.tgx-tabla td{padding:5px 8px;border-bottom:1px solid var(--border);text-align:left;}
+.tgx-tabla th{background:var(--bg-light);position:sticky;top:0;font-size:11.5px;}
+.tgx-tabla td:nth-child(n+4),.tgx-tabla th:nth-child(n+4){text-align:center;}
+.tgx-tabla td.tgx-dias,.tgx-tabla th.tgx-dias{text-align:left;min-width:220px;}
+.tgx-dia{display:inline-block;margin:1px 3px 1px 0;padding:1px 7px;border-radius:99px;background:#DCFCE7;color:#14532D;font-size:11px;font-weight:600;white-space:nowrap;}
+.tgx-dia.fer{background:#FEF3C7;color:#92400E;}
+.tgx-dia.fut{background:#F1F5F9;color:#64748B;font-style:italic;}
+.tgx-tabla tfoot td{font-weight:800;background:var(--bg-light);}
+.tgx-tabla tfoot td:first-child{text-align:right;}
+.tgx-tabla .tgx-ef{font-weight:800;color:#15803D;}
 .tg-ley span{display:inline-flex;align-items:center;gap:5px;}
 .tg-ley i{width:12px;height:12px;border-radius:4px;display:inline-block;}
 /* 📈 Seguimiento › 🧑‍🤝‍🧑 Turnos de gestores (08-12-2026 v2, js/07 renderSgGestores_): fechas sáb / dom / feriado arriba, una fila por área */
@@ -1660,6 +1710,11 @@ path.mon-ruta-libre{cursor:pointer;}
 .gr-tabla{border-collapse:separate;border-spacing:0;font-size:12px;min-width:100%;}
 .gr-tabla th{position:sticky;top:0;z-index:2;background:var(--bg-light);text-align:left;padding:7px 8px;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;color:var(--text-secondary);border-bottom:1px solid var(--border);white-space:nowrap;}
 .gr-tabla th.gr-th-contacto{background:#EDE9FE;color:#5B21B6;}
+.gr-tabla th.gr-th-orden{cursor:pointer;user-select:none;}
+.gr-tabla th.gr-th-orden:hover{color:var(--primary,#2563EB);}
+.gr-orden-ind{opacity:.35;font-size:9px;margin-left:2px;}
+.gr-tabla th.gr-th-orden.activa{color:#1D4ED8;}
+.gr-tabla th.gr-th-orden.activa .gr-orden-ind{opacity:1;}
 .gr-tabla td{padding:3px 4px;border-bottom:1px solid var(--border);white-space:nowrap;vertical-align:middle;}
 .gr-tabla tr:hover td{background:color-mix(in srgb,#2563EB 4%,transparent);}
 .gr-tabla td.gr-fijo,.gr-tabla th.gr-fijo{position:sticky;left:0;z-index:1;background:var(--white);box-shadow:1px 0 0 var(--border);}

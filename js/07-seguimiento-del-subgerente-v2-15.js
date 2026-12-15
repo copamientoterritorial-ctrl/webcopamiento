@@ -797,10 +797,15 @@ function sgPpaDosAvances_(x) {
 /* 26-11-2026: el MISMO tablero se pinta en 📈 Seguimiento › 📋 PPA (host 'sg', #sg-cuerpo) y en 📋 PPA › 📊 Tablero de Avance (host 'ppa',
  * #sg-ppa-host dentro de #ppa-cuerpo; Admin y Jefe / GRT / Subgerente con SUS áreas: cargarPpa_ ya las filtra). Los ids internos (canvas, mapa)
  * son únicos: al pintar en un host se vacía el otro. Con una sola área, el tablero baja directo a sus sectores. */
-function sgPpaLimpiar_() {
+function sgPpaLimpiar_(mantenerAmp) {
   const S = state.sg;
   if (S.ppaMapaG) { try { S.ppaMapaG.remove(); } catch (e) {} S.ppaMapaG = null; }
   (S.ppaAreaCharts || []).forEach(c => { try { c.destroy(); } catch (e) {} }); S.ppaAreaCharts = [];
+  // 14-12-2026: el mapa ampliado vive en un modal del <body>; al repintar se quita (el nuevo vuelve a entrar si seguía ampliado)
+  const ov = document.getElementById('sg-ppa-amp-modal');
+  if (ov) { ov.querySelectorAll('.sg-ppa-mapa-full').forEach(b => b.remove()); ov.classList.remove('show'); }
+  document.body.classList.remove('sg-ppa-amp-on');
+  if (!mantenerAmp) S.ppaMapaAmp = false;
 }
 /** Vuelve a pintar el tablero donde está (Seguimiento o PPA). */
 function sgPpaRepintar_() { if (state.sg.ppaHost === 'ppa') renderSgPpa_('ppa'); else renderSeguimiento_(); }
@@ -819,7 +824,7 @@ async function renderSgPpa_(host) {
   const S = state.sg;
   S.ppaHost = host === 'ppa' ? 'ppa' : 'sg';
   const cuerpo = document.getElementById(S.ppaHost === 'ppa' ? 'sg-ppa-host' : 'sg-cuerpo'); if (!cuerpo) return;
-  sgPpaLimpiar_();
+  sgPpaLimpiar_(true);
   const otro = document.getElementById(S.ppaHost === 'ppa' ? 'sg-cuerpo' : 'sg-ppa-host');
   if (otro && otro.querySelector('.sg-ppa-dist, #sg-ppa-gmapa')) otro.innerHTML = '';   // ids únicos (el Seguimiento se repinta al volver)
   if (S.ppaHost === 'ppa' && !cuerpo.dataset.clic) { cuerpo.dataset.clic = '1'; cuerpo.addEventListener('click', sgPpaClicHost_); }
@@ -840,7 +845,9 @@ async function renderSgPpa_(host) {
     [...R0.areas].sort((p, q) => p.nombre.localeCompare(q.nombre, 'es')).map(x => chipArea(x.k, escapeHtml_(aTitulo_(x.nombre)), x.total)).join('') + '</div>' : '';
   const mesTxt = (R.mesAct ? ppaMesTxt_(R.mesAct) : 'el mes').toLowerCase();
   // 26-11-2026 (pedido del usuario): el Control por área pasa de tarjetas a GRÁFICOS (sgPpaHtmlAreas_ / sgPpaGraficosAreas_)
-  cuerpo.innerHTML =
+  // 14-12-2026 (pedido del usuario): DOS COLUMNAS en escritorio — izquierda indicadores y gráficos (se deslizan), derecha el 🗺️ mapa de las
+  // acciones FIJO (sticky, alto de lo visible: sgPpaAjustarAlto_). Bajo 1100 px vuelve a una columna (css/04 .sg-ppa-2col).
+  const izq =
     '<div class="sg-chips"><span style="font-size:11.5px;color:var(--text-tertiary);">PPA ' + escapeHtml_(state.ppa.periodo ? state.ppa.periodo.nombre : '') + ' al ' + ppaFechaTxt_(R.hoy) +
       '. <b>% de avance a la fecha</b> = acciones que lleva ÷ acciones que debe llevar (metas de las quincenas ya terminadas). <b>⏰ Vencida</b>: no alcanzó lo exigido. ' +
       '<b>⏳ Por vencer</b>: al día, con meta pendiente antes de fin de ' + escapeHtml_(mesTxt) + '.</span>' +
@@ -850,10 +857,38 @@ async function renderSgPpa_(host) {
     // 26-11-2026: primero el control por área (tarjetas compactas) y después 🗂️ avance por Grupo + 🗺️ mapa de las acciones registradas
     sgPpaHtmlAreas_(R) +
     sgPpaHtmlGrupos_(R0, R);
+  const mapa = sgPpaHtmlMapa_(R);
+  cuerpo.innerHTML = mapa
+    ? '<div class="sg-ppa-2col"><div class="sg-ppa-2col-izq">' + izq + '</div><aside class="sg-ppa-2col-der" id="sg-ppa-mapa-sitio">' + mapa + '</aside></div>'   // xss-ok: izq y mapa son HTML ya armado y escapado arriba
+    : izq;
   S.ultimoPpa = R;
+  sgPpaAjustarAlto_();
   sgPpaGraficosAreas_();
   sgPpaMapaGeneral_(R);
 }
+/** Alto de la columna fija del mapa = lo visible del contenedor que se desliza (#ppa-cuerpo en el PPA, #sg-cuerpo en el Seguimiento). */
+function sgPpaAjustarAlto_() {
+  const sitio = document.getElementById('sg-ppa-mapa-sitio'); if (!sitio) return;
+  const sc = sitio.closest('.ppa-cuerpo, #sg-cuerpo'); if (!sc || !sc.clientHeight) return;
+  if (!sc.dataset.sgPpaAlto) {
+    sc.dataset.sgPpaAlto = '1';
+    let pend = false;
+    sc.addEventListener('scroll', () => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; sgPpaAjustarAlto_(); }); }, { passive: true });
+  }
+  if (getComputedStyle(sitio).position !== 'sticky') return;   // pantalla angosta: una columna, alto fijo por CSS
+  // Antes de quedar pegada arriba (scroll 0, bajo las pestañas) la columna se acorta para que la simbología no quede bajo el borde
+  const r = sc.getBoundingClientRect(), top = sitio.getBoundingClientRect().top;
+  const alto = Math.max(360, Math.round(Math.min(sc.clientHeight - 16, r.top + sc.clientHeight - Math.max(top, r.top + 8) - 8)));
+  if (sc.style.getPropertyValue('--sg-ppa-alto') !== alto + 'px') {
+    sc.style.setProperty('--sg-ppa-alto', alto + 'px');
+    clearTimeout(sgPpaAjustarAlto_.t);
+    sgPpaAjustarAlto_.t = setTimeout(() => { const m = state.sg.ppaMapaG; if (m && !state.sg.ppaMapaAmp) try { m.invalidateSize(); } catch (e) {} }, 150);
+  }
+}
+window.addEventListener('resize', () => {
+  sgPpaAjustarAlto_();
+  const m = state.sg && state.sg.ppaMapaG; if (m) setTimeout(() => { try { m.invalidateSize(); } catch (e) {} }, 60);
+});
 
 /* ── 🧭 Control por área en GRÁFICOS (26-11-2026, referencia del usuario «Distribución») ──
  * Tres tarjetas blancas: (1) dona «Medidas por área» con el total al centro y leyenda (medidas y %); (2) barras horizontales «Avance por área»
@@ -1045,6 +1080,7 @@ function sgPpaGrupos_(med, areaNom, sufijo) {
 }
 function sgPpaHtmlGrupos_(R0, R) {
   const S = state.sg, med = R.areas.flatMap(x => x.med);
+  S.ppaGruposVis = null;
   if (!med.length) return '';
   const col = sgPpaColoresGrupo_(R0.areas.flatMap(x => x.med));
   const unaArea = S.ppaArea && R.areas[0] ? R.areas[0].nombre : '';
@@ -1058,16 +1094,38 @@ function sgPpaHtmlGrupos_(R0, R) {
     alClic: (g, filtro) => { if (filtro == null) { S.ppaGrupo = S.ppaGrupo === g.gk ? '' : g.gk; sgPpaRepintar_(); } else sgPpaModalPendientes_(g.k, filtro); } };
   S.ppaDist = Object.assign(S.ppaDist || {}, { g: cfg });
   const alc = unaArea ? 'Área ' + aTitulo_(unaArea) : (sgPpaSubg_() ? 'Subgerencia ' + aTitulo_(sgPpaSubg_()) : R.areas.length + ' áreas');
-  const gSel = grupos.find(g => g.gk === S.ppaGrupo);
+  S.ppaMapaAlc = alc;
   return '<h4 class="sg-ppa-h4">🗂️ Avance por Grupo · ' + escapeHtml_(alc) + '<small>' + grupos.length + ' grupo(s) · ' + med.length + ' acciones · toca un grupo para verlo solo en el mapa</small></h4>' +
-    sgPpaHtmlDist_(cfg) +
-    '<h4 class="sg-ppa-h4">🗺️ Mapa de las acciones · ' + escapeHtml_(alc) + '<small id="sg-ppa-gm-est">Cargando…</small>' +
-      (gSel ? '<button class="sg-chip on" data-sg-f="ppaGrupo|' + escapeHtml_(gSel.gk) + '" style="margin-left:auto;">🗂️ ' + escapeHtml_(gSel.nombre) + ' ✕</button>' : '') + '</h4>' +
-    '<div class="sg-ppa-mapa-full' + (S.ppaMapaAmp ? ' ampliado' : '') + '">' +
+    sgPpaHtmlDist_(cfg);
+}
+/** 🗺️ Mapa de las acciones (14-12-2026: va en la columna derecha fija, con su propia cabecera y ⛶ Ampliar → modal sgPpaAmpliarMapa_).
+ *  La caja entera (cabecera + mapa + simbología por grupo) es la que viaja al modal, así conserva la misma simbología. Usa los grupos que dejó
+ *  sgPpaHtmlGrupos_ (S.ppaGruposVis / S.ppaGCol); sin acciones no hay mapa. */
+function sgPpaHtmlMapa_() {
+  const S = state.sg, grupos = S.ppaGruposVis, col = S.ppaGCol || {};
+  if (!grupos || !grupos.length) return '';
+  const gSel = grupos.find(g => g.gk === S.ppaGrupo);
+  return '<div class="sg-ppa-mapa-full">' +
+      '<div class="sg-ppa-mapa-cab"><b>🗺️ Mapa de las acciones · ' + escapeHtml_(S.ppaMapaAlc || '') + '</b>' +
+        '<small id="sg-ppa-gm-est">Cargando…</small>' +
+        (gSel ? '<button type="button" class="sg-chip on" data-sg-f="ppaGrupo|' + escapeHtml_(gSel.gk) + '">🗂️ ' + escapeHtml_(gSel.nombre) + ' ✕</button>' : '') +
+        '<button type="button" class="sg-ppa-mapa-btn" data-sg-amp="1" title="Ampliar el mapa">⛶ Ampliar</button></div>' +
       '<div class="sg-ppa-gm-mapa"><div id="sg-ppa-gmapa"></div></div>' +
-      '<div class="sg-ppa-gm-ley">' + grupos.map(g => '<button type="button" class="' + (S.ppaGrupo && S.ppaGrupo !== g.gk ? 'off' : '') + '" data-sg-f="ppaGrupo|' + escapeHtml_(g.gk) + '"><i style="background:' + col[g.gk] + '"></i>' + escapeHtml_(g.nombre) + '</button>').join('') + '</div>' +
+      '<div class="sg-ppa-gm-ley"><span class="tit">Simbología · color por grupo</span>' + grupos.map(g => '<button type="button" class="' + (S.ppaGrupo && S.ppaGrupo !== g.gk ? 'off' : '') + '" data-sg-f="ppaGrupo|' + escapeHtml_(g.gk) + '" title="' + escapeHtml_(g.nombre) + ' · ' + g.total + ' acciones"><i style="background:' + colorSeguro_(col[g.gk]) + '"></i>' + escapeHtml_(g.nombre) + '</button>').join('') + '</div>' +   // xss-ok: g.total es un número; nombres con escapeHtml_, color con colorSeguro_
     '</div>';
-}/** Mapa general: puntos de todas las acciones registradas del alcance visible (por área, con la misma caché que el modal 📸). */
+}
+/** Clics dentro de la caja del mapa (en la columna o en el modal): grupo de la simbología, quitar el grupo elegido y ⛶ / ✕. */
+function sgPpaClicMapa_(e) {
+  const S = state.sg;
+  const a = e.target.closest('[data-sg-amp]');
+  if (a) { e.preventDefault(); e.stopPropagation(); sgPpaAmpliarMapa_(!S.ppaMapaAmp); return; }
+  const c = e.target.closest('[data-sg-f^="ppaGrupo|"]'); if (!c) return;
+  e.preventDefault(); e.stopPropagation();
+  const v = c.dataset.sgF.split('|')[1];
+  S.ppaGrupo = S.ppaGrupo === v ? '' : v;
+  sgPpaRepintar_();
+}
+/** Mapa general: puntos de todas las acciones registradas del alcance visible (por área, con la misma caché que el modal 📸). */
 async function sgPpaMapaGeneral_(R) {
   const S = state.sg, div = document.getElementById('sg-ppa-gmapa');
   if (S.ppaMapaG) { try { S.ppaMapaG.remove(); } catch (e) {} S.ppaMapaG = null; }
@@ -1075,6 +1133,8 @@ async function sgPpaMapaGeneral_(R) {
   if (!div || !window.L) return;
   const turno = (S.ppaMapaGN = (S.ppaMapaGN || 0) + 1), vigente = () => S.ppaMapaGN === turno && S.ppaMapaG === m;
   const est = t => { const e = document.getElementById('sg-ppa-gm-est'); if (e && S.ppaMapaGN === turno) e.textContent = t; };
+  const caja = div.closest('.sg-ppa-mapa-full');
+  if (caja && !caja.dataset.clic) { caja.dataset.clic = '1'; caja.addEventListener('click', sgPpaClicMapa_); }
   const m = L.map(div, { zoomControl: true, attributionControl: false, preferCanvas: false }).setView([-38.2, -72.4], 7);
   S.ppaMapaG = m;
   const b = BASEMAPS.find(x => x.id === 'sat_sobrio') || BASEMAPS[0];
@@ -1186,15 +1246,36 @@ function sgPpaControlAmpliar_(m, verTodo) {
   new Ctl().addTo(m);
   sgPpaAmpliarMapa_(!!S.ppaMapaAmp, true);   // al repintar (p. ej. al tocar un grupo de la leyenda) se mantiene ampliado
 }
+/** 14-12-2026 (pedido del usuario): ⛶ abre el mapa en un MODAL desplegable (#sg-ppa-amp-modal en el <body>, fuera de la columna fija y de su
+ *  contexto de apilamiento). Viaja la caja completa —cabecera, mapa Leaflet ya cargado (capas, popups con foto) y simbología por grupo—, así se
+ *  ve igual que en la columna. Cierra con ✕, Esc o tocando el fondo; al cerrar la caja vuelve a #sg-ppa-mapa-sitio y el mapa se re-dimensiona. */
 function sgPpaAmpliarMapa_(on, sinAjustar) {
   const S = state.sg, box = document.querySelector('.sg-ppa-mapa-full');
   S.ppaMapaAmp = !!on && !!box;
-  if (box) box.classList.toggle('ampliado', S.ppaMapaAmp);
+  let ov = document.getElementById('sg-ppa-amp-modal');
+  if (S.ppaMapaAmp && !ov) {
+    ov = document.createElement('div'); ov.id = 'sg-ppa-amp-modal'; ov.className = 'sg-ppa-amp-modal';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Mapa de las acciones ampliado');
+    ov.addEventListener('click', e => { if (e.target === ov) sgPpaAmpliarMapa_(false); });
+    document.body.appendChild(ov);
+  }
+  if (box) {
+    if (S.ppaMapaAmp && box.parentNode !== ov) ov.appendChild(box);
+    else if (!S.ppaMapaAmp && ov && box.parentNode === ov) {
+      const sitio = document.getElementById('sg-ppa-mapa-sitio');
+      if (sitio) sitio.appendChild(box); else box.remove();
+    }
+    box.classList.toggle('ampliado', S.ppaMapaAmp);
+  }
+  if (ov) ov.classList.toggle('show', S.ppaMapaAmp);
   document.body.classList.toggle('sg-ppa-amp-on', S.ppaMapaAmp);
   const b = document.querySelector('.sg-ppa-amp a[data-a="amp"]');
-  if (b) { b.textContent = S.ppaMapaAmp ? '✕' : '⛶'; b.title = S.ppaMapaAmp ? 'Salir de pantalla completa (Esc)' : 'Ampliar el mapa a pantalla completa'; }
+  if (b) { b.textContent = S.ppaMapaAmp ? '✕' : '⛶'; b.title = S.ppaMapaAmp ? 'Cerrar el mapa ampliado (Esc)' : 'Ampliar el mapa'; }
+  const bc = document.querySelector('.sg-ppa-mapa-btn[data-sg-amp]');
+  if (bc) { bc.textContent = S.ppaMapaAmp ? '✕ Cerrar' : '⛶ Ampliar'; bc.title = S.ppaMapaAmp ? 'Cerrar el mapa ampliado (Esc)' : 'Ampliar el mapa'; }
   const m = S.ppaMapaG;
-  if (m && !sinAjustar) setTimeout(() => { try { m.invalidateSize(); if (S.ppaVerTodo) S.ppaVerTodo(); } catch (e) {} }, 80);
+  if (m && !sinAjustar) setTimeout(() => { try { m.invalidateSize(); if (S.ppaVerTodo) S.ppaVerTodo(); } catch (e) {} }, 220);
+  else if (m) setTimeout(() => { try { m.invalidateSize(); } catch (e) {} }, 220);
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.sg && state.sg.ppaMapaAmp) sgPpaAmpliarMapa_(false); });
 

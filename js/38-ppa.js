@@ -795,7 +795,11 @@ function ppaAbrirNueva_() {
   pintarSectores(); pintarMetas();
   supabaseClient.rpc('ppa_siguiente_id').then(({ data, error }) => {
     const el = document.getElementById('ppa-n-id'); if (!el) return;
-    el.textContent = error ? (ppaFalta217_(error) ? '⚠️ falta ejecutar el SQL 217' : 'se asigna solo al guardar') : data + ' (correlativo; se confirma al guardar)';
+    const clave = v => String(v || '').replace(/\s/g, '').toUpperCase();
+    const ocupado = !error && data && (state.ppa.acciones || []).some(a => clave(a.id_ppa) === clave(data));
+    el.textContent = error ? (ppaFalta217_(error) ? '⚠️ falta ejecutar el SQL 217' : 'se asigna solo al guardar')
+      : ocupado ? '⚠️ ' + data + ' ya existe: falta ejecutar en Supabase el SQL 232 (correlativo de acciones)'
+      : data + ' (correlativo; se confirma al guardar)';
   });
   $('ppa-n-area').onchange = e => { N.id_area = e.target.value; pintarSectores(); };
   $('ppa-n-sector').onchange = e => { N.id_sector = e.target.value; };
@@ -859,7 +863,10 @@ function ppaAbrirNueva_() {
       id_causa: N.causa && N.causa !== '__nueva' ? Number(N.causa) : null, causa_nueva: N.causa === '__nueva' ? N.causaNueva.trim() : null,
       accion: N.accion.trim(), frecuencia: N.frecuencia, plazo: N.plazo || null, meta_general: mg, metas } });
     if (error) {
-      mostrarToast_(ppaFalta217_(error) ? PPA_MSG_217 : 'No se pudo agregar: ' + error.message);
+      const repetido = /duplicate key|23505/i.test(((error && error.message) || '') + ' ' + ((error && error.code) || ''));
+      mostrarToast_(ppaFalta217_(error) ? PPA_MSG_217
+        : repetido ? '⚠️ El ID propuesto ya existe en la base: falta ejecutar en Supabase el SQL 232 (correlativo de acciones).'
+        : 'No se pudo agregar: ' + error.message);
       b1.disabled = b2.disabled = false; b1.textContent = '💾 Guardar acción'; b2.textContent = '💾 Guardar y agregar otra'; return;
     }
     const area = (S.areas.find(a => a.id_area === Number(N.id_area)) || {});

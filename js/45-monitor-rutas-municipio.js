@@ -6,7 +6,9 @@
  *   🗺️ Asignación de rutas (vista monitorapp) — desde el 04-12-2026 (SQL 213): rutas (líneas) del PERIODO CRÍTICO activo de la comuna,
  *                        numeradas R1, R2… (mismo orden que Modo Emergencia). Pasar el mouse sobre una ruta abre la asignación
  *                        (patrulleros de LA MISMA institución); también se puede arrastrar un patrullero de la lista y soltarlo sobre
- *                        la ruta. UNA ruta por patrullero (asignar otra reemplaza la anterior). Cada patrullero tiene un color: su ruta y
+ *                        la ruta. UNA ruta por patrullero (asignar otra reemplaza la anterior). SQL 231 (14-12-2026): el GRD asigna a
+ *                        patrulleros de CUALQUIER institución salvo CMPC (solo el Administrador); las instituciones eligen su ruta en
+ *                        la app (✋ `elegidos`), la Municipalidad no (se la asigna el GRD). Cada patrullero tiene un color: su ruta y
  *                        su 🚓 laten juntos con ese color + seguimiento en línea.
  *   📱 Patrulleros       (vista monitorpat) — solicitudes de acceso (el GRD llama y aprueba) y cuentas (suspender / reactivar).
  * RPC: monitor_en_vivo, monitor_rutas_municipio, monitor_asignar_ruta, monitor_vivo_comuna, app_gestion_patrulleros,
@@ -1077,6 +1079,20 @@ function monRutaDe_(idUsuario) { return monRutas_().find(r => (r.asignados || []
  *  aunque se dibujen en momentos distintos (los 🚓 se redibujan cada 20 s; las rutas solo al asignar). */
 function monLatidoDelay_() { return '-' + (Date.now() % MON_LATIDO_MS) + 'ms'; }
 function monMismaInst_(u, r) { return (u.institucion_id && u.institucion_id === r.institucion_id) || monInstIgual_(u.institucion, r.institucion); }
+/** SQL 231 (14-12-2026, decisión del usuario): el GRD asigna una ruta a un patrullero de CUALQUIER institución de la comuna, salvo CMPC
+ *  (ni rutas ni patrulleros CMPC: eso solo el Administrador). Sin el 231 (la respuesta no trae es_admin) sigue la regla antigua: misma institución. */
+function monV231_() { return !!(state.mon.datos && 'es_admin' in state.mon.datos); }
+function monAsignables_(r) {
+  const S = state.mon, us = (S.datos && S.datos.usuarios) || [];
+  if (!monV231_()) return { lista: us.filter(u => monMismaInst_(u, r)), motivo: 'No hay patrulleros activos de ' + (r.institucion || 'esta institución') + ' en la comuna.' };
+  if (!S.datos.es_admin && r.cmpc) return { lista: [], motivo: 'Las rutas de CMPC las asigna solo el Administrador.' };
+  const lista = us.filter(u => S.datos.es_admin || !u.cmpc).slice().sort((a, b) => (monMismaInst_(b, r) ? 1 : 0) - (monMismaInst_(a, r) ? 1 : 0));
+  return { lista, motivo: 'No hay patrulleros que puedas asignar en esta comuna' + (S.datos.es_admin ? '.' : ' (a los de CMPC les asigna el Administrador).') };
+}
+/** ¿El patrullero eligió él mismo esa ruta en la app? (SQL 231) */
+function monElegida_(r, idUsuario) { return !!(r && (r.elegidos || []).includes(idUsuario)); }
+/** El GRD no puede arrastrar ni asignar a un patrullero CMPC (SQL 231). */
+function monPuedeAsignarUsuario_(u) { return !monV231_() || state.mon.datos.es_admin || !u.cmpc; }
 
 function monRenderMonitor_(cu) {
   const S = state.mon, per = S.datos.periodo;
@@ -1089,7 +1105,9 @@ function monRenderMonitor_(cu) {
          : '<div class="mon-per no"><b>⚠️ Sin periodo crítico activo</b><span>Las rutas que se asignan son las del periodo crítico: inícialo en Modo Emergencia.</span>' +
            '<button class="turnos-btn" id="mon-ir-emergencia">🔥 Ir a Modo Emergencia</button></div>') +
     '<div class="mon-ayuda">' + (per ? 'Pasa el mouse sobre una ruta para asignarla, o arrastra un patrullero de la lista y suéltalo sobre la ruta. ' +
-      'Cada patrullero tiene <b>una</b> ruta: asignarle otra reemplaza la anterior.' : '') + '</div>' +
+      'Cada patrullero tiene <b>una</b> ruta: asignarle otra reemplaza la anterior.' +
+      (monV231_() ? ' Puedes asignar a patrulleros de <b>cualquier institución</b>' + (S.datos.es_admin ? '' : ', salvo CMPC (lo hace el Administrador)') +
+        '. Las instituciones eligen su ruta en la app (✋); a la <b>Municipalidad</b> le asignas tú sus rutas.' : '') : '') + '</div>' +
     '<div id="mon-lista"></div></aside></div>';
   const bE = document.getElementById('mon-ir-emergencia');
   if (bE) bE.onclick = () => { if (state.activeComunaId !== S.comuna && typeof seleccionarComuna_ === 'function') { try { seleccionarComuna_(S.comuna); } catch (e) {} } mostrarVista_('mapa', 'emergencia'); };
@@ -1123,7 +1141,8 @@ function monDibujarRutas_() {
     const capa = L.geoJSON(r.geometry, { style: { color, weight: asig.length ? 7 : 5, opacity: asig.length ? 1 : .8, dashArray: asig.length ? null : '7 6',
       className: asig.length ? 'mon-latido' : 'mon-ruta-libre' } });
     capa.bindTooltip('<b>' + r.num + '</b> · ' + escapeHtml_(r.nombre) + '<br><small>' + escapeHtml_(r.institucion || 'Sin institución') + '</small>' +
-      (asig.length ? '<br>🚓 ' + asig.map(monNombreUsuario_).map(escapeHtml_).join(', ') : '<br><small>Sin patrullero</small>'), { sticky: true, className: 'mon-tt' });
+      (asig.length ? '<br>🚓 ' + asig.map(id => escapeHtml_(monNombreUsuario_(id)) + (monElegida_(r, id) ? ' ✋' : '')).join(', ') : '<br><small>Sin patrullero</small>') +
+      (r.cmpc && monV231_() && !S.datos.es_admin ? '<br><small>CMPC: la asigna el Administrador</small>' : ''), { sticky: true, className: 'mon-tt' });
     capa.on('mouseover', ev => monHoverRuta_(r, ev.latlng, true));
     capa.on('mouseout', () => monHoverRuta_(r, null, false));
     capa.on('click', ev => { clearTimeout(S.hoverT); monPopupRuta_(r, ev.latlng); });
@@ -1160,17 +1179,18 @@ function monHoverRuta_(r, latlng, entra) {
 }
 function monPopupRuta_(r, latlng) {
   const S = state.mon, per = S.datos.periodo;
-  const mismos = (S.datos.usuarios || []).filter(u => monMismaInst_(u, r));
+  const { lista: mismos, motivo } = monAsignables_(r);
   const asig = new Set(r.asignados || []);
   const html = '<div class="mon-pop"><b><span class="mon-pop-num">' + r.num + '</span> ' + escapeHtml_(r.nombre) + '</b><small>' +
     escapeHtml_([r.institucion || 'Sin institución', r.tipo, r.km != null ? r.km + ' km' : ''].filter(Boolean).join(' · ')) + '</small>' +
     (!per ? '<div class="mon-pop-av">Sin periodo crítico activo: no se puede asignar.</div>'
-      : !mismos.length ? '<div class="mon-pop-av">No hay patrulleros activos de ' + escapeHtml_(r.institucion || 'esta institución') + ' en la comuna.</div>'
+      : !mismos.length ? '<div class="mon-pop-av">' + escapeHtml_(motivo) + '</div>'
       : '<div class="mon-pop-t">Asignar a:</div><div class="mon-pop-l">' + mismos.map(u => {
           const otra = !asig.has(u.id) && monRutaDe_(u.id);
           return '<button class="mon-pop-u' + (asig.has(u.id) ? ' on' : '') + '" data-mon-asig="' + escapeHtml_(u.id) + '" style="--c:' + monColorUsuario_(u.id) + '">' +
             '<span class="mon-u-p"></span><span>' + escapeHtml_(u.nombre || u.telefono) +
-            (asig.has(u.id) ? ' <small>✅ asignada · tocar para quitar</small>' : otra ? ' <small>tiene ' + otra.num + ': se reemplaza</small>' : '') + '</span></button>';
+            (monMismaInst_(u, r) ? '' : ' <small>' + escapeHtml_(u.institucion || 'otra institución') + '</small>') +
+            (asig.has(u.id) ? ' <small>' + (monElegida_(r, u.id) ? '✋ la eligió él · tocar para quitar' : '✅ asignada · tocar para quitar') + '</small>' : otra ? ' <small>tiene ' + otra.num + ': se reemplaza</small>' : '') + '</span></button>';
         }).join('') + '</div>') + '</div>';
   S.popRuta = r.id;
   const pop = L.popup({ maxWidth: 320, autoPan: true }).setLatLng(latlng).setContent(html).openOn(S.mapa);
@@ -1188,10 +1208,14 @@ async function monAsignar_(r, idUsuario, asignar) {
   const S = state.mon;
   if (!S.datos.periodo) { mostrarToast_('Sin periodo crítico activo: no se puede asignar.'); return false; }
   const u = (S.datos.usuarios || []).find(x => x.id === idUsuario);
-  if (asignar && u && !monMismaInst_(u, r)) { mostrarToast_('La ruta ' + r.num + ' es de ' + (r.institucion || 'otra institución') + ' y ' + (u.nombre || 'el patrullero') + ' de ' + (u.institucion || 'otra') + '.'); return false; }
+  if (asignar && u && !monAsignables_(r).lista.some(x => x.id === idUsuario)) {
+    mostrarToast_(monV231_() ? (r.cmpc || u.cmpc ? 'Las rutas y los patrulleros de CMPC los asigna solo el Administrador.' : 'No se puede asignar esa ruta a ' + (u.nombre || 'ese patrullero') + '.')
+      : 'La ruta ' + r.num + ' es de ' + (r.institucion || 'otra institución') + ' y ' + (u.nombre || 'el patrullero') + ' de ' + (u.institucion || 'otra') + '.');
+    return false;
+  }
   const { data, error } = await supabaseClient.rpc('monitor_asignar_ruta', { p_ruta: r.id, p_usuario: idUsuario, p_asignar: asignar });
   if (error) { mostrarToast_('No se pudo: ' + error.message); return false; }
-  (S.datos.rutas || []).forEach(x => { x.asignados = (x.asignados || []).filter(id => id !== idUsuario); });
+  (S.datos.rutas || []).forEach(x => { x.asignados = (x.asignados || []).filter(id => id !== idUsuario); x.elegidos = (x.elegidos || []).filter(id => id !== idUsuario); });
   if (asignar) r.asignados = (r.asignados || []).concat([idUsuario]);
   mostrarToast_(asignar ? '✅ ' + r.num + ' asignada a ' + monNombreUsuario_(idUsuario) + ((data && data.reemplazadas) ? ' (reemplaza su ruta anterior)' : '') + '. Aparece resaltada en su app.'
     : 'Ruta ' + r.num + ' quitada a ' + monNombreUsuario_(idUsuario) + '.');
@@ -1268,10 +1292,12 @@ function monRenderLista_() {
   if (!us.length) { el.innerHTML = '<div class="tb-vacio" style="padding:14px;">No hay patrulleros activos en esta comuna. Aprueba solicitudes en 📱 Patrulleros.</div>'; return; }
   el.innerHTML = '<div class="mon-lista-t">Patrulleros (' + us.length + ')' + (per ? ' · arrastra uno sobre una ruta' : '') + '</div>' + us.map(u => {
     const v = vivo.get(u.id) || {}, e = monEstadoVivo_(v), r = monRutaDe_(u.id), col = monColorUsuario_(u.id);
-    return '<button class="mon-u' + (r ? ' con-ruta' : '') + '" data-mon-u="' + escapeHtml_(u.id) + '"' + (per ? ' draggable="true"' : '') + ' style="--c:' + col + '">' +
+    const puede = monPuedeAsignarUsuario_(u);
+    const modo = !monV231_() ? '' : u.cmpc ? (S.datos.es_admin ? '' : ' · asigna el Administrador') : u.municipal ? ' · el GRD le asigna' : ' · elige en la app';
+    return '<button class="mon-u' + (r ? ' con-ruta' : '') + '" data-mon-u="' + escapeHtml_(u.id) + '"' + (per && puede ? ' draggable="true"' : '') + ' style="--c:' + col + '">' +
       '<span class="mon-u-p' + (r ? ' mon-latido-ico' : '') + '" style="animation-delay:' + monLatidoDelay_() + '"></span><span class="mon-u-t"><b>' + escapeHtml_(u.nombre || u.telefono) + '</b>' +
-      '<small>' + escapeHtml_(u.institucion || '') + '</small><small><span style="color:' + e.c + ';font-weight:700;">●</span> ' + e.t + ' · ' + monHace_(v.visto) + '</small>' +
-      '<small>' + (r ? '🛣️ <b>' + r.num + '</b> · ' + escapeHtml_(r.nombre) : 'Sin ruta asignada') + '</small></span>' +
+      '<small>' + escapeHtml_((u.institucion || '') + modo) + '</small><small><span style="color:' + e.c + ';font-weight:700;">●</span> ' + e.t + ' · ' + monHace_(v.visto) + '</small>' +
+      '<small>' + (r ? '🛣️ <b>' + r.num + '</b> · ' + escapeHtml_(r.nombre) + (monElegida_(r, u.id) ? ' · ✋ la eligió él' : '') : 'Sin ruta asignada') + '</small></span>' +
       (r ? '<span class="mon-u-num">' + r.num + '</span>' : '') + '</button>';
   }).join('');
   el.querySelectorAll('[data-mon-u]').forEach(b => {
@@ -1323,17 +1349,24 @@ function monRenderPatrulleros_(cu) {
     monResolver_(b.dataset.monRechazar, false, motivo);
   });
   cu.querySelectorAll('[data-mon-activar]').forEach(b => b.onclick = async () => {
-    const on = b.dataset.on === '1';
-    if (!on && !confirm('¿Suspender esta cuenta? Su teléfono queda desconectado y se le quitan las rutas asignadas.')) return;
-    const { error } = await supabaseClient.rpc('app_usuario_activar', { p_id: b.dataset.monActivar, p_activo: on });
-    if (error) { mostrarToast_('No se pudo: ' + error.message); return; }
-    mostrarToast_(on ? 'Cuenta reactivada: su teléfono vuelve a entrar solo al abrir la app.' : 'Cuenta suspendida.');
-    monCargar_();
+    if (await monActivarCuenta_(b.dataset.monActivar, b.dataset.on === '1')) monCargar_();
   });
 }
 async function monResolver_(id, aprobar, motivo) {
+  if (await monResolverSolicitud_(id, aprobar, motivo)) monCargar_();
+}
+/** Aprobar / rechazar una solicitud de acceso de la App de Patrullaje. Compartida con Administración › 📱 Apps Patrullaje (js/49). */
+async function monResolverSolicitud_(id, aprobar, motivo) {
   const { error } = await supabaseClient.rpc('app_resolver_solicitud', { p_id: id, p_aprobar: aprobar, p_motivo: motivo || null });
-  if (error) { mostrarToast_('No se pudo: ' + error.message); return; }
+  if (error) { mostrarToast_('No se pudo: ' + error.message); return false; }
   mostrarToast_(aprobar ? '✅ Aprobada: la app del patrullero entra sola en unos segundos.' : 'Solicitud rechazada.');
-  monCargar_();
+  return true;
+}
+/** Suspender (pide confirmación) / reactivar una cuenta de la App de Patrullaje. Compartida con js/49. */
+async function monActivarCuenta_(id, on) {
+  if (!on && !confirm('¿Suspender esta cuenta? Su teléfono queda desconectado y se le quitan las rutas asignadas.')) return false;
+  const { error } = await supabaseClient.rpc('app_usuario_activar', { p_id: id, p_activo: on });
+  if (error) { mostrarToast_('No se pudo: ' + error.message); return false; }
+  mostrarToast_(on ? 'Cuenta reactivada: su teléfono vuelve a entrar solo al abrir la app.' : 'Cuenta suspendida.');
+  return true;
 }

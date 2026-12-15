@@ -1527,6 +1527,7 @@ function refrescarAdminSiVisible_() {
 state.adminSeccion = 'resumen';
 
 function cargarSeccionAdmin_(seccion) {
+  if (seccion === 'appPatrulleros') seccion = 'usuariosPatrullaje';   // 14-12-2026: «📱 Patrulleros App» pasó a Usuarios › 📱 Apps Patrullaje (js/49)
   state.adminSeccion = seccion;
   document.querySelectorAll('.admin-menu-item').forEach(b => b.classList.toggle('active', b.dataset.seccion === seccion));
   const c = document.getElementById('admin-content');
@@ -1534,7 +1535,8 @@ function cargarSeccionAdmin_(seccion) {
   const fn = {
     resumen: adminSeccionResumen_, usuarios: adminSeccionUsuarios_, permisosPerfil: adminSeccionPermisosPerfil_, instituciones: adminSeccionInstituciones_,
     recursos: adminSeccionRecursos_, tiposRecurso: adminSeccionTiposRecurso_, patrulleros: adminSeccionPatrulleros_, comunas: adminSeccionComunas_, areaComunas: adminSeccionAreaComunas_, auditoria: adminSeccionAuditoria_, auditoriaPerfiles: adminSeccionAuditoriaPerfiles_, modulosPerfil: adminSeccionModulosPerfil_, actividad: adminSeccionActividad_, sesiones: adminSeccionSesiones_,
-    appPatrulleros: adminSeccionAppPatrulleros_, appAcciones: adminSeccionAppAcciones_,
+    appAcciones: adminSeccionAppAcciones_,
+    usuariosPatrullaje: adminSeccionUsuariosPatrullaje_,   // js/49 (14-12-2026): cuentas y solicitudes de la App de Patrullaje
     limpieza: adminSeccionLimpieza_,   // js/37 (SQL 154)
     delegados: adminSeccionDelegados_,   // js/12 (SQL 185): delegados de prevención por área y feriados
     usuariosRecursos: adminSeccionUsuariosRecursos_,   // js/41 (SQL 186): cuentas de los recursos para la App Bitácora
@@ -1704,7 +1706,7 @@ async function adminSeccionUsuarios_(c) {
       (!q || normalizarBusqueda_(u.nombre_completo + ' ' + u.email + ' ' + u.comuna_ids.map(nombreComuna_).join(' ')).includes(q)));
     const cont = {}; state.usuarios.forEach(u => { cont[u.perfil] = (cont[u.perfil] || 0) + 1; });
     const act = base.filter(u => u.estado === 'activo').length;
-    c.innerHTML = adminHead_('👥 Usuarios Copamiento Territorial', 'Accesos, perfiles y asignación de comunas/zonas. Los Supervisores de empresa están en 👷 Usuarios de Supervisores y las cuentas de los recursos en 🔑 Usuarios de Recursos CMPC.',
+    c.innerHTML = adminHead_('👥 Usuarios · Copamiento Territorial', 'Accesos, perfiles y asignación de comunas/zonas. Los Supervisores de empresa están en 👷 Supervisores EESS, los patrulleros en 📱 Apps Patrullaje y las cuentas de los recursos en 🔑 Recursos Relac.',
       '<input id="adm-u-search" class="admin-search" placeholder="Buscar por nombre, correo o comuna…" value="' + escapeHtml_(q) + '">' +
       '<select id="adm-u-area" class="admin-search" style="min-width:0;max-width:230px;' + (fA ? 'border-color:#0F766E;font-weight:700;' : '') + '" title="Usuarios con esa área de relacionamiento (asignada o por sus comunas)">' +
         '<option value="">Todas las áreas</option>' + (state.areasCatalogo || []).slice().sort((a, b) => a.localeCompare(b, 'es')).map(a => {
@@ -1728,7 +1730,7 @@ async function adminSeccionUsuarios_(c) {
       admKpi_('✅', '#DCFCE7', 'Activos / Inactivos', act + ' / ' + (base.length - act)) +
       '</div>' +
       ((cont[PERFIL_SUP] || 0) ? '<div style="margin:-4px 0 10px;font-size:12px;color:var(--text-secondary);">👷 ' + (cont[PERFIL_SUP] || 0) +   // xss-ok: número
-        ' Supervisor(es) de empresa: <a href="#" id="adm-u-ir-sup">ver en Usuarios de Supervisores</a></div>' : '') +
+        ' Supervisor(es) de empresa: <a href="#" id="adm-u-ir-sup">ver en 👷 Supervisores EESS</a></div>' : '') +
       '<div class="admin-table-wrap"><table class="admin-table dens-' + state.admDensidad + '"><thead><tr><th>Usuario</th><th>Perfil</th><th>Área de relacionamiento</th><th>Sector</th><th>Comunas</th><th>Estado</th><th></th></tr></thead><tbody id="adm-u-tbody"></tbody></table></div>';
     // Agrupado por perfil
     let html = '';
@@ -1791,9 +1793,19 @@ async function descargarUsuariosExcel_(lista, orden, comunasDeArea) {
   if (!lista || !lista.length) { mostrarToast_('No hay usuarios para descargar con estos filtros.'); return; }
   const fh = v => v ? new Date(v).toLocaleString('es-CL') : '';
   const nombreArea = k => { const a = (state.areasCatalogo || []).find(x => SG_KEY(x) === k); return a ? aTitulo_(a) : k; };
+  // El teléfono vive en perfiles.telefono (SQL 137) y la lista de usuarios (admin-usuarios) no lo trae: se lee aparte, de a 200
+  const tel = {};
+  try {
+    const ids = lista.map(u => u.id).filter(Boolean);
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data: tf, error: eTel } = await supabaseClient.from('perfiles').select('id, telefono').in('id', ids.slice(i, i + 200));
+      if (eTel) throw eTel;
+      (tf || []).forEach(x => { if (x.telefono) tel[x.id] = x.telefono; });
+    }
+  } catch (e) { console.warn('Usuarios a Excel: no se pudo leer el teléfono', e); }
   const filas = lista.slice().sort((a, b) => (orden.indexOf(a.perfil) - orden.indexOf(b.perfil)) || String(a.nombre_completo).localeCompare(String(b.nombre_completo), 'es'))
     .map(u => ({
-      'Nombre': u.nombre_completo || '', 'Correo': u.email || '', 'Teléfono': u.telefono || '', 'Cargo': u.cargo || '', 'Perfil': u.perfil || '',
+      'Nombre': u.nombre_completo || '', 'Correo': u.email || '', 'Teléfono': u.telefono || tel[u.id] || '', 'Cargo': u.cargo || '', 'Perfil': u.perfil || '',
       'Subgerencia': u.subgerencia ? aTitulo_(u.subgerencia) : '',
       'Áreas asignadas': (u.area_ids || []).join(', '),
       'Áreas (asignadas o por sus comunas)': [...(u._areas || [])].map(nombreArea).sort().join(', '),
@@ -1877,8 +1889,9 @@ const AUD_CAPACIDADES = [
   ['🚓 Prevención', 'Ver rutas SIGEI por gestor (color, filtro y leyenda)', null, null, ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', 'Turnos de Gestores: programar (fines de semana y feriados desde hoy; + delegado de prevención del área, SQL 185)', null, null, ['si (también días pasados)', 'no (solo ve)', 'Sus áreas', 'no (solo ve; salvo delegado)', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', 'Turnos de Gestores de relacionamiento: ver', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
-  ['⚙️ Administración', '🔑 Usuarios de Recursos CMPC: crear cuentas de los recursos para la App Bitácora, claves, activar / desactivar (SQL 186)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
-  ['⚙️ Administración', '👷 Usuarios de Supervisores: empresa, áreas y RUT de cada Supervisor de empresa (el RUT se propone al entregar GPS, SQL 230)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
+  ['⚙️ Administración', '🔑 Usuarios › Recursos Relac.: crear cuentas de los recursos para la App Bitácora, claves, activar / desactivar (SQL 186)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
+  ['⚙️ Administración', '👷 Usuarios › Supervisores EESS: empresa, áreas y RUT de cada Supervisor de empresa (el RUT se propone al entregar GPS, SQL 230)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
+  ['⚙️ Administración', '📱 Usuarios › Apps Patrullaje: cuentas y solicitudes de la App de Patrullaje de todas las comunas (aprobar, suspender, crear con clave). Las que aprueba el GRD en 🛰️ Monitor › 📱 Patrulleros también aparecen aquí', null, null, ['si', 'no', 'no', 'no', 'no (las de su comuna, en el Monitor)', 'no', 'no']],
   ['📋 Bitácora', 'Bitácora (Reportabilidad): Aperturas, Actividades con fotos, Mapa con ruta asignada e Indicadores, con Excel (js/42, SQL 188/192/193)', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['🧭 Planificador de Alertas', 'Al crear una ruta (no CMPC): ofrecer agregarla a Amarilla / Roja', 'planificador_mapa', 'editar', ['si', 'si', 'si', 'si', 'Desde Amarilla', 'no', 'no']],
   ['🧭 Planificador de Alertas', 'Descargar PDF del plan', 'planificador_mapa', 'ver', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
@@ -1919,7 +1932,7 @@ const AUD_CAPACIDADES = [
   ['🚓 Prevención', 'Comunas Prioritarias: editar parámetros y responsables', 'prioridad', 'editar', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Acciones de Riesgo (Central de Transporte)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],   // 13-12-2026: solo Admin
   ['🚓 Prevención', 'Reportes de la App de Patrullaje (estado y respuesta al patrullero)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],   // 13-12-2026: solo Admin
-  ['🚓 Prevención', '🛰️ Monitor de Patrullaje: monitor en vivo (patrulleros y reportes), aprobar patrulleros de la App y asignar rutas en el mapa con periodo crítico (SQL 210 / 212)', null, null, ['si', 'no', 'no', 'no', 'Sus comunas', 'no', 'no']],
+  ['🚓 Prevención', '🛰️ Monitor de Patrullaje: monitor en vivo (patrulleros y reportes), aprobar patrulleros de la App y asignar rutas en el mapa con periodo crítico (SQL 210 / 212). Desde el SQL 231: a patrulleros de cualquier institución; las rutas y patrulleros de CMPC solo el Administrador', null, null, ['si', 'no', 'no', 'no', 'Sus comunas', 'no', 'no']],
   ['🚓 Prevención', 'Implementación por comuna (7 etapas, 24 comunas) — marcar etapas', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Implementación por comuna — ver avance', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],   // 13-12-2026: solo Admin
   ['🚓 Prevención', 'Bosques recreativos: consultar', null, null, ['si', 'Su subgerencia', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
@@ -2492,69 +2505,7 @@ async function adminSeccionRecursos_(c) {
 // ══════════════════════════════════════════════════════════════════════════
 // ADMIN APP — PATRULLEROS (crear / editar usuarios de la app móvil)
 // ══════════════════════════════════════════════════════════════════════════
-async function adminSeccionAppPatrulleros_(c) {
-  c.innerHTML = adminHead_('📱 Patrulleros App',
-    'Usuarios registrados en la app móvil de patrullaje',
-    '<button class="btn-admin-action" id="btn-nuevo-patrullero-app">+ Nuevo patrullero</button>'
-  ) + '<div id="app-pat-contenido"><div class="layer-empty-msg">Cargando…</div></div>';
-
-  c.querySelector('#btn-nuevo-patrullero-app').addEventListener('click', () => abrirModalPatrulleroApp_());
-  await renderAppPatrullerosList_(c.querySelector('#app-pat-contenido'));
-}
-
-async function renderAppPatrullerosList_(cont) {
-  const { data, error } = await supabaseClient
-    .from('app_usuarios')
-    .select('*, comunas(comuna)')
-    .order('creado_en', { ascending: false });
-
-  if (error || !data || !data.length) {
-    cont.innerHTML = '<div class="layer-empty-msg">Sin patrulleros registrados aún.<br><small>Usa el botón "+ Nuevo patrullero" para agregar.</small></div>';
-    return;
-  }
-
-  cont.innerHTML = '<div class="admin-table-wrap"><table class="admin-table"><thead><tr>' +
-    '<th>Patrullero</th><th>Teléfono</th><th>Institución</th><th>Comuna</th><th>Último acceso</th><th>Estado</th><th>Acciones</th>' +
-    '</tr></thead><tbody>' +
-    data.map(u => {
-      const ini = (u.nombre||'?').split(' ').map(n=>n[0]).join('').substring(0,2).toUpperCase();
-      const col = colorAvatar_(u.nombre);
-      const acceso = u.ultimo_acceso
-        ? new Date(u.ultimo_acceso).toLocaleString('es-CL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})
-        : 'Nunca';
-      const estadoColor = u.activo ? '#DCFCE7' : '#F1F5F9';
-      const estadoTxt   = u.activo ? '#166534' : '#64748B';
-      return '<tr>' +
-        '<td style="display:flex;align-items:center;gap:8px;padding:10px 8px;">' +
-          '<span class="avatar sm" style="background:'+col+'">'+escapeHtml_(ini)+'</span>' +
-          '<span>'+escapeHtml_(u.nombre||'—')+'</span></td>' +
-        '<td>'+escapeHtml_(u.telefono)+'</td>' +
-        '<td>'+escapeHtml_(u.institucion||'—')+'</td>' +
-        '<td>'+escapeHtml_(u.comunas?.comuna||'—')+'</td>' +
-        '<td style="white-space:nowrap;">'+acceso+'</td>' +
-        '<td><span class="rol-badge" style="background:'+estadoColor+';color:'+estadoTxt+'">'+(u.activo?'Activo':'Inactivo')+'</span></td>' +
-        '<td><div style="display:flex;gap:6px;">' +
-          '<button class="popup-btn btn-edit-pat-app" data-id="'+u.id+'" title="Editar">✏️ Editar</button>' +
-          '<button class="popup-btn btn-toggle-pat-app" data-id="'+u.id+'" data-activo="'+u.activo+'" title="'+(u.activo?'Desactivar':'Activar')+'">'+(u.activo?'🔒 Desactivar':'🔓 Activar')+'</button>' +
-        '</div></td>' +
-        '</tr>';
-    }).join('') +
-    '</tbody></table></div>';
-
-  // Listeners con data-id (sin onclick inline)
-  cont.querySelectorAll('.btn-edit-pat-app').forEach(btn =>
-    btn.addEventListener('click', () => abrirModalPatrulleroApp_(btn.dataset.id))
-  );
-  cont.querySelectorAll('.btn-toggle-pat-app').forEach(btn =>
-    btn.addEventListener('click', async () => {
-      const nuevoEstado = btn.dataset.activo === 'true' ? false : true;
-      await supabaseClient.from('app_usuarios').update({ activo: nuevoEstado }).eq('id', btn.dataset.id);
-      mostrarToast_(nuevoEstado ? '✅ Patrullero activado' : 'Patrullero desactivado');
-      cargarSeccionAdmin_('appPatrulleros');
-    })
-  );
-}
-
+// 14-12-2026: la lista «📱 Patrulleros App» se reemplazó por Usuarios › 📱 Apps Patrullaje (js/49). Aquí queda el formulario de cuenta con clave.
 async function abrirModalPatrulleroApp_(id) {
   // Cargar datos existentes si es edición
   let u = null;
@@ -2683,7 +2634,7 @@ async function abrirModalPatrulleroApp_(id) {
 
     modal.remove();
     mostrarToast_(id ? '✅ Patrullero actualizado' : '✅ Patrullero creado — ya puede ingresar a la app');
-    cargarSeccionAdmin_('appPatrulleros');
+    cargarSeccionAdmin_('usuariosPatrullaje');
   });
 }
 

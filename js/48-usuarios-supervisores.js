@@ -60,9 +60,9 @@ async function supvCargar_() {
 async function adminSeccionUsuariosSupervisores_(c, sinRecargar) {
   const S = state.supv;
   if (!sinRecargar || !S.empresas) {
-    c.innerHTML = adminHead_('👷 Usuarios de Supervisores', 'Cargando…');
+    c.innerHTML = adminHead_('👷 Usuarios · Supervisores EESS', 'Cargando…');
     try { await supvCargar_(); }
-    catch (e) { c.innerHTML = adminHead_('👷 Usuarios de Supervisores', 'Supervisores de empresa (EESS)') + '<div class="layer-empty-msg">No se pudo cargar: ' + escapeHtml_(e.message || String(e)) + '</div>'; return; }   // xss-ok: mensaje con escapeHtml_
+    catch (e) { c.innerHTML = adminHead_('👷 Usuarios · Supervisores EESS', 'Supervisores de empresa (EESS)') + '<div class="layer-empty-msg">No se pudo cargar: ' + escapeHtml_(e.message || String(e)) + '</div>'; return; }   // xss-ok: mensaje con escapeHtml_
   }
   const sups = state.usuarios.filter(u => u.perfil === PERFIL_SUP).map(u => Object.assign(u, {
     _emp: state.supEmpresaPorPerfil[u.id] || '—', _empId: state.supPorPerfil[u.id] || '', _rut: state.supRutPorPerfil[u.id] || '', _tel: u.telefono || S.tel[u.id] || '' }));
@@ -74,7 +74,7 @@ async function adminSeccionUsuariosSupervisores_(c, sinRecargar) {
     const empConSup = new Set(sups.filter(u => u.estado === 'activo').map(u => u._empId));
     const sinSup = S.empresas.filter(e => !empConSup.has(e.id));
     const nEd = Object.keys(S.editados).length;
-    c.innerHTML = adminHead_('👷 Usuarios de Supervisores', 'Supervisores de empresa (EESS): empresa, áreas y RUT. El RUT se propone solo en «Quién recibe» al entregar GPS en la App Prevención.',
+    c.innerHTML = adminHead_('👷 Usuarios · Supervisores EESS', 'Supervisores de empresa (EESS): empresa, áreas y RUT. El RUT se propone solo en «Quién recibe» al entregar GPS en la App Prevención.',
       '<input id="supv-q" class="admin-search" placeholder="Buscar por nombre, correo, empresa o RUT…" value="' + escapeHtml_(S.q) + '">' +
       '<select id="supv-emp" class="admin-search" style="min-width:0;max-width:230px;"><option value="">Todas las empresas</option>' +
         S.empresas.map(e => '<option value="' + escapeHtml_(e.id) + '"' + (e.id === S.empresa ? ' selected' : '') + '>' + escapeHtml_(e.nombre) +   // xss-ok: condición del selected; textos con escapeHtml_

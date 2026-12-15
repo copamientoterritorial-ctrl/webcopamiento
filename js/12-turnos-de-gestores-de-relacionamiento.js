@@ -66,6 +66,38 @@ function tgDiasTemporada_() {
   return dias;
 }
 function tgRango_() { const T = state.tg.temporada; return [T + '-11-01', (T + 1) + '-03-31']; }
+/** Teléfono y correo de un gestor (14-12-2026): los de su ficha (gestores_relacionamiento) o, si faltan, los de su usuario — teléfono de
+ *  `perfiles` (admin-usuarios no lo trae) y correo de la lista de admin-usuarios (solo la puede leer el Administrador). Misma regla que el SQL 205. */
+function tgContacto_(g) {
+  const u = g && g.perfil_id ? (state.usuarios || []).find(x => String(x.id) === String(g.perfil_id)) : null;
+  const telP = g && g.perfil_id ? (state.tg.telPerfil || {})[String(g.perfil_id)] : '';
+  return {
+    tel: String((g && g.telefono) || '').trim() || String(telP || '').trim() || String((u && u.telefono) || '').trim(),
+    correo: (String((g && g.correo) || '').trim() || String((u && u.email) || '').trim()).toLowerCase(),
+  };
+}
+/** Completa en segundo plano el contacto de respaldo (usuarios + teléfonos de perfiles). Devuelve true si algo cambió. */
+async function tgCargarContactos_() {
+  const S = state.tg; let cambio = false;
+  const gest = (state.gest.lista || []).filter(g => g.perfil_id);
+  if (tgEsAdmin_() && (!state.usuarios || !state.usuarios.length) && gest.some(g => !String(g.correo || '').trim())) {
+    try {
+      const { data, error } = await supabaseClient.functions.invoke('admin-usuarios', { body: { action: 'listar' } });
+      if (!error && data && data.ok) { state.usuarios = data.usuarios || []; cambio = true; }
+    } catch (e) { /* sin lista: queda el correo de la ficha */ }
+  }
+  S.telPerfil = S.telPerfil || {};
+  const ids = [...new Set(gest.filter(g => !String(g.telefono || '').trim() && !(String(g.perfil_id) in S.telPerfil)).map(g => String(g.perfil_id)))];
+  for (let i = 0; i < ids.length; i += 200) {
+    try {
+      const { data, error } = await supabaseClient.from('perfiles').select('id, telefono').in('id', ids.slice(i, i + 200));
+      if (error) break;
+      ids.slice(i, i + 200).forEach(id => { S.telPerfil[id] = ''; });
+      (data || []).forEach(p => { S.telPerfil[String(p.id)] = p.telefono || ''; if (p.telefono) cambio = true; });
+    } catch (e) { break; }
+  }
+  return cambio;
+}
 
 async function abrirTurnosGestores_() {
   const S = state.tg;
@@ -182,12 +214,16 @@ function renderTurnosGestores_() {
     '<div class="tg-quien">✏️ Programan el <b>Jefe de Área</b> y el <b>delegado de prevención</b> del área (y el Administrador). ' + quien + '</div>' +
     '<div style="overflow:auto;"><table class="tg-tabla"><thead>' +
       '<tr><th class="tg-nom" rowspan="2">Gestor</th>' + meses.map(x => '<th colspan="' + x.n + '" class="tg-mes-cab">' + TG_MES_NOMBRE[x.m] + ' ' + x.y + '</th>').join('') + '<th rowspan="2">Turnos</th></tr><tr>' +
-      dias.map(x => '<th class="' + (x.fer ? 'feriado ' : 'finde ') + (x.f === hoy ? 'hoy ' : '') + (x.f < hoy ? 'pasado' : '') + '"' + (x.fer ? ' title="' + escapeHtml_(x.fer) + '"' : '') + '>' +
-        (x.fer ? '🎉' : ['D', 'L', 'M', 'M', 'J', 'V', 'S'][x.dow]) + '<br>' + x.d + '</th>').join('') + '</tr></thead><tbody>' +
+      // 14-12-2026 (pedido del usuario): el título de cada columna lleva el nombre del día («Sáb 20», «Dom 21», «Vie 25 🎉»)
+      dias.map(x => '<th class="' + (x.fer ? 'feriado ' : 'finde ') + (x.f === hoy ? 'hoy ' : '') + (x.f < hoy ? 'pasado' : '') + '" title="' +
+        escapeHtml_(tgrFechaLarga_(x.f) + (x.fer ? ' · Feriado: ' + x.fer : '')) + '">' +
+        escapeHtml_(TGR_DIA_C[x.dow]) + '<br>' + Number(x.d) + (x.fer ? ' 🎉' : '') + '</th>').join('') + '</tr></thead><tbody>' +
       gestores.map(g => {
+        // 14-12-2026 v2 (pedido del usuario): la fila solo lleva nombre, rol y área (sin teléfono ni correo: se veía sobrecargada); el contacto va en
+        // el ⬇️ Excel y en el ✉️ Reporte para correo
         const ed = tgPuedeEditar_(g);
         return '<tr><td class="tg-nom"><b>' + escapeHtml_(g.codigo + ' · ' + g.nombre) + '</b><small>' +
-          (g.rol === 'Jefe de Área' ? '⭐ Jefe de Área · ' : g.rol === 'GRT' ? 'GRT · ' : '') + escapeHtml_(tgAreasDe_(g).map(aTitulo_).join(' / ') || 'Sin área') + (g.telefono ? ' · ' + escapeHtml_(g.telefono) : '') + (ed ? '' : ' · 👁️ solo lectura') + '</small></td>' +
+          (g.rol === 'Jefe de Área' ? '⭐ Jefe de Área · ' : g.rol === 'GRT' ? 'GRT · ' : '') + escapeHtml_(tgAreasDe_(g).map(aTitulo_).join(' / ') || 'Sin área') + (ed ? '' : ' · 👁️ solo lectura') + '</small></td>' +
           dias.map(x => '<td class="' + (x.fer ? 'feriado' : 'finde') + '">' + tgCeldaHtml_(g, x.f) + '</td>').join('') +
           '<td class="tg-tot" data-tg-tot="' + g.id + '"></td></tr>';
       }).join('') +
@@ -256,31 +292,198 @@ async function guardarTurnosGestores_() {
   }
   est.textContent = '✅ Guardado ' + new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 }
-async function descargarTurnosGestores_() {
-  const S = state.tg, gestores = tgGestoresVisibles_(), dias = tgDiasTemporada_();
-  if (!gestores.length) { mostrarToast_('No hay gestores para descargar.'); return; }
-  try {
-    const XLSX = await tbCargarSheetJs_();
-    const filas = gestores.map(g => {
-      const d = tgDelegadoDe_(g);
-      const fila = { 'Código': g.codigo, 'Gestor': g.nombre, 'Rol': g.rol || '', 'Área': tgAreasDe_(g).join(' / '), 'Teléfono': g.telefono || '', 'Delegado de prevención': d ? d.nombre || '' : '' };
-      let n = 0;
-      dias.forEach(x => {
-        const t = S.turnos[g.id + '|' + x.f];
-        if (t && t.estado === 'turno') n++;
-        fila[x.f.slice(8, 10) + '-' + x.f.slice(5, 7) + (x.fer ? ' 🎉' : '')] = t ? (TG_ESTADOS[t.estado] || { l: t.estado }).l + (t.horario ? ' ' + t.horario : '') : '';
-      });
-      fila['Días de turno'] = n;
-      return fila;
-    });
-    const detalle = [];
-    gestores.forEach(g => Object.keys(S.turnos).filter(k => k.startsWith(g.id + '|')).sort().forEach(k => { const t = S.turnos[k];
-      detalle.push({ 'Fecha': t.fecha, 'Feriado': S.feriados[String(t.fecha).slice(0, 10)] || '', 'Código': g.codigo, 'Gestor': g.nombre, 'Estado': (TG_ESTADOS[t.estado] || { t: t.estado }).t, 'Horario': t.horario || '', 'Observación': t.observacion || '' }); }));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas), 'Temporada');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detalle.length ? detalle : [{ 'Sin turnos': '' }]), 'Detalle');
-    XLSX.writeFile(wb, 'turnos_gestores_temporada_' + S.temporada + '-' + (S.temporada + 1) + '.xlsx');
-  } catch (e) { mostrarToast_('No se pudo generar el Excel: ' + (e.message || e)); }
+/* ── ⬇️ Excel por PERIODO (14-12-2026, pedido del usuario, sin SQL) ──
+ * Ventana con Desde / Hasta (atajos Temporada, Lo que va, Este mes, Mes anterior) y Área; vista previa del resumen y descarga de:
+ *   · «Base»: una fila por persona DE TURNO y día (solo estado 'turno'; sin libres / vacaciones / licencias ni gestores sin turno): fecha, día,
+ *     tipo de día (Sábado / Domingo / Feriado / Otro día), feriado, año, mes, temporada, subgerencia, área, código, gestor, rol, teléfono, correo,
+ *     horario, observación. Sirve para ir juntando periodos en una base de datos.
+ *   · «Resumen»: por persona Suma sábados · Suma domingos · Suma feriados (feriado que no cae en fin de semana) · Efectivo (= total de días de
+ *     turno del periodo; un feriado en sábado cuenta como sábado, así las sumas cuadran) y, si el periodo llega al futuro, ya realizados / por realizar.
+ *   · «Período»: los filtros usados.
+ * Lee gestor_turnos del rango directo de la base (puede cruzar temporadas). Gestor con varias áreas = una fila por día (áreas unidas « / »). */
+const TGX_DIA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+state.tgx = { desde: '', hasta: '', area: null, cache: {} };
+function tgxTipoDia_(f, feriados) { const dow = tgrDow_(f); return dow === 6 ? 'Sábado' : dow === 0 ? 'Domingo' : feriados[f] ? 'Feriado' : 'Otro día'; }
+/** Gestores del área elegida ('' = todas las que ve el usuario), incluidos los inactivos (pueden tener turnos pasados). */
+function tgxGestoresArea_(areaKey) {
+  const mis = new Set(tgMisAreasVista_().map(SG_KEY));
+  return (state.gest.lista || []).filter(g => tgAreasDe_(g).some(a => areaKey ? SG_KEY(a) === areaKey : (tgEsAdmin_() || mis.has(SG_KEY(a)))));
+}
+function tgxSubg_(g) {
+  for (const a of tgAreasDe_(g)) {
+    const h = (state.tg.areasHom || []).find(x => areaClave_(x.area) === areaClave_(a));
+    if (h && h.subgerencia) return aTitulo_(h.subgerencia);
+  }
+  return '';
+}
+async function tgxCargar_(desde, hasta) {
+  const C = state.tgx.cache, clave = desde + '|' + hasta;
+  if (C[clave]) return C[clave];
+  const filas = [];
+  for (let d = 0; ; d += 1000) {
+    const { data, error } = await supabaseClient.from('gestor_turnos').select('gestor_id, fecha, horario, observacion')
+      .eq('estado', 'turno').gte('fecha', desde).lte('fecha', hasta).order('fecha').range(d, d + 999);
+    if (error) throw new Error(/gestor_turnos/.test(error.message) ? 'Falta ejecutar el SQL 134 (turnos de gestores).' : error.message);
+    filas.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  const feriados = {};
+  const { data: fe, error: eF } = await supabaseClient.from('feriados').select('fecha, nombre').gte('fecha', desde).lte('fecha', hasta);
+  if (!eF) (fe || []).forEach(x => { feriados[String(x.fecha).slice(0, 10)] = x.nombre; });
+  if (!state.tg.areasHom) {
+    const { data: ah, error: eA } = await supabaseClient.from('area_homologacion').select('area, subgerencia');
+    state.tg.areasHom = eA ? [] : (ah || []);
+  }
+  return (C[clave] = { turnos: filas.map(t => Object.assign({}, t, { fecha: String(t.fecha).slice(0, 10) })), feriados });
+}
+/** Base (una fila por persona de turno y día) + resumen por persona. */
+function tgxArmar_(datos, areaKey) {
+  const gPorId = new Map(tgxGestoresArea_(areaKey).map(g => [String(g.id), g])), hoy = tbHoyISO_();
+  const base = [], porG = new Map(), vistos = new Set();
+  datos.turnos.forEach(t => {
+    const g = gPorId.get(String(t.gestor_id)); if (!g) return;
+    const k = g.id + '|' + t.fecha; if (vistos.has(k)) return; vistos.add(k);
+    const tipo = tgxTipoDia_(t.fecha, datos.feriados), ct = tgContacto_(g), subg = tgxSubg_(g), area = tgAreasDe_(g).map(aTitulo_).join(' / ');
+    const T = tgrTemporadaDe_(t.fecha);
+    base.push({ 'Fecha': t.fecha, 'Día': TGX_DIA[tgrDow_(t.fecha)], 'Tipo de día': tipo, 'Feriado': datos.feriados[t.fecha] || '',
+      'Año': Number(t.fecha.slice(0, 4)), 'Mes': TG_MES_NOMBRE[Number(t.fecha.slice(5, 7)) - 1], 'Temporada': T + '-' + (T + 1),
+      'Subgerencia': subg, 'Área': area, 'Código': g.codigo || '', 'Gestor': g.nombre || '', 'Rol': g.rol || '',
+      'Teléfono': ct.tel, 'Correo': ct.correo, 'Horario': t.horario || '', 'Observación': t.observacion || '' });
+    let r = porG.get(g.id);
+    if (!r) porG.set(g.id, r = { g, ct, subg, area, 'Sábado': 0, 'Domingo': 0, 'Feriado': 0, 'Otro día': 0, total: 0, hechos: 0, fechas: [] });
+    r[tipo]++; r.total++; if (t.fecha <= hoy) r.hechos++;
+    r.fechas.push(t.fecha);   // 14-12-2026 v2: los días de turno junto al resumen
+  });
+  const orden = (a, b) => a.subg.localeCompare(b.subg, 'es') || a.area.localeCompare(b.area, 'es') ||
+    (a.g.rol === 'Jefe de Área' ? 0 : 1) - (b.g.rol === 'Jefe de Área' ? 0 : 1) || String(a.g.nombre).localeCompare(String(b.g.nombre), 'es');
+  const resumen = [...porG.values()].sort(orden);
+  resumen.forEach(r => r.fechas.sort());
+  base.sort((a, b) => a['Fecha'].localeCompare(b['Fecha']) || a['Subgerencia'].localeCompare(b['Subgerencia'], 'es') ||
+    a['Área'].localeCompare(b['Área'], 'es') || a['Gestor'].localeCompare(b['Gestor'], 'es'));
+  const tot = { 'Sábado': 0, 'Domingo': 0, 'Feriado': 0, 'Otro día': 0, total: 0, hechos: 0 };
+  resumen.forEach(r => Object.keys(tot).forEach(k => { tot[k] += r[k]; }));
+  return { base, resumen, tot };
+}
+function tgxRangoTemporada_() { const T = state.tg.temporada != null ? state.tg.temporada : tgTemporadaActual_(); return [T + '-11-01', (T + 1) + '-03-31']; }
+function descargarTurnosGestores_() {
+  const X = state.tgx, S = state.tg;
+  X.cache = {};   // siempre lo último guardado
+  if (!X.desde || !X.hasta) [X.desde, X.hasta] = tgxRangoTemporada_();
+  if (X.area == null) X.area = S.area || '';
+  const opciones = [...document.getElementById('tg-area').options].map(op => ({ v: op.value, t: op.textContent }));
+  if (!opciones.some(o => o.v === X.area)) X.area = S.area || (opciones[0] ? opciones[0].v : '');
+  document.querySelectorAll('.tgx-modal').forEach(o => o.remove());
+  const o = document.createElement('div'); o.className = 'br-modal-overlay tgx-modal';
+  o.innerHTML = '<div class="br-modal" style="width:min(980px,96vw);padding:18px 20px;">' +
+    '<h3 style="margin:0 0 4px;">⬇️ Turnos de gestores · Excel por periodo</h3>' +
+    '<p style="font-size:12.5px;color:var(--text-secondary);margin:0 0 12px;">Solo las <b>personas de turno</b>. La hoja <b>Base</b> trae una fila por persona y día ' +
+      '(para ir juntando periodos en una base de datos) y la hoja <b>Resumen</b> suma por persona los <b>sábados</b>, <b>domingos</b>, <b>feriados</b> y el ' +
+      '<b>efectivo</b> (total de días de turno del periodo).</p>' +
+    '<div class="tgx-filtros">' +
+      '<label>Desde <input type="date" class="admin-search" data-tgx="desde"></label>' +
+      '<label>Hasta <input type="date" class="admin-search" data-tgx="hasta"></label>' +
+      '<label>Área <select class="admin-search" data-tgx="area">' + opciones.map(({ v, t }) => '<option value="' + escapeHtml_(v) + '">' + escapeHtml_(t) + '</option>').join('') + '</select></label>' +
+      '<span class="tgx-atajos">' +
+        '<button class="turnos-btn" data-tgx-r="temporada" title="Noviembre a marzo de la temporada que se ve en el calendario">Temporada</button>' +
+        '<button class="turnos-btn" data-tgx-r="va" title="Desde el inicio de la temporada hasta hoy">Lo que va</button>' +
+        '<button class="turnos-btn" data-tgx-r="mes">Este mes</button>' +
+        '<button class="turnos-btn" data-tgx-r="mesant">Mes anterior</button></span></div>' +
+    '<div data-tgx="kpi" class="tgx-kpi"></div>' +
+    '<div data-tgx="vista" class="tgx-vista">Cargando…</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">' +
+      '<button class="btn-primary" data-tgx="bajar" style="flex:none;padding:9px 14px;">⬇️ Descargar Excel</button>' +
+      '<button class="btn-secondary" data-tgx="cerrar" style="flex:none;padding:9px 14px;margin-left:auto;">Cerrar</button></div></div>';
+  document.body.appendChild(o);
+  const q = k => o.querySelector('[data-tgx="' + k + '"]');
+  q('desde').value = X.desde; q('hasta').value = X.hasta; q('area').value = X.area;
+  const cerrar = () => { o.remove(); document.removeEventListener('keydown', esc); };
+  const esc = e => { if (e.key === 'Escape') cerrar(); };
+  document.addEventListener('keydown', esc);
+  o.addEventListener('click', e => { if (e.target === o) cerrar(); });
+  q('cerrar').addEventListener('click', cerrar);
+  let armado = null, timer = null, turno = 0;
+  const pintar = async () => {
+    const mio = ++turno;
+    armado = null; q('bajar').disabled = true;
+    if (!X.desde || !X.hasta || X.desde > X.hasta) { q('kpi').textContent = ''; q('vista').innerHTML = '<div class="gr-aviso">⚠️ Elige un periodo válido (Desde ≤ Hasta).</div>'; return; }
+    q('vista').textContent = 'Cargando…';
+    try {
+      if (!X.contactos) { X.contactos = true; try { await tgCargarContactos_(); } catch (e) { /* queda el contacto de la ficha */ } }
+      const datos = await tgxCargar_(X.desde, X.hasta);
+      if (mio !== turno) return;
+      armado = tgxArmar_(datos, X.area);
+      const A = armado, futuro = X.hasta > tbHoyISO_(), otros = A.tot['Otro día'] > 0;
+      q('kpi').innerHTML = '<b>' + escapeHtml_(String(A.resumen.length)) + '</b> personas de turno · <b>' + escapeHtml_(String(A.tot.total)) + '</b> días de turno · ' +
+        escapeHtml_(String(A.tot['Sábado'])) + ' sábados · ' + escapeHtml_(String(A.tot['Domingo'])) + ' domingos · ' + escapeHtml_(String(A.tot['Feriado'])) + ' feriados' +
+        (otros ? ' · ' + escapeHtml_(String(A.tot['Otro día'])) + ' otros días' : '') +
+        ' <span style="color:var(--text-tertiary);">(' + escapeHtml_(tgrFechaCorta_(X.desde) + ' al ' + tgrFechaCorta_(X.hasta)) + ')</span>';
+      if (!A.resumen.length) { q('vista').innerHTML = '<div class="tb-vacio">Nadie de turno en este periodo' + (X.area ? ' y área' : '') + '.</div>'; return; }
+      const hoyV = tbHoyISO_();   // días de turno «Sáb 5 dic» (gris cursiva = por realizar, ámbar = feriado)
+      q('vista').innerHTML = '<table class="tgx-tabla"><thead><tr><th>Subgerencia</th><th>Área</th><th>Gestor</th>' +
+        '<th>Sábados</th><th>Domingos</th><th>Feriados</th>' + (otros ? '<th>Otros días</th>' : '') + '<th>Efectivo</th>' +
+        (futuro ? '<th title="Días de turno hasta hoy">Realizados</th><th>Por realizar</th>' : '') + '<th class="tgx-dias">Días de turno</th></tr></thead><tbody>' +
+        A.resumen.map(r => '<tr><td>' + escapeHtml_(r.subg || '—') + '</td><td>' + escapeHtml_(r.area || '—') + '</td><td><b>' + escapeHtml_(r.g.nombre || '—') + '</b>' +
+          (r.g.rol === 'Jefe de Área' ? ' <small>⭐ Jefe</small>' : '') + '</td>' +
+          '<td>' + Number(r['Sábado']) + '</td><td>' + Number(r['Domingo']) + '</td><td>' + Number(r['Feriado']) + '</td>' + (otros ? '<td>' + Number(r['Otro día']) + '</td>' : '') +
+          '<td class="tgx-ef">' + Number(r.total) + '</td>' + (futuro ? '<td>' + Number(r.hechos) + '</td><td>' + Number(r.total - r.hechos) + '</td>' : '') +
+          '<td class="tgx-dias">' + r.fechas.map(f => '<span class="' + escapeHtml_('tgx-dia' + (f > hoyV ? ' fut' : '') + (datos.feriados[f] ? ' fer' : '')) + '" title="' +   // xss-ok: f es una fecha ISO usada solo en condiciones; clase, título y texto van con escapeHtml_
+            escapeHtml_(tgrFechaLarga_(f) + (datos.feriados[f] ? ' · ' + datos.feriados[f] : '') + (f > hoyV ? ' · por realizar' : '')) + '">' + escapeHtml_(tgrDiaCorto_(f, true)) + '</span>').join('') + '</td></tr>').join('') +
+        '</tbody><tfoot><tr><td colspan="3">Total</td><td>' + Number(A.tot['Sábado']) + '</td><td>' + Number(A.tot['Domingo']) + '</td><td>' + Number(A.tot['Feriado']) + '</td>' +
+          (otros ? '<td>' + Number(A.tot['Otro día']) + '</td>' : '') + '<td class="tgx-ef">' + Number(A.tot.total) + '</td>' +
+          (futuro ? '<td>' + Number(A.tot.hechos) + '</td><td>' + Number(A.tot.total - A.tot.hechos) + '</td>' : '') + '<td></td></tr></tfoot></table>';
+      q('bajar').disabled = false;
+    } catch (e) {
+      const msg = String(e.message || e);
+      if (mio === turno) q('vista').innerHTML = '<div class="gr-aviso">⚠️ ' + escapeHtml_(msg) + '</div>';
+    }
+  };
+  const pedir = () => { clearTimeout(timer); timer = setTimeout(pintar, 250); };
+  q('desde').addEventListener('change', e => { X.desde = e.target.value; pedir(); });
+  q('hasta').addEventListener('change', e => { X.hasta = e.target.value; pedir(); });
+  q('area').addEventListener('change', e => { X.area = e.target.value; pedir(); });
+  o.querySelector('.tgx-atajos').addEventListener('click', e => {
+    const b = e.target.closest('[data-tgx-r]'); if (!b) return;
+    const hoy = tbHoyISO_(), y = Number(hoy.slice(0, 4)), m = Number(hoy.slice(5, 7)) - 1;
+    const finMes = (yy, mm) => fechaISO_(new Date(yy, mm + 1, 0, 12));
+    const r = b.dataset.tgxR;
+    if (r === 'temporada') [X.desde, X.hasta] = tgxRangoTemporada_();
+    else if (r === 'va') { X.desde = tgxRangoTemporada_()[0]; X.hasta = hoy < X.desde ? X.desde : hoy; }
+    else if (r === 'mes') { X.desde = hoy.slice(0, 8) + '01'; X.hasta = finMes(y, m); }
+    else { const d = new Date(y, m - 1, 1, 12); X.desde = fechaISO_(d); X.hasta = finMes(d.getFullYear(), d.getMonth()); }
+    q('desde').value = X.desde; q('hasta').value = X.hasta; pintar();
+  });
+  q('bajar').addEventListener('click', async () => {
+    if (!armado || !armado.resumen.length) { mostrarToast_('No hay personas de turno en el periodo.'); return; }
+    try {
+      const XLSX = await tbCargarSheetJs_(), A = armado, futuro = X.hasta > tbHoyISO_(), otros = A.tot['Otro día'] > 0;
+      const fila = r => {
+        const f = { 'Subgerencia': r.subg, 'Área': r.area, 'Código': r.g.codigo || '', 'Gestor': r.g.nombre || '', 'Rol': r.g.rol || '', 'Teléfono': r.ct.tel, 'Correo': r.ct.correo,
+          'Suma sábados': r['Sábado'], 'Suma domingos': r['Domingo'], 'Suma feriados': r['Feriado'] };
+        if (otros) f['Otros días'] = r['Otro día'];
+        f['Efectivo (días de turno)'] = r.total;
+        if (futuro) { f['Realizados (hasta hoy)'] = r.hechos; f['Por realizar'] = r.total - r.hechos; }
+        f['Días de turno'] = (r.fechas || []).map(x => TGR_DIA_C[tgrDow_(x)] + ' ' + tgrFechaCorta_(x)).join(', ');
+        return f;
+      };
+      const resumen = A.resumen.map(fila);
+      resumen.push(fila({ subg: '', area: '', g: { nombre: 'TOTAL' }, ct: { tel: '', correo: '' }, 'Sábado': A.tot['Sábado'], 'Domingo': A.tot['Domingo'],
+        'Feriado': A.tot['Feriado'], 'Otro día': A.tot['Otro día'], total: A.tot.total, hechos: A.tot.hechos }));
+      const areaTxt = (opciones.find(op => op.v === X.area) || { t: 'Todas' }).t;
+      const periodo = [
+        { 'Dato': 'Desde', 'Valor': X.desde }, { 'Dato': 'Hasta', 'Valor': X.hasta }, { 'Dato': 'Área', 'Valor': areaTxt },
+        { 'Dato': 'Personas de turno', 'Valor': A.resumen.length }, { 'Dato': 'Días de turno (efectivo)', 'Valor': A.tot.total },
+        { 'Dato': 'Incluye', 'Valor': 'Solo días con estado «Turno» (sin libres, vacaciones ni licencias)' },
+        { 'Dato': 'Feriado', 'Valor': 'Feriado en sábado o domingo se cuenta como sábado / domingo' },
+        { 'Dato': 'Generado', 'Valor': new Date().toLocaleString('es-CL') },
+      ];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(resumen), 'Resumen');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(A.base), 'Base');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(periodo), 'Período');
+      XLSX.writeFile(wb, 'turnos_gestores_' + X.desde + '_a_' + X.hasta + '.xlsx');
+    } catch (e) { mostrarToast_('No se pudo generar el Excel: ' + (e.message || e)); }
+  });
+  pintar();
 }
 
 /* ── ✉️ Reporte de turnos para correo (12-12-2026, solo Administrador, sin SQL) ──
@@ -400,10 +603,10 @@ async function tgrCargarBase_() {
       state.usuarios = data.usuarios || [];
     } catch (e) { S.avisoUsuarios = 'No se pudo leer la lista de usuarios: el teléfono y el correo salen solo de la ficha del gestor.'; }
   }
+  try { await tgCargarContactos_(); } catch (e) { /* teléfonos de perfiles: opcional */ }
 }
 /** Bloques por subgerencia → áreas → grupos de días seguidos con las mismas personas de turno. */
 function tgrDatos_(dias, turnos) {
-  const usuarios = new Map((state.usuarios || []).map(u => [String(u.id), u]));
   const gPorId = new Map((state.gest.lista || []).filter(g => g.activo !== false).map(g => [String(g.id), g]));
   const enDias = new Set(dias), conPlan = new Set(), porArea = new Map();
   turnos.forEach(t => {
@@ -411,13 +614,11 @@ function tgrDatos_(dias, turnos) {
     tgAreasDe_(g).forEach(a => {
       const k = areaClave_(a); conPlan.add(k);
       if (!enDias.has(t.fecha)) return;
-      const u = g.perfil_id ? usuarios.get(String(g.perfil_id)) : null;
       if (!porArea.has(k)) porArea.set(k, { nombre: a, porDia: {} });
       const lista = porArea.get(k).porDia[t.fecha] || (porArea.get(k).porDia[t.fecha] = []);
       if (lista.some(p => p.id === g.id)) return;
-      lista.push({ id: g.id, nombre: g.nombre || '—', jefe: g.rol === 'Jefe de Área', horario: (t.horario || '').trim(),
-        tel: String(g.telefono || '').trim() || String((u && u.telefono) || '').trim(),
-        correo: (String(g.correo || '').trim() || String((u && u.email) || '').trim()).toLowerCase() });
+      const ct = tgContacto_(g);   // ficha del gestor o, si falta, su usuario (14-12-2026: misma regla que el calendario)
+      lista.push({ id: g.id, nombre: g.nombre || '—', jefe: g.rol === 'Jefe de Área', horario: (t.horario || '').trim(), tel: ct.tel, correo: ct.correo });
     });
   });
   const ordenar = l => l.sort((a, b) => (a.jefe ? 0 : 1) - (b.jefe ? 0 : 1) || a.nombre.localeCompare(b.nombre, 'es'));
