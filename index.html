@@ -300,12 +300,14 @@
       <aside class="admin-menu">
         <div class="admin-menu-title">Administración</div>
         <button class="admin-menu-item active" data-seccion="resumen">📈 Resumen del sistema</button>
+        <button class="admin-menu-item" data-seccion="apps" title="Todas las apps del sistema: enlaces, mensaje para WhatsApp, código QR y manual de instalación">📲 Apps y manuales</button>
         <!-- 14-12-2026: usuarios consolidados en 4 vistas (pedido del usuario) -->
         <div class="admin-menu-group">Usuarios</div>
         <button class="admin-menu-item" data-seccion="usuarios" title="Cuentas de la plataforma (todos los perfiles salvo los Supervisores de empresa)">👥 Copamiento Territorial</button>
         <button class="admin-menu-item" data-seccion="usuariosRecursos" title="Cuentas de los recursos de relacionamiento para ingresar a la App Bitácora">🔑 Recursos Relac.</button>
         <button class="admin-menu-item" data-seccion="usuariosSupervisores" title="Supervisores de empresa (EESS): empresa, áreas y RUT (se propone al entregar GPS)">👷 Supervisores EESS</button>
         <button class="admin-menu-item" data-seccion="usuariosPatrullaje" title="Cuentas de la App de Patrullaje (también las que aprueba el GRD) y solicitudes de acceso">📱 Apps Patrullaje</button>
+        <button class="admin-menu-item" data-seccion="usuariosMonitores" title="Cuentas de los monitores de bosques recreativos para su app, con los bosques de cada uno">🌳 Monitores de bosque</button>
         <div class="admin-menu-group">Mantenedores</div>
         <button class="admin-menu-item" data-seccion="permisosPerfil">🛡️ Permisos por perfil</button>
         <button class="admin-menu-item" data-seccion="instituciones">🏢 Instituciones</button>
@@ -883,6 +885,7 @@
           <button data-br-tab="mapa">🗺️ Mapa</button>
           <button data-br-tab="implementacion">🪑 Implementación</button>
           <button data-br-tab="inversion">💰 Inversión</button>
+          <button data-br-tab="monitores">👷 Monitores</button>
         </div>
       </div>
       <div class="pat-toolbar-right" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -2591,5 +2594,7 @@
 <script src="js/47-planificador-alertas-area.js"></script>
 <script src="js/48-usuarios-supervisores.js"></script>
 <script src="js/49-usuarios-patrullaje.js"></script>
+<script src="js/50-monitores-bosque.js"></script>
+<script src="js/51-apps-del-sistema.js"></script>
 </body>
 </html>

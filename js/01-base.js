@@ -796,10 +796,12 @@ async function bootstrap(authUser) {
 
   if (perfilErr || !perfil) {
     // Cuentas de recurso de la App Bitácora (SQL 186): no tienen perfil en el copamiento
-    const esCuentaRecurso = authUser && authUser.app_metadata && authUser.app_metadata.sistema === 'bitacora';
+    const sistema = authUser && authUser.app_metadata && authUser.app_metadata.sistema;
+    const esCuentaRecurso = sistema === 'bitacora', esMonitorBosque = sistema === 'bosques';   // SQL 236
     await supabaseClient.auth.signOut();
     showLogin();
     mostrarErrorLogin_(esCuentaRecurso ? 'Esta es una cuenta de recurso: úsala en la App Bitácora (copamientoterritorial.cl/app-bitacora/app.html).'
+      : esMonitorBosque ? 'Esta es una cuenta de monitor de bosque: úsala en su app (copamientoterritorial.cl/app-bosques/app.html).'
       : 'No se encontró tu perfil en el sistema. Contacta a un Administrador.');
     return;
   }

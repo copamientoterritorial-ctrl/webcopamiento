@@ -1540,6 +1540,8 @@ function cargarSeccionAdmin_(seccion) {
     limpieza: adminSeccionLimpieza_,   // js/37 (SQL 154)
     delegados: adminSeccionDelegados_,   // js/12 (SQL 185): delegados de prevención por área y feriados
     usuariosRecursos: adminSeccionUsuariosRecursos_,   // js/41 (SQL 186): cuentas de los recursos para la App Bitácora
+    apps: adminSeccionApps_,   // js/51 (15-12-2026): enlaces, QR y manuales de todas las apps
+    usuariosMonitores: adminSeccionUsuariosMonitores_,   // js/50 (SQL 236): monitores de bosques recreativos
     usuariosSupervisores: adminSeccionUsuariosSupervisores_,   // js/48 (SQL 230): Supervisores de empresa con su RUT
   }[seccion];
   if (fn) fn(c);
@@ -1937,6 +1939,9 @@ const AUD_CAPACIDADES = [
   ['🚓 Prevención', 'Implementación por comuna — ver avance', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],   // 13-12-2026: solo Admin
   ['🚓 Prevención', 'Bosques recreativos: consultar', null, null, ['si', 'Su subgerencia', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Bosques recreativos: administración, acceso e inversión', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
+  ['🚓 Prevención', 'Bosques recreativos › 👷 Monitores: ver turnos, visitas y avisos de los monitores y atender avisos (SQL 236)', null, null, ['si', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
+  ['⚙️ Administración', '🌳 Usuarios › Monitores de bosque: crear cuentas, claves y bosques de cada monitor (SQL 236)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
+  ['⚙️ Administración', '📲 Apps y manuales: enlaces, códigos QR y manuales de instalación de todas las apps para compartir', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Bosques recreativos: crear o eliminar bosques', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['📈 Seguimiento', 'Tablero de Seguimiento (comunas, recursos, turnos, personas por área)', null, null, ['Ambas subgerencias', 'Su subgerencia', 'no', 'no', 'no', 'no', 'no']],
   ['📈 Seguimiento', '🖥️ Uso del sistema por área: % de usuarios que ingresan, sesiones, tiempo y cambios (SQL 197)', null, null, ['Ambas subgerencias', 'Su subgerencia', 'no', 'no', 'no', 'no', 'no']],

@@ -1,178 +1,153 @@
 <!DOCTYPE html>
+<!-- GENERADO por herramientas/generar_manuales_apps.js: no editar a mano -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Instalar la app</title>
-<meta name="description" content="Cómo instalar la app de terreno Agricultores Malleco en Android y iPhone">
-<meta name="theme-color" content="#14532D">
+<title>Instala Agricultores Malleco</title>
+<meta name="description" content="Manual con dibujos para instalar la app en tu celular. Son 2 minutos.">
+<meta property="og:title" content="Instala la app Agricultores Malleco">
+<meta property="og:description" content="Manual con dibujos para tu celular. Son 2 minutos.">
+<meta property="og:image" content="https://www.copamientoterritorial.cl/app-agricultores/icon-512.png">
+<meta property="og:url" content="https://www.copamientoterritorial.cl/app-agricultores/instalar.html">
+<meta name="theme-color" content="#4D7C0F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Agricultores">
 <link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.json">
+<script>/* Si alguien abre este manual desde el ícono ya instalado, va directo a la app */
+if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) location.replace('app.html');</script>
 <style>
-:root{--bg:#F3F7F2;--card:#fff;--text:#0F172A;--muted:#64748B;--line:#E2E8F0;--verde:#15803D;--verde-o:#14532D;--suave:#F0FDF4;}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0B1210;--card:#13201B;--text:#E2E8F0;--muted:#94A3B8;--line:#1F2E28;--suave:#132A1E;}}
-:root[data-theme="dark"]{--bg:#0B1210;--card:#13201B;--text:#E2E8F0;--muted:#94A3B8;--line:#1F2E28;--suave:#132A1E;}
+:root{color-scheme:light;--c:#4D7C0F;--t:#0F172A;--t2:#475569;--l:#E2E8F0;}
 *{box-sizing:border-box;margin:0;padding:0;}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);font-size:16px;line-height:1.5;}
-header{background:linear-gradient(160deg,#14532D,#3F6212);color:#fff;padding:28px 16px 22px;text-align:center;}
-header img{width:72px;height:72px;border-radius:18px;box-shadow:0 4px 14px rgba(0,0,0,.25);}
-header h1{font-size:22px;margin-top:10px;}
-header p{opacity:.9;font-size:14.5px;margin-top:4px;}
-main{max-width:640px;margin:0 auto;padding:16px 16px 40px;}
-.card{background:var(--card);border-radius:16px;padding:16px;margin-bottom:14px;box-shadow:0 1px 2px rgba(15,23,42,.06);border:1px solid var(--line);}
-.card h2{font-size:17px;margin-bottom:8px;display:flex;align-items:center;gap:8px;}
-.card p{font-size:14.5px;color:var(--muted);}
-.seg{display:flex;background:var(--line);border-radius:14px;padding:4px;margin-bottom:14px;gap:4px;}
-.seg button{flex:1;border:none;background:none;padding:11px;border-radius:11px;font:inherit;font-weight:700;color:var(--muted);cursor:pointer;}
-.seg button.on{background:var(--card);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12);}
-details{border:1px solid var(--line);border-radius:14px;margin-bottom:10px;background:var(--card);overflow:hidden;}
-summary{list-style:none;cursor:pointer;padding:14px 16px;font-weight:700;display:flex;align-items:center;gap:10px;}
-summary::-webkit-details-marker{display:none;}
-summary .tag{margin-left:auto;font-size:11px;font-weight:800;background:var(--suave);color:var(--verde);padding:3px 8px;border-radius:10px;}
-summary::after{content:'›';font-size:22px;color:var(--muted);transform:rotate(90deg);transition:.2s;margin-left:6px;}
-details[open] summary::after{transform:rotate(-90deg);}
-details:not([open]) summary .tag{margin-left:auto;}
-ol{padding:0 16px 16px 44px;}
-ol li{margin-bottom:9px;font-size:15px;}
-.k{display:inline-block;background:var(--suave);border:1px solid var(--line);border-radius:7px;padding:0 7px;font-weight:700;font-size:14px;white-space:nowrap;}
-.btn{display:block;width:100%;text-align:center;padding:14px;border-radius:14px;font-weight:800;font-size:16px;text-decoration:none;border:none;cursor:pointer;font-family:inherit;}
-.btn-p{background:var(--verde);color:#fff;}
-.btn-s{background:var(--suave);color:var(--verde);margin-top:10px;}
-.pasos{counter-reset:p;list-style:none;padding:0;}
-.pasos li{counter-increment:p;position:relative;padding:0 0 12px 40px;font-size:15px;}
-.pasos li::before{content:counter(p);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;background:var(--verde);color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;}
-.ojo{background:#FEF3C7;color:#78350F;border-radius:12px;padding:12px 14px;font-size:14px;margin-top:10px;}
-.url{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;word-break:break-all;background:var(--suave);padding:8px 10px;border-radius:10px;display:block;margin-top:8px;color:var(--text);}
-footer{text-align:center;color:var(--muted);font-size:12.5px;padding-bottom:30px;}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:#F1F5F9;color:var(--t);font-size:18px;line-height:1.5;}
+[hidden]{display:none!important;}
+header{background:var(--c);color:#fff;padding:calc(24px + env(safe-area-inset-top)) 18px 22px;}
+header>div{max-width:640px;margin:0 auto;display:flex;gap:16px;align-items:center;}
+header img{width:76px;height:76px;border-radius:18px;flex:none;}
+h1{font-size:25px;line-height:1.2;} header p{font-size:17px;margin-top:4px;}
+main{max-width:640px;margin:0 auto;padding:16px 14px 40px;}
+section.p{background:#fff;border:1px solid var(--l);border-radius:18px;padding:20px 18px;margin-bottom:14px;}
+h2{font-size:22px;line-height:1.25;margin-bottom:12px;} h2 small{display:block;font-size:15px;font-weight:600;color:var(--c);}
+p.s{color:var(--t2);font-size:17px;margin-bottom:12px;}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px;}
+.seg button{font:inherit;font-weight:700;padding:14px 8px;border-radius:14px;border:2px solid var(--l);background:#fff;color:var(--t2);cursor:pointer;}
+.seg button[aria-pressed=true]{border-color:var(--c);color:var(--c);background:color-mix(in srgb,var(--c) 8%,#fff);}
+.bt{display:block;width:100%;font:inherit;font-weight:700;text-align:center;text-decoration:none;padding:15px;border-radius:14px;border:2px solid var(--c);background:#fff;color:var(--c);cursor:pointer;}
+.bt.g{background:#15803D;border-color:#15803D;color:#fff;font-size:21px;padding:19px;}
+.bt+.bt{margin-top:10px;} :focus-visible{outline:3px solid #2563EB;outline-offset:2px;}
+ol.d{list-style:none;} ol.d li{display:flex;gap:16px;align-items:center;padding:14px 0;border-top:1px solid var(--l);} ol.d li:first-child{border-top:0;padding-top:0;}
+.dib{flex:none;width:150px;} .dib svg{display:block;width:100%;}
+.tx{display:flex;gap:10px;align-items:flex-start;}
+.n{flex:none;width:30px;height:30px;border-radius:50%;background:var(--c);color:#fff;font-size:17px;line-height:30px;text-align:center;}
+ol.t{list-style:none;counter-reset:n;} ol.t li{counter-increment:n;position:relative;padding:0 0 14px 44px;} ol.t li:last-child{padding-bottom:0;}
+ol.t li::before{content:counter(n);position:absolute;left:0;top:-1px;width:30px;height:30px;border-radius:50%;background:var(--c);color:#fff;font-weight:700;font-size:17px;line-height:30px;text-align:center;}
+.nota{background:#FEF3C7;color:#78350F;border-radius:14px;padding:13px 15px;font-size:17px;margin-top:14px;}
+.ok{background:#DCFCE7;color:#14532D;border-radius:14px;padding:15px;font-weight:700;margin-bottom:12px;}
+dl dt{font-weight:700;} dl dd{color:var(--t2);margin-bottom:12px;} dl dd:last-child{margin-bottom:0;} dl dd b{color:var(--t);}
+details{border-top:1px solid var(--l);} details:first-of-type{border-top:0;} summary{cursor:pointer;font-weight:700;padding:14px 0;} details p{color:var(--t2);padding-bottom:14px;} details p b{color:var(--t);}
+.qr{display:flex;gap:18px;align-items:center;} .qr svg{width:170px;flex:none;border:1px solid var(--l);border-radius:12px;} .qr p{color:var(--t2);}
+.url{font-size:14px;color:var(--t2);text-align:center;margin-top:12px;word-break:break-all;}
+.solo-papel{display:none;}
+@media (max-width:430px){ .dib{width:128px;} ol.d li{gap:12px;} .qr{flex-direction:column;text-align:center;} }
+@media print{
+  @page{margin:10mm;} body{background:#fff;font-size:10.5pt;line-height:1.4;} main{max-width:none;padding:8px 0 0;} header{-webkit-print-color-adjust:exact;print-color-adjust:exact;padding:12px 16px;} header>div{max-width:none;} header img{width:52px;height:52px;}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact;} .no-papel{display:none!important;} .solo-papel{display:block!important;} [data-so-panel]{display:block!important;}
+  section.p{padding:10px 14px;margin-bottom:9px;border-radius:10px;break-inside:avoid;} h1{font-size:18pt;} h2{font-size:14pt;margin-bottom:6px;} h2 small{font-size:10.500pt;} header p,p.s,.nota{font-size:10.5pt;} .nota{padding:7px 12px;margin-top:7px;} #ayuda{columns:2;column-gap:22px;} #ayuda h2{column-span:all;} #ayuda details{break-inside:avoid;} p.s{margin-bottom:6px;}
+  ol.d{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;} ol.d li{display:block;border:0;padding:0;} .dib{width:100%;max-width:150px;margin-bottom:5px;} ol.d.casa{display:block;} ol.d.casa li{display:flex;gap:14px;} .casa .dib{width:88px;margin:0;} #pc{display:block!important;}
+  ol.t li{padding:0 0 5px 32px;} ol.t li::before,.n{width:22px;height:22px;line-height:22px;font-size:11pt;} .qr svg{width:100px;} dl dd{margin-bottom:5px;} summary{padding:4px 0 0;list-style:none;} details p{padding-bottom:4px;} details{border:0;} h3{font-size:12pt;margin:8px 0 5px;}
+}
 </style>
 </head>
 <body>
-<header>
-  <img src="icon-192.png" alt="">
-  <h1>Instalar la app en tu celular</h1>
-  <p>Agricultores Malleco · App de terreno · 2 minutos</p>
-</header>
+<header><div><img src="icon-192.png" alt=""><div><h1>Instala Agricultores Malleco en tu celular</h1><p>3 pasos, 2 minutos. Es gratis.</p></div></div></header>
 <main>
-  <div class="card">
-    <h2>📲 Antes de empezar</h2>
-    <p>La app no se descarga desde Play Store ni App Store: se instala desde el navegador del celular y queda con su ícono, como cualquier aplicación.
-      Hazlo con señal o Wi-Fi; después funciona sin conexión.</p>
-    <span class="url" id="url-app">copamientoterritorial.cl/app-agricultores/app.html</span>
-    <button class="btn btn-p" id="btn-instalar" style="margin-top:12px;display:none;">📲 Instalar ahora</button>
-    <a class="btn btn-s" href="app.html">Abrir la app</a>
-  </div>
+  <section class="p" id="pc" hidden><div class="qr"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45" shape-rendering="crispEdges" role="img" aria-label="Código QR"><path fill="#fff" d="M0 0h45v45H0z"/><path fill="#000" d="M4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM10 4h1v1h-1zM14 4h1v1h-1zM15 4h1v1h-1zM18 4h1v1h-1zM19 4h1v1h-1zM20 4h1v1h-1zM21 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM25 4h1v1h-1zM28 4h1v1h-1zM32 4h1v1h-1zM34 4h1v1h-1zM35 4h1v1h-1zM36 4h1v1h-1zM37 4h1v1h-1zM38 4h1v1h-1zM39 4h1v1h-1zM40 4h1v1h-1zM4 5h1v1h-1zM10 5h1v1h-1zM18 5h1v1h-1zM19 5h1v1h-1zM20 5h1v1h-1zM21 5h1v1h-1zM23 5h1v1h-1zM28 5h1v1h-1zM31 5h1v1h-1zM34 5h1v1h-1zM40 5h1v1h-1zM4 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM17 6h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM25 6h1v1h-1zM30 6h1v1h-1zM31 6h1v1h-1zM32 6h1v1h-1zM34 6h1v1h-1zM36 6h1v1h-1zM37 6h1v1h-1zM38 6h1v1h-1zM40 6h1v1h-1zM4 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1zM8 7h1v1h-1zM10 7h1v1h-1zM12 7h1v1h-1zM13 7h1v1h-1zM14 7h1v1h-1zM18 7h1v1h-1zM19 7h1v1h-1zM20 7h1v1h-1zM21 7h1v1h-1zM23 7h1v1h-1zM26 7h1v1h-1zM27 7h1v1h-1zM29 7h1v1h-1zM30 7h1v1h-1zM31 7h1v1h-1zM34 7h1v1h-1zM36 7h1v1h-1zM37 7h1v1h-1zM38 7h1v1h-1zM40 7h1v1h-1zM4 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM8 8h1v1h-1zM10 8h1v1h-1zM12 8h1v1h-1zM13 8h1v1h-1zM15 8h1v1h-1zM22 8h1v1h-1zM23 8h1v1h-1zM26 8h1v1h-1zM27 8h1v1h-1zM32 8h1v1h-1zM34 8h1v1h-1zM36 8h1v1h-1zM37 8h1v1h-1zM38 8h1v1h-1zM40 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM12 9h1v1h-1zM15 9h1v1h-1zM20 9h1v1h-1zM22 9h1v1h-1zM26 9h1v1h-1zM31 9h1v1h-1zM34 9h1v1h-1zM40 9h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h1v1h-1zM32 10h1v1h-1zM34 10h1v1h-1zM35 10h1v1h-1zM36 10h1v1h-1zM37 10h1v1h-1zM38 10h1v1h-1zM39 10h1v1h-1zM40 10h1v1h-1zM12 11h1v1h-1zM13 11h1v1h-1zM14 11h1v1h-1zM16 11h1v1h-1zM17 11h1v1h-1zM18 11h1v1h-1zM20 11h1v1h-1zM24 11h1v1h-1zM30 11h1v1h-1zM31 11h1v1h-1zM4 12h1v1h-1zM6 12h1v1h-1zM7 12h1v1h-1zM8 12h1v1h-1zM9 12h1v1h-1zM10 12h1v1h-1zM14 12h1v1h-1zM18 12h1v1h-1zM22 12h1v1h-1zM23 12h1v1h-1zM24 12h1v1h-1zM25 12h1v1h-1zM26 12h1v1h-1zM28 12h1v1h-1zM29 12h1v1h-1zM30 12h1v1h-1zM31 12h1v1h-1zM32 12h1v1h-1zM34 12h1v1h-1zM35 12h1v1h-1zM36 12h1v1h-1zM37 12h1v1h-1zM38 12h1v1h-1zM4 13h1v1h-1zM6 13h1v1h-1zM13 13h1v1h-1zM14 13h1v1h-1zM17 13h1v1h-1zM18 13h1v1h-1zM19 13h1v1h-1zM20 13h1v1h-1zM25 13h1v1h-1zM27 13h1v1h-1zM29 13h1v1h-1zM32 13h1v1h-1zM35 13h1v1h-1zM37 13h1v1h-1zM38 13h1v1h-1zM39 13h1v1h-1zM4 14h1v1h-1zM8 14h1v1h-1zM10 14h1v1h-1zM11 14h1v1h-1zM12 14h1v1h-1zM21 14h1v1h-1zM22 14h1v1h-1zM24 14h1v1h-1zM30 14h1v1h-1zM31 14h1v1h-1zM32 14h1v1h-1zM33 14h1v1h-1zM34 14h1v1h-1zM36 14h1v1h-1zM39 14h1v1h-1zM40 14h1v1h-1zM5 15h1v1h-1zM7 15h1v1h-1zM11 15h1v1h-1zM12 15h1v1h-1zM15 15h1v1h-1zM17 15h1v1h-1zM18 15h1v1h-1zM20 15h1v1h-1zM25 15h1v1h-1zM30 15h1v1h-1zM33 15h1v1h-1zM40 15h1v1h-1zM7 16h1v1h-1zM10 16h1v1h-1zM11 16h1v1h-1zM17 16h1v1h-1zM18 16h1v1h-1zM21 16h1v1h-1zM26 16h1v1h-1zM27 16h1v1h-1zM28 16h1v1h-1zM29 16h1v1h-1zM30 16h1v1h-1zM31 16h1v1h-1zM32 16h1v1h-1zM33 16h1v1h-1zM34 16h1v1h-1zM35 16h1v1h-1zM36 16h1v1h-1zM37 16h1v1h-1zM38 16h1v1h-1zM39 16h1v1h-1zM40 16h1v1h-1zM6 17h1v1h-1zM8 17h1v1h-1zM11 17h1v1h-1zM13 17h1v1h-1zM20 17h1v1h-1zM21 17h1v1h-1zM22 17h1v1h-1zM23 17h1v1h-1zM24 17h1v1h-1zM25 17h1v1h-1zM27 17h1v1h-1zM29 17h1v1h-1zM32 17h1v1h-1zM33 17h1v1h-1zM35 17h1v1h-1zM4 18h1v1h-1zM5 18h1v1h-1zM6 18h1v1h-1zM7 18h1v1h-1zM10 18h1v1h-1zM12 18h1v1h-1zM13 18h1v1h-1zM14 18h1v1h-1zM17 18h1v1h-1zM18 18h1v1h-1zM19 18h1v1h-1zM20 18h1v1h-1zM21 18h1v1h-1zM24 18h1v1h-1zM25 18h1v1h-1zM28 18h1v1h-1zM30 18h1v1h-1zM31 18h1v1h-1zM32 18h1v1h-1zM33 18h1v1h-1zM34 18h1v1h-1zM35 18h1v1h-1zM36 18h1v1h-1zM37 18h1v1h-1zM39 18h1v1h-1zM40 18h1v1h-1zM4 19h1v1h-1zM7 19h1v1h-1zM8 19h1v1h-1zM9 19h1v1h-1zM14 19h1v1h-1zM19 19h1v1h-1zM20 19h1v1h-1zM21 19h1v1h-1zM22 19h1v1h-1zM25 19h1v1h-1zM26 19h1v1h-1zM32 19h1v1h-1zM33 19h1v1h-1zM34 19h1v1h-1zM35 19h1v1h-1zM36 19h1v1h-1zM4 20h1v1h-1zM5 20h1v1h-1zM6 20h1v1h-1zM7 20h1v1h-1zM8 20h1v1h-1zM10 20h1v1h-1zM13 20h1v1h-1zM15 20h1v1h-1zM17 20h1v1h-1zM20 20h1v1h-1zM25 20h1v1h-1zM28 20h1v1h-1zM29 20h1v1h-1zM30 20h1v1h-1zM32 20h1v1h-1zM33 20h1v1h-1zM34 20h1v1h-1zM35 20h1v1h-1zM36 20h1v1h-1zM38 20h1v1h-1zM40 20h1v1h-1zM4 21h1v1h-1zM5 21h1v1h-1zM6 21h1v1h-1zM8 21h1v1h-1zM9 21h1v1h-1zM12 21h1v1h-1zM14 21h1v1h-1zM15 21h1v1h-1zM16 21h1v1h-1zM17 21h1v1h-1zM19 21h1v1h-1zM21 21h1v1h-1zM22 21h1v1h-1zM24 21h1v1h-1zM26 21h1v1h-1zM27 21h1v1h-1zM29 21h1v1h-1zM32 21h1v1h-1zM33 21h1v1h-1zM35 21h1v1h-1zM37 21h1v1h-1zM39 21h1v1h-1zM8 22h1v1h-1zM9 22h1v1h-1zM10 22h1v1h-1zM13 22h1v1h-1zM14 22h1v1h-1zM15 22h1v1h-1zM18 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM23 22h1v1h-1zM25 22h1v1h-1zM28 22h1v1h-1zM31 22h1v1h-1zM33 22h1v1h-1zM34 22h1v1h-1zM35 22h1v1h-1zM36 22h1v1h-1zM38 22h1v1h-1zM39 22h1v1h-1zM40 22h1v1h-1zM4 23h1v1h-1zM5 23h1v1h-1zM6 23h1v1h-1zM7 23h1v1h-1zM11 23h1v1h-1zM12 23h1v1h-1zM13 23h1v1h-1zM15 23h1v1h-1zM18 23h1v1h-1zM19 23h1v1h-1zM22 23h1v1h-1zM23 23h1v1h-1zM24 23h1v1h-1zM25 23h1v1h-1zM26 23h1v1h-1zM30 23h1v1h-1zM32 23h1v1h-1zM33 23h1v1h-1zM35 23h1v1h-1zM36 23h1v1h-1zM40 23h1v1h-1zM4 24h1v1h-1zM7 24h1v1h-1zM10 24h1v1h-1zM11 24h1v1h-1zM13 24h1v1h-1zM16 24h1v1h-1zM17 24h1v1h-1zM19 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM26 24h1v1h-1zM29 24h1v1h-1zM30 24h1v1h-1zM33 24h1v1h-1zM34 24h1v1h-1zM36 24h1v1h-1zM38 24h1v1h-1zM4 25h1v1h-1zM5 25h1v1h-1zM6 25h1v1h-1zM7 25h1v1h-1zM8 25h1v1h-1zM9 25h1v1h-1zM18 25h1v1h-1zM22 25h1v1h-1zM23 25h1v1h-1zM24 25h1v1h-1zM26 25h1v1h-1zM27 25h1v1h-1zM32 25h1v1h-1zM33 25h1v1h-1zM37 25h1v1h-1zM39 25h1v1h-1zM4 26h1v1h-1zM6 26h1v1h-1zM7 26h1v1h-1zM8 26h1v1h-1zM10 26h1v1h-1zM11 26h1v1h-1zM13 26h1v1h-1zM19 26h1v1h-1zM22 26h1v1h-1zM24 26h1v1h-1zM26 26h1v1h-1zM31 26h1v1h-1zM32 26h1v1h-1zM34 26h1v1h-1zM35 26h1v1h-1zM36 26h1v1h-1zM37 26h1v1h-1zM39 26h1v1h-1zM40 26h1v1h-1zM4 27h1v1h-1zM6 27h1v1h-1zM7 27h1v1h-1zM8 27h1v1h-1zM9 27h1v1h-1zM11 27h1v1h-1zM12 27h1v1h-1zM15 27h1v1h-1zM17 27h1v1h-1zM19 27h1v1h-1zM27 27h1v1h-1zM30 27h1v1h-1zM33 27h1v1h-1zM35 27h1v1h-1zM36 27h1v1h-1zM39 27h1v1h-1zM5 28h1v1h-1zM6 28h1v1h-1zM8 28h1v1h-1zM9 28h1v1h-1zM10 28h1v1h-1zM11 28h1v1h-1zM12 28h1v1h-1zM13 28h1v1h-1zM14 28h1v1h-1zM16 28h1v1h-1zM17 28h1v1h-1zM19 28h1v1h-1zM22 28h1v1h-1zM23 28h1v1h-1zM24 28h1v1h-1zM25 28h1v1h-1zM26 28h1v1h-1zM27 28h1v1h-1zM29 28h1v1h-1zM30 28h1v1h-1zM31 28h1v1h-1zM34 28h1v1h-1zM36 28h1v1h-1zM38 28h1v1h-1zM39 28h1v1h-1zM40 28h1v1h-1zM4 29h1v1h-1zM5 29h1v1h-1zM7 29h1v1h-1zM9 29h1v1h-1zM11 29h1v1h-1zM14 29h1v1h-1zM15 29h1v1h-1zM19 29h1v1h-1zM20 29h1v1h-1zM21 29h1v1h-1zM25 29h1v1h-1zM27 29h1v1h-1zM30 29h1v1h-1zM32 29h1v1h-1zM35 29h1v1h-1zM4 30h1v1h-1zM7 30h1v1h-1zM9 30h1v1h-1zM10 30h1v1h-1zM14 30h1v1h-1zM17 30h1v1h-1zM18 30h1v1h-1zM21 30h1v1h-1zM24 30h1v1h-1zM25 30h1v1h-1zM26 30h1v1h-1zM28 30h1v1h-1zM30 30h1v1h-1zM31 30h1v1h-1zM32 30h1v1h-1zM33 30h1v1h-1zM34 30h1v1h-1zM39 30h1v1h-1zM40 30h1v1h-1zM4 31h1v1h-1zM12 31h1v1h-1zM16 31h1v1h-1zM20 31h1v1h-1zM25 31h1v1h-1zM28 31h1v1h-1zM30 31h1v1h-1zM31 31h1v1h-1zM33 31h1v1h-1zM35 31h1v1h-1zM39 31h1v1h-1zM4 32h1v1h-1zM6 32h1v1h-1zM10 32h1v1h-1zM11 32h1v1h-1zM12 32h1v1h-1zM14 32h1v1h-1zM15 32h1v1h-1zM16 32h1v1h-1zM18 32h1v1h-1zM20 32h1v1h-1zM21 32h1v1h-1zM26 32h1v1h-1zM27 32h1v1h-1zM28 32h1v1h-1zM29 32h1v1h-1zM30 32h1v1h-1zM32 32h1v1h-1zM33 32h1v1h-1zM34 32h1v1h-1zM35 32h1v1h-1zM36 32h1v1h-1zM37 32h1v1h-1zM38 32h1v1h-1zM40 32h1v1h-1zM12 33h1v1h-1zM13 33h1v1h-1zM15 33h1v1h-1zM16 33h1v1h-1zM20 33h1v1h-1zM21 33h1v1h-1zM22 33h1v1h-1zM23 33h1v1h-1zM24 33h1v1h-1zM25 33h1v1h-1zM27 33h1v1h-1zM31 33h1v1h-1zM32 33h1v1h-1zM36 33h1v1h-1zM37 33h1v1h-1zM4 34h1v1h-1zM5 34h1v1h-1zM6 34h1v1h-1zM7 34h1v1h-1zM8 34h1v1h-1zM9 34h1v1h-1zM10 34h1v1h-1zM13 34h1v1h-1zM19 34h1v1h-1zM21 34h1v1h-1zM25 34h1v1h-1zM28 34h1v1h-1zM29 34h1v1h-1zM32 34h1v1h-1zM34 34h1v1h-1zM36 34h1v1h-1zM38 34h1v1h-1zM39 34h1v1h-1zM40 34h1v1h-1zM4 35h1v1h-1zM10 35h1v1h-1zM12 35h1v1h-1zM19 35h1v1h-1zM21 35h1v1h-1zM22 35h1v1h-1zM23 35h1v1h-1zM25 35h1v1h-1zM26 35h1v1h-1zM32 35h1v1h-1zM36 35h1v1h-1zM37 35h1v1h-1zM39 35h1v1h-1zM40 35h1v1h-1zM4 36h1v1h-1zM6 36h1v1h-1zM7 36h1v1h-1zM8 36h1v1h-1zM10 36h1v1h-1zM12 36h1v1h-1zM15 36h1v1h-1zM19 36h1v1h-1zM20 36h1v1h-1zM25 36h1v1h-1zM28 36h1v1h-1zM29 36h1v1h-1zM31 36h1v1h-1zM32 36h1v1h-1zM33 36h1v1h-1zM34 36h1v1h-1zM35 36h1v1h-1zM36 36h1v1h-1zM38 36h1v1h-1zM40 36h1v1h-1zM4 37h1v1h-1zM6 37h1v1h-1zM7 37h1v1h-1zM8 37h1v1h-1zM10 37h1v1h-1zM12 37h1v1h-1zM13 37h1v1h-1zM14 37h1v1h-1zM18 37h1v1h-1zM19 37h1v1h-1zM22 37h1v1h-1zM24 37h1v1h-1zM26 37h1v1h-1zM27 37h1v1h-1zM29 37h1v1h-1zM31 37h1v1h-1zM32 37h1v1h-1zM34 37h1v1h-1zM36 37h1v1h-1zM38 37h1v1h-1zM40 37h1v1h-1zM4 38h1v1h-1zM6 38h1v1h-1zM7 38h1v1h-1zM8 38h1v1h-1zM10 38h1v1h-1zM12 38h1v1h-1zM13 38h1v1h-1zM17 38h1v1h-1zM19 38h1v1h-1zM20 38h1v1h-1zM22 38h1v1h-1zM23 38h1v1h-1zM26 38h1v1h-1zM28 38h1v1h-1zM29 38h1v1h-1zM30 38h1v1h-1zM32 38h1v1h-1zM37 38h1v1h-1zM39 38h1v1h-1zM40 38h1v1h-1zM4 39h1v1h-1zM10 39h1v1h-1zM14 39h1v1h-1zM16 39h1v1h-1zM19 39h1v1h-1zM23 39h1v1h-1zM24 39h1v1h-1zM25 39h1v1h-1zM26 39h1v1h-1zM27 39h1v1h-1zM31 39h1v1h-1zM32 39h1v1h-1zM33 39h1v1h-1zM36 39h1v1h-1zM40 39h1v1h-1zM4 40h1v1h-1zM5 40h1v1h-1zM6 40h1v1h-1zM7 40h1v1h-1zM8 40h1v1h-1zM9 40h1v1h-1zM10 40h1v1h-1zM12 40h1v1h-1zM13 40h1v1h-1zM15 40h1v1h-1zM17 40h1v1h-1zM18 40h1v1h-1zM19 40h1v1h-1zM20 40h1v1h-1zM21 40h1v1h-1zM23 40h1v1h-1zM24 40h1v1h-1zM26 40h1v1h-1zM27 40h1v1h-1zM29 40h1v1h-1zM30 40h1v1h-1zM33 40h1v1h-1zM36 40h1v1h-1zM38 40h1v1h-1zM39 40h1v1h-1zM40 40h1v1h-1z"/></svg><div><h2 style="margin-bottom:6px;">Ábrelo en tu celular</h2><p>Esta app se usa en el teléfono. Apunta la cámara a este código y toca el enlace que aparece.</p><p class="solo-papel">www.copamientoterritorial.cl/app-agricultores/instalar.html</p></div></div></section>
 
-  <div class="seg" role="tablist">
-    <button data-so="android" class="on" role="tab">🤖 Android</button>
-    <button data-so="ios" role="tab">🍎 iPhone / iPad</button>
-  </div>
+  <section class="p">
+    <h2><small>Paso 1</small>Instala la app</h2>
+    <div class="ok" id="lista" hidden>✅ ¡Listo, quedó instalada! Sigue con el paso 2.</div>
+    <div class="seg no-papel" role="group" aria-label="¿Qué celular tienes?"><button type="button" data-so="android" aria-pressed="true">Android</button><button type="button" data-so="ios" aria-pressed="false">iPhone</button></div>
 
-  <!-- ══ ANDROID ══ -->
-  <section data-panel="android">
-    <details open>
-      <summary>🟢 Google Chrome <span class="tag">Recomendado</span></summary>
-      <ol>
-        <li>Abre el enlace de la app en <b>Chrome</b>.</li>
-        <li>Si aparece abajo el aviso <span class="k">Instalar</span> o <span class="k">Agregar a pantalla principal</span>, tócalo.</li>
-        <li>Si no aparece: toca el menú <span class="k">⋮</span> (arriba a la derecha) → <span class="k">Instalar app</span> o <span class="k">Agregar a la pantalla principal</span>.</li>
-        <li>Confirma con <span class="k">Instalar</span>. El ícono 🌾 queda en tu pantalla de inicio.</li>
-      </ol>
-    </details>
-    <details>
-      <summary>🔵 Samsung Internet</summary>
-      <ol>
-        <li>Abre el enlace en <b>Samsung Internet</b>.</li>
-        <li>Toca el ícono <span class="k">⬇ Instalar</span> en la barra de dirección, si aparece.</li>
-        <li>Si no: toca el menú <span class="k">☰</span> (abajo a la derecha) → <span class="k">Agregar página a</span> → <span class="k">Pantalla de inicio</span>.</li>
-        <li>Confirma con <span class="k">Agregar</span>.</li>
-      </ol>
-    </details>
-    <details>
-      <summary>🌀 Microsoft Edge</summary>
-      <ol>
-        <li>Abre el enlace en <b>Edge</b>.</li>
-        <li>Toca el menú <span class="k">⋯</span> (abajo al centro).</li>
-        <li>Elige <span class="k">Agregar al teléfono</span> o <span class="k">Instalar app</span>.</li>
-        <li>Confirma con <span class="k">Instalar</span>.</li>
-      </ol>
-    </details>
-    <details>
-      <summary>🦊 Firefox</summary>
-      <ol>
-        <li>Abre el enlace en <b>Firefox</b>.</li>
-        <li>Toca el menú <span class="k">⋮</span>.</li>
-        <li>Elige <span class="k">Instalar</span> o <span class="k">Agregar a la pantalla de inicio</span>.</li>
-        <li>Confirma con <span class="k">Agregar</span>.</li>
-      </ol>
-    </details>
-    <div class="ojo">💡 Si tu navegador no muestra ninguna de estas opciones, actualízalo o usa <b>Chrome</b>.</div>
+    <div data-so-panel="android">
+      <h3 class="solo-papel">En Android (Samsung, Motorola, Xiaomi, Huawei…)</h3>
+      <div id="directo" hidden><button class="bt g" id="btn-instalar" type="button">📲 Instalar la app</button><p class="s" style="margin:12px 0 0;">Toca el botón verde y después toca <b>Instalar</b>. Nada más.</p></div>
+      <div id="amano"><ol class="d">
+        <li><div class="dib"><svg viewBox="0 0 220 190" role="img" aria-label="Navegador con el menú de tres puntos marcado arriba a la derecha"><defs><clipPath id="c1"><rect x="4" y="4" width="212" height="182" rx="16"/></clipPath></defs><g clip-path="url(#c1)"><rect x="4" y="4" width="212" height="182" fill="#fff"/><rect x="4" y="4" width="212" height="46" fill="#F1F5F9"/><rect x="18" y="15" width="146" height="25" rx="12.500" fill="#fff"/><rect x="32" y="23" width="96" height="9" rx="4.5" fill="#CBD5E1"/><circle cx="191" cy="19" r="2.800" fill="#0F172A"/><circle cx="191" cy="27" r="2.800" fill="#0F172A"/><circle cx="191" cy="35" r="2.800" fill="#0F172A"/><rect x="173" y="10" width="36" height="35" rx="14" fill="none" stroke="#DC2626" stroke-width="4"/><rect x="22" y="74" width="120" height="9" rx="4.5" fill="#E2E8F0"/><rect x="22" y="94" width="170" height="9" rx="4.5" fill="#E2E8F0"/><rect x="22" y="114" width="150" height="9" rx="4.5" fill="#E2E8F0"/><rect x="22" y="134" width="165" height="9" rx="4.5" fill="#E2E8F0"/></g><rect x="4" y="4" width="212" height="182" rx="16" fill="none" stroke="#334155" stroke-width="4"/></svg></div><div class="tx"><b class="n">1</b><span>Toca los <b>tres puntos ⋮</b> que están arriba a la derecha.</span></div></li>
+        <li><div class="dib"><svg viewBox="0 0 220 190" role="img" aria-label="Menú con la opción Agregar a la pantalla principal marcada"><defs><clipPath id="c2"><rect x="4" y="4" width="212" height="182" rx="16"/></clipPath></defs><g clip-path="url(#c2)"><rect x="4" y="4" width="212" height="182" fill="#fff"/><rect x="22" y="30" width="120" height="9" rx="4.5" fill="#E2E8F0"/><rect x="22" y="50" width="170" height="9" rx="4.5" fill="#E2E8F0"/><rect x="22" y="70" width="150" height="9" rx="4.5" fill="#E2E8F0"/><rect x="22" y="90" width="165" height="9" rx="4.5" fill="#E2E8F0"/><rect x="28" y="14" width="184" height="160" rx="10" fill="#fff" stroke="#CBD5E1" stroke-width="2"/><rect x="46" y="32" width="90" height="9" rx="4.5" fill="#E2E8F0"/><rect x="46" y="58" width="110" height="9" rx="4.5" fill="#E2E8F0"/><text x="44" y="99" font-family="Segoe UI,Roboto,Arial,sans-serif" font-size="15" font-weight="600" fill="#0F172A">Agregar a la</text><text x="44" y="117" font-family="Segoe UI,Roboto,Arial,sans-serif" font-size="15" font-weight="600" fill="#0F172A">pantalla principal</text><rect x="35" y="80" width="170" height="48" rx="14" fill="none" stroke="#DC2626" stroke-width="4"/><rect x="46" y="146" width="84" height="9" rx="4.5" fill="#E2E8F0"/></g><rect x="4" y="4" width="212" height="182" rx="16" fill="none" stroke="#334155" stroke-width="4"/></svg></div><div class="tx"><b class="n">2</b><span>Toca <b>Agregar a la pantalla principal</b> o <b>Instalar app</b>.</span></div></li>
+        <li><div class="dib"><svg viewBox="0 0 220 190" role="img" aria-label="Ventana Instalar app con el botón Instalar marcado"><defs><clipPath id="c3"><rect x="4" y="4" width="212" height="182" rx="16"/></clipPath></defs><g clip-path="url(#c3)"><rect x="4" y="4" width="212" height="182" fill="#fff"/><rect x="4" y="4" width="212" height="182" fill="#CBD5E1"/><rect x="20" y="30" width="180" height="130" rx="14" fill="#fff"/><text x="34" y="56" font-family="Segoe UI,Roboto,Arial,sans-serif" font-size="15" font-weight="700" fill="#0F172A">Instalar app</text><image href="icon-192.png" x="34" y="70" width="34" height="34"/><rect x="78" y="76" width="84" height="9" rx="4.5" fill="#E2E8F0"/><rect x="78" y="92" width="60" height="9" rx="4.5" fill="#E2E8F0"/><text x="46" y="142" font-family="Segoe UI,Roboto,Arial,sans-serif" font-size="13" font-weight="600" fill="#64748B">Cancelar</text><text x="155" y="142" font-family="Segoe UI,Roboto,Arial,sans-serif" font-size="14" font-weight="700" fill="#2563EB" text-anchor="middle">Instalar</text><rect x="120" y="122" width="70" height="32" rx="14" fill="none" stroke="#DC2626" stroke-width="4"/></g><rect x="4" y="4" width="212" height="182" rx="16" fill="none" stroke="#334155" stroke-width="4"/></svg></div><div class="tx"><b class="n">3</b><span>Toca <b>Instalar</b>.</span></div></li>
+      </ol><div class="nota">¿No ves esa opción? Esta página tiene que estar abierta en <b>Chrome</b>.<a class="bt no-papel" id="chrome" href="#" style="margin-top:10px;">Abrir en Chrome</a></div></div>
+    </div>
+
+    <div data-so-panel="ios" hidden>
+      <h3 class="solo-papel">En iPhone</h3>
+      <ol class="d">
+        <li><div class="dib"><svg viewBox="0 0 220 190" role="img" aria-label="Barra inferior de Safari con el botón Compartir marcado"><defs><clipPath id="c4"><rect x="4" y="4" width="212" height="182" rx="16"/></clipPath></defs><g clip-path="url(#c4)"><rect x="4" y="4" width="212" height="182" fill="#fff"/><rect x="22" y="30" width="120" height="9" rx="4.5" fill="#E2E8F0"/><rect x="22" y="50" width="170" height="9" rx="4.5" fill="#E2E8F0"/><rect x="22" y="70" width="150" height="9" rx="4.5" fill="#E2E8F0"/><rect x="22" y="90" width="165" height="9" rx="4.5" fill="#E2E8F0"/><rect x="4" y="128" width="212" height="58" fill="#F1F5F9"/><rect x="24" y="152" width="30" height="9" rx="4.5" fill="#CBD5E1"/><g transform="translate(99 143)" fill="none" stroke="#2563EB" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11H2v15h18V11h-4M11 18V1M5.500 6.500 11 1l5.500 5.500"/></g><rect x="84" y="134" width="52" height="46" rx="14" fill="none" stroke="#DC2626" stroke-width="4"/><rect x="166" y="152" width="30" height="9" rx="4.5" fill="#CBD5E1"/></g><rect x="4" y="4" width="212" height="182" rx="16" fill="none" stroke="#334155" stroke-width="4"/></svg></div><div class="tx"><b class="n">1</b><span>Toca el botón <b>Compartir</b>, el cuadrado con una flecha hacia arriba. Si no lo ves, toca primero los <b>tres puntos</b>.</span></div></li>
+        <li><div class="dib"><svg viewBox="0 0 220 190" role="img" aria-label="Lista de Compartir con la opción Agregar a inicio marcada"><defs><clipPath id="c5"><rect x="4" y="4" width="212" height="182" rx="16"/></clipPath></defs><g clip-path="url(#c5)"><rect x="4" y="4" width="212" height="182" fill="#fff"/><rect x="4" y="4" width="212" height="182" fill="#E2E8F0"/><rect x="16" y="24" width="188" height="150" rx="12" fill="#fff"/><rect x="34" y="44" width="80" height="9" rx="4.5" fill="#E2E8F0"/><rect x="34" y="72" width="104" height="9" rx="4.5" fill="#E2E8F0"/><text x="32" y="116" font-family="Segoe UI,Roboto,Arial,sans-serif" font-size="15" font-weight="600" fill="#0F172A">Agregar a inicio</text><rect x="166" y="101" width="20" height="20" rx="5" fill="none" stroke="#0F172A" stroke-width="2"/><path d="M176 106v10M171 111h10" stroke="#0F172A" stroke-width="2"/><rect x="22" y="92" width="176" height="38" rx="14" fill="none" stroke="#DC2626" stroke-width="4"/><rect x="34" y="148" width="92" height="9" rx="4.5" fill="#E2E8F0"/></g><rect x="4" y="4" width="212" height="182" rx="16" fill="none" stroke="#334155" stroke-width="4"/></svg></div><div class="tx"><b class="n">2</b><span>Baja por la lista y toca <b>Agregar a inicio</b>.</span></div></li>
+        <li><div class="dib"><svg viewBox="0 0 220 190" role="img" aria-label="Pantalla Agregar a inicio con el botón Agregar marcado"><defs><clipPath id="c6"><rect x="4" y="4" width="212" height="182" rx="16"/></clipPath></defs><g clip-path="url(#c6)"><rect x="4" y="4" width="212" height="182" fill="#fff"/><rect x="4" y="4" width="212" height="182" fill="#F1F5F9"/><text x="18" y="40" font-family="Segoe UI,Roboto,Arial,sans-serif" font-size="13" font-weight="600" fill="#64748B">Cancelar</text><text x="172" y="40" font-family="Segoe UI,Roboto,Arial,sans-serif" font-size="14" font-weight="700" fill="#2563EB" text-anchor="middle">Agregar</text><rect x="136" y="19" width="74" height="33" rx="14" fill="none" stroke="#DC2626" stroke-width="4"/><rect x="18" y="70" width="184" height="66" rx="12" fill="#fff"/><image href="icon-192.png" x="30" y="81" width="44" height="44"/><rect x="86" y="88" width="96" height="9" rx="4.5" fill="#E2E8F0"/><rect x="86" y="108" width="70" height="9" rx="4.5" fill="#E2E8F0"/></g><rect x="4" y="4" width="212" height="182" rx="16" fill="none" stroke="#334155" stroke-width="4"/></svg></div><div class="tx"><b class="n">3</b><span>Toca <b>Agregar</b>, arriba a la derecha.</span></div></li>
+      </ol><div class="nota">¿No ves esa opción? Esta página tiene que estar abierta en <b>Safari</b>.</div>
+    </div>
   </section>
 
-  <!-- ══ iPHONE / iPAD ══ -->
-  <section data-panel="ios" hidden>
-    <details open>
-      <summary>🧭 Safari <span class="tag">Recomendado</span></summary>
-      <ol>
-        <li>Abre el enlace de la app en <b>Safari</b>.</li>
-        <li>Toca el botón <span class="k">Compartir</span> (el cuadrado con una flecha hacia arriba, abajo al centro; en iPad, arriba).</li>
-        <li>Baja en la lista y toca <span class="k">Agregar a inicio</span>.</li>
-        <li>Toca <span class="k">Agregar</span> (arriba a la derecha). El ícono 🌾 queda en tu pantalla de inicio.</li>
-      </ol>
-    </details>
-    <details>
-      <summary>🟢 Chrome en iPhone</summary>
-      <ol>
-        <li>Abre el enlace en <b>Chrome</b> (necesita iOS 16.4 o más reciente).</li>
-        <li>Toca el botón <span class="k">Compartir</span> que está en la barra de dirección, arriba a la derecha.</li>
-        <li>Elige <span class="k">Agregar a inicio</span> y luego <span class="k">Agregar</span>.</li>
-      </ol>
-    </details>
-    <details>
-      <summary>🌐 Otros navegadores (Edge, Firefox…)</summary>
-      <ol>
-        <li>Copia el enlace de la app.</li>
-        <li>Ábrelo en <b>Safari</b> y sigue los pasos de Safari.</li>
-      </ol>
-    </details>
-    <div class="ojo">⚠️ En iPhone, <b>no borres los datos de Safari</b> (Ajustes → Safari → Borrar historial y datos) mientras tengas registros sin enviar: se perderían.</div>
+  <section class="p">
+    <h2><small>Paso 2</small>Busca el ícono</h2>
+    <ol class="d casa"><li><div class="dib"><svg viewBox="0 0 220 190" role="img" aria-label="Pantalla de inicio del teléfono con el ícono de la app marcado"><defs><clipPath id="c7"><rect x="4" y="4" width="212" height="182" rx="16"/></clipPath></defs><g clip-path="url(#c7)"><rect x="4" y="4" width="212" height="182" fill="#fff"/><rect x="4" y="4" width="212" height="182" fill="#BFDBFE"/><rect x="24" y="26" width="38" height="38" rx="10" fill="#fff" opacity=".75"/><rect x="92" y="26" width="38" height="38" rx="10" fill="#fff" opacity=".75"/><rect x="160" y="26" width="38" height="38" rx="10" fill="#fff" opacity=".75"/><rect x="24" y="104" width="38" height="38" rx="10" fill="#fff" opacity=".75"/><rect x="160" y="104" width="38" height="38" rx="10" fill="#fff" opacity=".75"/><image href="icon-192.png" x="88" y="94" width="46" height="46"/><rect x="76" y="84" width="70" height="68" rx="14" fill="none" stroke="#DC2626" stroke-width="4"/></g><rect x="4" y="4" width="212" height="182" rx="16" fill="none" stroke="#334155" stroke-width="4"/></svg></div><div class="tx"><span>Sal del navegador y busca este ícono entre tus aplicaciones. <b>Desde ahora entra siempre por ahí.</b></span></div></li></ol>
   </section>
 
-  <div class="card" style="margin-top:14px;">
-    <h2>✅ Después de instalar</h2>
-    <ol class="pasos">
-      <li>Abre la app desde su ícono 🌾 <b>con señal</b> e ingresa con tu <b>correo y clave</b> del sistema.</li>
-      <li>Cuando lo pida, <b>permite la ubicación y la cámara</b>: se usan para marcar el lugar y tomar fotos.</li>
-      <li>En la pestaña <span class="k">👤 Yo</span>, toca <span class="k">⬇️ Descargar mapa de la Asociación</span> (ideal con Wi-Fi).</li>
-      <li>Listo: ya puedes registrar en terreno <b>sin señal</b>. Lo registrado se envía solo cuando vuelve la conexión (lo ves arriba a la derecha: <span class="k">✅ Al día</span> o <span class="k">⏳ por enviar</span>).</li>
-    </ol>
-  </div>
+  <section class="p">
+    <h2><small>Paso 3</small>Entra por primera vez</h2>
+    <ol class="t"><li>Abre la app desde su ícono, <b>con señal</b>.</li><li>Escribe el <b>mismo correo y clave</b> que usas en Copamiento Territorial.</li><li>Toca <b>Ingresar</b>.</li><li>Si te pregunta por la <b>ubicación</b> o la <b>cámara</b>, toca <b>Permitir</b>.</li><li>Con Wi-Fi, entra a <b>👤 Yo</b> y toca <b>⬇️ Descargar mapa de la Asociación</b>. Así tendrás el mapa sin señal.</li></ol>
+  </section>
 
-  <div class="card">
-    <h2>🛟 Problemas frecuentes</h2>
-    <p><b>No aparece «Instalar»:</b> actualiza el navegador o usa Chrome (Android) o Safari (iPhone).</p>
-    <p style="margin-top:8px;"><b>No toma mi ubicación:</b> activa la ubicación del teléfono y revisa que el navegador tenga permiso (Ajustes → Aplicaciones → Chrome/Safari → Ubicación).</p>
-    <p style="margin-top:8px;"><b>¿Se cierra la sesión sin señal?</b> No. La sesión se mantiene; no cierres sesión si tienes envíos pendientes.</p>
-    <p style="margin-top:8px;"><b>¿Cómo se actualiza?</b> La app revisa sola si hay una versión nueva. Si aparece el aviso azul
-      <span class="k">🆕 Nueva versión</span>, toca <span class="k">Actualizar ahora</span> (no se pierde nada de lo registrado).
-      También puedes revisarlo en <span class="k">👤 Yo › 🔄 Buscar actualización</span>.</p>
-  </div>
+  <section class="p">
+    <h2>Cómo se usa</h2>
+    <dl><dt>Ver lo de hoy</dt><dd>La pestaña <b>🏠 Hoy</b> muestra las actividades que te tocan.</dd><dt>Registrar</dt><dd>Elige la actividad, completa los datos, saca la foto y guarda.</dd><dt>Revisar que se envió</dt><dd>Mira arriba a la derecha: <b>✅ Al día</b> es que ya se envió todo; <b>⏳ por enviar</b> es que falta señal.</dd></dl>
+    <div class="nota"><b>¿Sin señal?</b> Sigue usando la app. Lo que registras queda guardado en el teléfono y se envía cuando vuelve la señal. Mientras tengas algo sin enviar, no borres la app ni cierres tu sesión.</div>
+  </section>
+
+  <section class="p" id="ayuda">
+    <h2>Si algo no funciona</h2>
+    <details><summary>No aparece la opción de instalar</summary><p>Puede que ya esté instalada: busca su ícono entre tus aplicaciones. Si no está, abre esta página en <b>Chrome</b> (Android) o <b>Safari</b> (iPhone).</p></details>
+    <details><summary>No está en Play Store ni App Store</summary><p>Así es. Se instala desde esta página y queda como cualquier otra aplicación.</p></details>
+    <details><summary>Dice que el correo o la clave están malos</summary><p>Son los mismos de Copamiento Territorial. Prueba primero en el computador, en <b>www.copamientoterritorial.cl</b>. Si tampoco entras, pide una clave nueva al Administrador.</p></details>
+    <details><summary>¿Cómo la actualizo?</summary><p>Si aparece el aviso <b>🆕 Nueva versión</b>, toca <b>Actualizar ahora</b>. No se pierde lo que registraste.</p></details>
+    <details><summary>No toma la ubicación o no abre la cámara</summary><p><b>Android:</b> deja el dedo sobre el ícono de la app, toca <b>Información</b> y luego <b>Permisos</b>. <b>iPhone:</b> entra a <b>Ajustes</b>, <b>Privacidad y seguridad</b> y da permiso a la app.</p></details>
+  </section>
+
+  <div class="no-papel"><button class="bt" id="compartir" type="button">Compartir este manual</button><button class="bt" id="imprimir" type="button" hidden>Imprimir o guardar en PDF</button><a class="bt" href="app.html">Ya la instalé: abrir la app</a><p class="url" id="aviso" role="status"></p></div>
 </main>
-<footer>Copamiento Territorial · Asociación de Agricultores Malleco</footer>
 <script>
-// Pestaña según el teléfono (iPhone/iPad → iOS) y botón «Instalar ahora» cuando el navegador lo permite (Android Chrome/Edge/Samsung)
 (function () {
-  var esIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var $ = function (id) { return document.getElementById(id); }, ua = navigator.userAgent;
+  var ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), android = /android/i.test(ua);
   function ver(so) {
-    document.querySelectorAll('[data-so]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-so') === so); });
-    document.querySelectorAll('[data-panel]').forEach(function (p) { p.hidden = p.getAttribute('data-panel') !== so; });
+    document.querySelectorAll('[data-so]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-so') === so)); });
+    document.querySelectorAll('[data-so-panel]').forEach(function (p) { p.hidden = p.getAttribute('data-so-panel') !== so; });
   }
   document.querySelectorAll('[data-so]').forEach(function (b) { b.addEventListener('click', function () { ver(b.getAttribute('data-so')); }); });
-  ver(esIOS ? 'ios' : 'android');
-  document.getElementById('url-app').textContent = location.host ? location.host + location.pathname.replace(/instalar\.html$/, 'app.html') : 'copamientoterritorial.cl/app-agricultores/app.html';
-  var evento = null, btn = document.getElementById('btn-instalar');
-  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); evento = e; btn.style.display = 'block'; });
-  btn.addEventListener('click', function () { if (!evento) return; evento.prompt(); evento.userChoice.then(function () { evento = null; btn.style.display = 'none'; }); });
-  window.addEventListener('appinstalled', function () { btn.style.display = 'none'; });
+  ver(ios ? 'ios' : 'android');
+  var pc = !ios && !android;
+  $('pc').hidden = !pc; $('imprimir').hidden = !pc; $('chrome').hidden = !android;
+  $('chrome').href = 'intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end';
+  // Instalación directa: el navegador avisa que se puede (Chrome, Edge y Samsung en Android). En el computador se muestran los pasos del celular.
+  var ev = null;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); if (!android) return; ev = e; $('directo').hidden = false; $('amano').hidden = true; });
+  $('btn-instalar').addEventListener('click', function () {
+    if (!ev) return; var x = ev; ev = null; x.prompt();
+    x.userChoice.then(function (r) { $('directo').hidden = true; if (r.outcome !== 'accepted') $('amano').hidden = false; });
+  });
+  window.addEventListener('appinstalled', function () { $('directo').hidden = true; $('amano').hidden = true; $('lista').hidden = false; });
+  var enlace = location.origin + location.pathname;
+  $('compartir').addEventListener('click', function () {
+    if (navigator.share) { navigator.share({ title: document.title, text: 'Instala la app Agricultores Malleco en tu celular:', url: enlace }).catch(function () {}); return; }
+    var fin = function (ok) { $('aviso').textContent = ok ? '✅ Enlace copiado: pégalo en WhatsApp o en un correo.' : enlace; };
+    if (navigator.clipboard) navigator.clipboard.writeText(enlace).then(function () { fin(true); }, function () { fin(false); }); else fin(false);
+  });
+  // Al imprimir se abren todas las respuestas
+  window.addEventListener('beforeprint', function () { document.querySelectorAll('details').forEach(function (d) { d.open = true; }); $('directo').hidden = true; $('amano').hidden = false; });
+  $('imprimir').addEventListener('click', function () { window.print(); });
+  if (/[?&]imprimir=1/.test(location.search)) window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 400); });
 })();
 </script>
 </body>

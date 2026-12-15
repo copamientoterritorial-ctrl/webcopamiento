@@ -84,6 +84,7 @@ async function limpCargarPapelera_() {
   const S = state.limp, cont = document.getElementById('limp-cuerpo'); if (!cont) return;
   cont.innerHTML = '<div class="layer-empty-msg">Cargando la papelera…</div>';
   const { data, error } = await supabaseClient.from('papelera_datos').select('id, fuente, registro_id, resumen, motivo, eliminado_por, eliminado_en, restaurado_en')
+    .order('restaurado_en', { ascending: false, nullsFirst: true })   // primero lo que sigue en la papelera: lo ya restaurado no debe taparlo
     .order('eliminado_en', { ascending: false }).limit(1000);
   if (error) { cont.innerHTML = '<div class="layer-empty-msg">⚠️ ' + escapeHtml_(/papelera_datos|does not exist|schema cache/i.test(error.message) ? 'Falta ejecutar en Supabase el SQL 154.' : error.message) + '</div>'; return; }
   S.papelera = data || []; S.selP = new Set();
@@ -97,7 +98,7 @@ function limpRenderPapelera_() {
   const S = state.limp, cont = document.getElementById('limp-cuerpo'); if (!cont) return;
   const P = S.papelera || [], vivos = P.filter(p => !p.restaurado_en);
   cont.innerHTML =
-    '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap;"><b>' + vivos.length + '</b> en la papelera' +
+    '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap;"><b>' + vivos.length + '</b> en la papelera' + (vivos.length >= 1000 ? ' <small>(se muestran las 1.000 más recientes)</small>' : '') +
       (P.length > vivos.length ? ' · <small style="color:var(--text-tertiary);">' + (P.length - vivos.length) + ' ya restaurado(s)</small>' : '') +
       '<span style="margin-left:auto;">' + S.selP.size + ' seleccionado(s)</span>' +
       '<button class="btn-primary" data-limp="restaurar"' + (S.selP.size ? '' : ' disabled') + '>↩️ Restaurar</button>' +

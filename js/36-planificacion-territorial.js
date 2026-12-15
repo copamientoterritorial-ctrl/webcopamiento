@@ -88,7 +88,7 @@ async function terrCargarTipos_() {
 async function terrLeerTodo_(tabla, comuna) {
   const out = [];
   for (let d = 0; ; d += 1000) {
-    const { data, error } = await supabaseClient.from(tabla).select('*').eq('comuna_id', comuna).range(d, d + 999);
+    const { data, error } = await supabaseClient.from(tabla).select('*').eq('comuna_id', comuna).order('id').range(d, d + 999);   // orden fijo: sin él, las páginas de 1.000 repiten u omiten filas
     if (error) throw error;
     out.push(...(data || [])); if (!data || data.length < 1000) break;
   }
@@ -454,7 +454,8 @@ async function terrEliminar_(id) {
  *   'lote'  → RPC terr_eliminar_lote (SQL 234): todos los que editan la comuna; queda en la papelera.
  *   'admin' → RPC admin_limpieza_eliminar (SQL 154): Administrador mientras falte el 234; queda en la papelera.
  *   'directo' → DELETE con RLS (otros perfiles sin el 234): no hay papelera, así que antes se descarga un respaldo GeoJSON importable. */
-const TERR_DEL_LOTE = 100;
+const TERR_DEL_LOTE = { lote: 500, admin: 100, directo: 100 };   // elementos por envío según la vía
+const TERR_DEL_MAX_DET = 500;                                     // «Ver uno a uno»: tope de elementos en pantalla por capa
 async function terrAbrirEliminarVarias_() {
   if (!state.activeComunaId) { mostrarToast_('Elige primero una comuna.'); return; }
   if (!terrPuedeEditarPerfil_()) { mostrarToast_('Tu perfil solo puede consultar.'); return; }
@@ -506,7 +507,8 @@ function terrDelFilaHtml_(g, i, n) {
     '<td><button class="popup-btn" type="button" data-del-abrir="' + escapeHtml_(g.k) + '">' + escapeHtml_(txtVer) + '</button></td></tr>';
   if (abierto) {
     html += '<tr class="terr-del-det"><td></td><td colspan="6">';
-    g.filas.forEach(r => {
+    if (total > TERR_DEL_MAX_DET) html += '<p class="terr-del-nota">Se muestran ' + Number(TERR_DEL_MAX_DET) + ' de ' + Number(total) + '. La casilla de la capa los elige todos.</p>';
+    g.filas.slice(0, TERR_DEL_MAX_DET).forEach(r => {
       html += '<label><input type="checkbox" data-del="uno" data-id="' + escapeHtml_(r.id) + '"' + (D.sel.has(r.id) ? ' checked' : '') + '> ' + escapeHtml_(r.nombre || '(sin nombre)') + '</label>';
     });
     html += '</td></tr>';
@@ -578,9 +580,10 @@ async function terrDelEjecutar_() {
   D.ocupado = true; btn.disabled = true;
   let n = 0, falla = null;
   try {
-    for (let i = 0; i < ids.length && !falla; i += TERR_DEL_LOTE) {
+    const paso = TERR_DEL_LOTE[D.via];
+    for (let i = 0; i < ids.length && !falla; i += paso) {
       nota.textContent = 'Eliminando… ' + i + ' de ' + ids.length;
-      const r = await terrDelLote_(D.via, capa, ids.slice(i, i + TERR_DEL_LOTE));
+      const r = await terrDelLote_(D.via, capa, ids.slice(i, i + paso));
       if (r.error) falla = r.error.message; else n += r.n;
     }
   } catch (e) { falla = e.message || String(e); }

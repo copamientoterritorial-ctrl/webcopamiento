@@ -6,6 +6,24 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-15-apps-y-manuales', fecha: '15-12-2026', titulo: 'Todas las apps en un solo lugar, listas para compartir',
+    items: [
+      { ico: '📲', t: 'Administración › Apps y manuales', perfiles: ['admin'],
+        d: 'Las cinco apps del sistema con su enlace y su <b>manual de instalación paso a paso</b>, para Android y iPhone. Envíalo por <b>WhatsApp</b>, copia el mensaje, muestra el ' +
+           '<b>código QR</b> o imprime el manual. El mensaje no lleva usuario ni clave: esos datos se entregan aparte.' }
+    ]
+  },
+  {
+    id: '2026-12-15-monitores-bosque', fecha: '15-12-2026', titulo: 'Bosques recreativos: los monitores registran desde su celular',
+    items: [
+      { ico: '🌳', t: 'Pestaña «👷 Monitores» en Gestión Bosque Recreativo', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'Los monitores usan una app muy simple: empiezan su turno, anotan cada grupo que llega, avisan problemas con foto y revisan mesas, fogones y letreros. Tú ves quién está en ' +
+           'turno, cuántas personas llegaron y a qué hora, y los <b>avisos sin atender</b>. Al marcar <b>✅ Atender</b>, el monitor lee tu respuesta en su celular.' },
+      { ico: '🔑', t: 'Crea las cuentas de los monitores', perfiles: ['admin'],
+        d: 'En Administración › Usuarios › <b>🌳 Monitores de bosque</b>: nombre, usuario, clave y los bosques donde trabaja. Se le envía su acceso por WhatsApp.' }
+    ]
+  },
+  {
     id: '2026-12-15-ppa-antes-de-plazo', fecha: '15-12-2026', titulo: 'PPA: lo hecho antes de plazo ya cuenta en el avance a la fecha',
     items: [
       { ico: '📅', t: 'El avance a la fecha incluye las acciones adelantadas', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],

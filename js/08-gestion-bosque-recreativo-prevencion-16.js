@@ -2,7 +2,7 @@
  * Modelo: bosques_recreativos (maestro + administración + acceso), br_visitas (diarias → temporada dic–mar),
  * br_revisiones (checklist de terreno: mesas, fogones, letreros), br_proyectos + br_cotizaciones + br_gastos
  * (inversión) y br_bitacora (trazabilidad automática por triggers). Vista resumen: v_bosques_resumen.
- * Pestañas: 📊 Resumen · 🗺️ Mapa · 🪑 Implementación · 💰 Inversión. Ficha por bosque (administración y acceso).
+ * Pestañas: 📊 Resumen · 🗺️ Mapa · 🪑 Implementación · 💰 Inversión · 👷 Monitores (js/50, App Monitor de Bosque). Ficha por bosque (administración y acceso).
  * Ver: Administrador + Jefe de Área + Subgerente (cada uno con su alcance). Editar: Admin o Jefe del área. */
 const BR_ADMIN = {
   'COMUNIDAD':                { txt: 'Comunidad',          ico: '🏘️', c: '#15803D', comunitario: true },
@@ -82,11 +82,12 @@ async function abrirBosques_() {
 async function cargarBosques_(forzar) {
   const est = document.getElementById('br-estado-txt');
   est.textContent = 'Cargando…';
-  const leerTodo = async (tabla, cols, orden) => {
+  const leerTodo = async (tabla, cols, orden, orden2) => {
     const filas = [];
     for (let d = 0; ; d += 1000) {
       let q = supabaseClient.from(tabla).select(cols).range(d, d + 999);
       if (orden) q = q.order(orden);
+      if (orden2) q = q.order(orden2);   // desempate: con más de 1.000 filas, sin él se repiten u omiten
       const { data, error } = await q;
       if (error) throw error;
       filas.push(...(data || [])); if (!data || data.length < 1000) break;
@@ -96,7 +97,7 @@ async function cargarBosques_(forzar) {
   try {
     const [datos, visitas, proyectos, cotiz, gastos] = await Promise.all([
       leerTodo('v_bosques_resumen', '*', 'id_br'),
-      leerTodo('br_visitas', 'id_br, fecha, personas, temporada', 'fecha'),
+      leerTodo('br_visitas', 'id_br, fecha, personas, temporada', 'fecha', 'id_br'),
       leerTodo('br_proyectos', '*', 'creado_en'),
       leerTodo('br_cotizaciones', '*', 'creado_en'),
       leerTodo('br_gastos', '*', 'fecha'),
@@ -112,8 +113,10 @@ async function cargarBosques_(forzar) {
       '<br><small>¿Ya se ejecutaron <b>109_bosque_recreativo_estructura.sql</b> y <b>110_bosque_recreativo_carga.sql</b> en Supabase?</small></div>';
     return;
   }
+  if (forzar) state.mb.datos = null;   // js/50: los monitores se vuelven a leer
   poblarFiltrosBosques_();
   renderBosques_();
+  mbAvisoPestana_();
 }
 
 /** Filtros en cascada (Subgerencia → Área) con lo que está dentro del alcance del usuario. */
@@ -162,6 +165,7 @@ function renderBosques_() {
   if (state.br.tab === 'mapa') renderBrMapa_(lista, cuerpo);
   else if (state.br.tab === 'implementacion') renderBrImplementacion_(lista, cuerpo);
   else if (state.br.tab === 'inversion') renderBrInversion_(lista, cuerpo);
+  else if (state.br.tab === 'monitores') renderBrMonitores_(lista, cuerpo);   // js/50 (SQL 236): lo que registran los monitores en su app
   else renderBrResumen_(lista, cuerpo);
 }
 

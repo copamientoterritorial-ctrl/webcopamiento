@@ -412,6 +412,26 @@ const AY_GUIAS = [
     tour: 'agricultores',
   },
   {
+    k: 'monitoresbosque', ico: '🌳', c: '#15803D', titulo: 'Monitores de bosque recreativo', sub: 'Turnos, visitas, avisos y revisiones desde su celular',
+    perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+    intro: 'Los monitores de los bosques recreativos registran su trabajo en una <b>app de botones grandes</b> (copamientoterritorial.cl/app-bosques/app.html) que también guarda sin señal. En la web ves lo que registran en los bosques de tus áreas.',
+    paraTi: {
+      admin: ['Creas las cuentas en <b>Administración › Usuarios › 🌳 Monitores de bosque</b> y eliges los bosques de cada uno.'],
+      jefe: ['Revisa a diario los <b>avisos sin atender</b> de tus bosques y respóndelos: el monitor lee la respuesta en su app.'],
+      subgerente: ['Ves los bosques de las áreas de tu subgerencia y puedes atender avisos.'],
+      grt: ['Ves los bosques de tus áreas y puedes atender avisos.'],
+    },
+    flujo: [['🔑 Cuenta', 'la crea el Administrador'], ['▶️ Empezar turno', 'hora y lugar'], ['👨‍👩‍👧 Llegó gente', 'cada grupo'], ['📣 Avisar un problema', 'con foto'], ['🪑 Revisar', 'mesas, fogones, letreros'], ['👷 Monitores', 'tú lo ves y atiendes']],
+    pasos: [
+      ['Abre la pestaña', '<b>Prevención ▾ › 🌳 Gestión Bosque Recreativo › 👷 Monitores</b>. El punto 🔴 de la pestaña indica avisos sin atender.', ['<span class="m">🛡️ Prevención ▾</span>', '<span class="fl">›</span>', '<span class="m az">👷 Monitores</span>']],
+      ['Elige el período', 'Hoy, 7 días, 30 días, la temporada o un día con el calendario. Los filtros de arriba (área, bosque) también sirven aquí.', ['<span class="m">Hoy</span>', '<span class="m">7 días</span>', '<span class="m">📅</span>']],
+      ['Atiende los avisos', 'Primero aparecen los urgentes, con foto y lugar. <b>✅ Atender</b> y escribe qué se hizo.', ['<span class="m r">Urgente</span>', '<span class="m v">✅ Atender</span>']],
+      ['Revisa turnos y visitas', 'Horario de cada turno, si empezó en el bosque, personas y grupos, hora con más llegadas y la revisión del día. El total de cada día se suma solo al 📊 Resumen.', ['<span class="m v">🟢 En turno</span>', '<span class="m">🕐 Por hora</span>']],
+      ['Descarga', '<b>⬇️ Excel de monitores</b>: visitas por día, grupos, turnos, avisos y revisiones del período.', ['<span class="m">⬇️ Excel</span>']],
+    ],
+    notas: [['tip', '💡 Importante', ['Los días que el monitor registra en la app ya quedan en las visitas del bosque: no los cargues otra vez por Excel.', 'La hora y el GPS salen del celular del monitor; sin GPS el turno igual se registra.']]],
+  },
+  {
     k: 'territorial', ico: '🗺️', c: '#0F766E', titulo: 'Planificación Territorial Comuna', sub: 'Entidades de la comuna e incendios registrados',
     perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'grd', 'visor'],
     intro: 'Levanta la información territorial de la comuna en el mismo mapa del Planificador de Alertas, pero <b>sin escenarios ni alertas</b>: cada punto, línea o área se identifica con una <b>entidad</b> (Junta de Vecinos, Junta de Vigilancia, fuente de agua, riesgo de inundación, escuela, sede, puente de madera, bomberos…). Los <b>incendios registrados</b> (interfaz o rural, familias afectadas, viviendas de emergencia) van en una capa aparte.',
