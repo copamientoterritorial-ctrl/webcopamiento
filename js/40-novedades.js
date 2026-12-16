@@ -20,7 +20,7 @@ const NOVEDADES = [
         d: 'Los monitores usan una app muy simple: empiezan su turno, anotan cada grupo que llega, avisan problemas con foto y revisan mesas, fogones y letreros. Tú ves quién está en ' +
            'turno, cuántas personas llegaron y a qué hora, y los <b>avisos sin atender</b>. Al marcar <b>✅ Atender</b>, el monitor lee tu respuesta en su celular.' },
       { ico: '🔑', t: 'Crea las cuentas de los monitores', perfiles: ['admin'],
-        d: 'En Administración › Usuarios › <b>🌳 Monitores de bosque</b>: nombre, usuario, clave y los bosques donde trabaja. Se le envía su acceso por WhatsApp.' }
+        d: 'En Administración › Usuarios › <b>🌳 Monitores de bosque</b>: nombre, usuario, clave, talla de polera y los bosques donde trabaja. Se le envía su acceso por WhatsApp.' }
     ]
   },
   {

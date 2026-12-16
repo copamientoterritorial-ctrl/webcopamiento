@@ -4,8 +4,8 @@
  *     avisos de problemas con fotos (✅ Atender: la respuesta la ve el monitor en su app) y revisiones. Cada uno ve SUS bosques
  *     (RLS br_bosques_visibles_ + los filtros del módulo). Lee br_jornadas, br_visitas_grupos, br_novedades, br_revisiones, br_fotos
  *     y las RPC br_monitores_visibles / br_novedad_atender. Se actualiza sola cada minuto mientras está a la vista.
- *  2) Administración › Usuarios › 🌳 Monitores de bosque (solo Admin): cuentas con usuario y clave (Edge Function admin-cuentas-monitores)
- *     y los bosques de cada monitor (br_monitores_cuentas, br_monitor_guardar). No entran a la web.
+ *  2) Administración › Usuarios › 🌳 Monitores de bosque (solo Admin): cuentas con usuario y clave (Edge Function admin-cuentas-monitores),
+ *     la talla de polera (SQL 237) y los bosques de cada monitor (br_monitores_cuentas, br_monitor_guardar). No entran a la web.
  * La suma del día de los grupos la deja un trigger en br_visitas: por eso el 📊 Resumen no cambia de fuente. */
 const MB_APP_URL = 'https://www.copamientoterritorial.cl/app-bosques/app.html';
 const MB_TIPOS = {   // = tipos de la app y del SQL 236
@@ -311,6 +311,13 @@ async function adminSeccionUsuariosMonitores_(c) {
   state.mbc.filas = cta.data || []; state.mbc.bosques = bos.data || [];
   mbcRender_(c);
 }
+const mbcTallas_ = () => GRP_TALLAS.find(t => t.k === 'talla_polera').ops;   // js/06: las mismas tallas de las personas de los recursos (= CHECK del SQL 237)
+/** Guarda datos, talla y bosques; avisa si la base aún no tiene la talla (SQL 237). */
+async function mbcGuardar_(p) {
+  const { data, error } = await supabaseClient.rpc('br_monitor_guardar', { p });
+  if (error) throw error;
+  return !p.talla_polera || (data && data.talla_polera === p.talla_polera) ? '' : '⚠️ La talla de polera no se guardó: falta ejecutar en Supabase el SQL 237.';
+}
 const mbcBosque_ = id => state.mbc.bosques.find(b => b.id_br === id) || { id_br: id, nombre: id };
 
 function mbcRender_(c) {
@@ -318,8 +325,11 @@ function mbcRender_(c) {
   const vis = S.filas.filter(m => (!S.estado || (S.estado === 'activa') === m.activo) &&
     (!q || normalizarBusqueda_([m.nombre, m.usuario, m.rut, m.telefono].concat((m.bosques || []).flatMap(id => { const b = mbcBosque_(id); return [b.nombre, b.area, b.comuna]; })).join(' ')).includes(q)));
   const conMon = new Set(S.filas.filter(m => m.activo).flatMap(m => m.bosques || []));
+  const act = S.filas.filter(m => m.activo), sinTalla = act.filter(m => !m.talla_polera).length;
+  const porTalla = mbcTallas_().map(t => [t, act.filter(m => m.talla_polera === t).length]).filter(x => x[1]).map(x => x[0] + ': ' + x[1]).join(' · ');
   const filas = vis.map(m => '<tr><td><b>' + escapeHtml_(m.nombre) + '</b><small style="display:block;color:var(--text-tertiary);">' + escapeHtml_([m.rut, m.telefono].filter(Boolean).join(' · ')) + '</small></td>' +   // xss-ok: los datos del monitor van con escapeHtml_
     '<td style="white-space:nowrap;"><code>' + escapeHtml_(urU_(m.usuario)) + '</code></td>' +
+    '<td style="text-align:center;">' + (m.talla_polera ? '<b>' + escapeHtml_(m.talla_polera) + '</b>' : '<span style="color:#D97706;font-size:12px;">Sin talla</span>') + '</td>' +
     '<td>' + ((m.bosques || []).map(id => { const b = mbcBosque_(id); return '<span class="br-badge suave" style="--c:#15803D;margin:1px;" title="' + escapeHtml_([aTitulo_(b.area || ''), b.comuna].filter(Boolean).join(' · ')) + '">🌳 ' + escapeHtml_(b.nombre) + '</span>'; }).join(' ') || '<span style="color:#DC2626;font-size:12px;">Sin bosque: no puede empezar su turno</span>') + ' <button class="popup-btn" data-mbc-bosques="' + escapeHtml_(m.id) + '" title="Elegir los bosques donde trabaja">🌳 Asignar bosque</button></td>' +   // xss-ok: cada bosque va con escapeHtml_
     '<td><span class="br-badge" style="--c:' + (m.activo ? '#16A34A' : '#DC2626') + '">' + (m.activo ? 'Activa' : 'Desactivada') + '</span></td>' +
     '<td>' + (m.ultimo_ingreso ? escapeHtml_(urFecha_(m.ultimo_ingreso)) : '<span style="color:var(--text-tertiary);">Nunca</span>') + '</td>' +
@@ -330,11 +340,11 @@ function mbcRender_(c) {
     'Cuentas con las que los monitores de los bosques recreativos ingresan a la <b>App Monitor de Bosque</b> (' + escapeHtml_(MB_APP_URL.replace('https://', '')) + '). No entran a la web del copamiento. Lo que registran se ve en Prevención › 🌳 Gestión Bosque Recreativo › 👷 Monitores.',
     '<button class="btn-primary" id="mbc-nuevo">➕ Nuevo monitor</button>') +
     '<div class="dash-kpis" style="margin-bottom:14px;">' + kpi_('Monitores activos', S.filas.filter(m => m.activo).length, S.filas.length + ' cuentas') +   // xss-ok: cantidades
-      kpi_('Ya ingresaron', S.filas.filter(m => m.ultimo_ingreso).length, 'al menos una vez') + kpi_('Bosques con monitor', conMon.size, 'de ' + S.bosques.length) + '</div>' +   // xss-ok: textos fijos según el estado
+      kpi_('Ya ingresaron', S.filas.filter(m => m.ultimo_ingreso).length, 'al menos una vez') + kpi_('Bosques con monitor', conMon.size, 'de ' + S.bosques.length) + kpi_('👕 Con talla de polera', act.length - sinTalla, porTalla || 'monitores activos') + '</div>' +   // xss-ok: textos fijos según el estado
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;"><input id="mbc-q" class="admin-search" placeholder="Buscar monitor, usuario, bosque, comuna…" value="' + escapeHtml_(S.q) + '" style="max-width:320px;">' +
       '<select id="mbc-estado" class="admin-search" style="max-width:200px;"><option value="">Todos los estados</option><option value="activa"' + (S.estado === 'activa' ? ' selected' : '') + '>Activa</option><option value="inactiva"' + (S.estado === 'inactiva' ? ' selected' : '') + '>Desactivada</option></select></div>' +
-    '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Monitor</th><th>Usuario</th><th>Bosques</th><th>Estado</th><th>Último ingreso</th><th>Turnos</th><th></th></tr></thead><tbody>' +
-      (filas || '<tr><td colspan="7">' + (S.filas.length ? 'Ningún monitor con esos filtros' : 'Aún no hay monitores. Crea el primero con «➕ Nuevo monitor».') + '</td></tr>') + '</tbody></table></div>';
+    '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Monitor</th><th>Usuario</th><th>👕 Polera</th><th>Bosques</th><th>Estado</th><th>Último ingreso</th><th>Turnos</th><th></th></tr></thead><tbody>' +
+      (filas || '<tr><td colspan="8">' + (S.filas.length ? 'Ningún monitor con esos filtros' : 'Aún no hay monitores. Crea el primero con «➕ Nuevo monitor».') + '</td></tr>') + '</tbody></table></div>';
 
   const de = id => S.filas.find(m => m.id === id), recargar = () => adminSeccionUsuariosMonitores_(c);
   const en = (attr, fn) => c.querySelectorAll('[data-mbc-' + attr + ']').forEach(b => b.addEventListener('click', () => fn(de(b.getAttribute('data-mbc-' + attr)), b)));
@@ -365,7 +375,8 @@ function mbcModal_(c, m, soloBosques) {
   const campo = (id, t, v, ph, nota) => '<div class="form-group"><label>' + escapeHtml_(t) + '</label><input id="' + id + '" autocomplete="off" value="' + escapeHtml_(v || '') + '" placeholder="' + escapeHtml_(ph || '') + '">' + (nota ? '<small style="color:var(--text-tertiary);">' + escapeHtml_(nota) + '</small>' : '') + '</div>';
   const ov = mbcAbrir_('<h3>' + (soloBosques ? '🌳 Bosques de ' + escapeHtml_(m.nombre) : m ? '✏️ ' + escapeHtml_(m.nombre) : '➕ Nuevo monitor de bosque') + '</h3><div' + (soloBosques ? ' hidden' : '') + '>' +
     campo('mbc-n', 'Nombre completo', m && m.nombre, 'Juan Pérez Soto') +
-    '<div class="br-2col">' + campo('mbc-r', 'RUT (opcional)', m && m.rut, '12.345.678-5') + campo('mbc-t', 'Teléfono (opcional)', m && m.telefono, '+56 9 1234 5678') + '</div>' +   // xss-ok: campo() escapa todo
+    '<div style="display:grid;grid-template-columns:1fr 1.15fr .9fr;gap:10px;align-items:end;">' + campo('mbc-r', 'RUT', m && m.rut, 'Opcional') + campo('mbc-t', 'Teléfono', m && m.telefono, 'Opcional') +   // xss-ok: campo() escapa todo
+      '<div class="form-group"><label>👕 Talla polera</label><select id="mbc-tp"><option value="">— Elegir —</option>' + mbcTallas_().map(t => '<option value="' + escapeHtml_(t) + '"' + (m && m.talla_polera === t ? ' selected' : '') + '>' + escapeHtml_(t) + '</option>').join('') + '</select></div></div>' +   // xss-ok: t es una talla fija de GRP_TALLAS, con escapeHtml_
     '<div class="' + (m ? '' : 'br-2col') + '">' + campo('mbc-u', 'Usuario', m && urU_(m.usuario), 'JPEREZ', m ? 'Si lo cambias, el monitor debe ingresar con el nuevo. La clave no cambia.' : 'Se propone con el nombre. Puede escribirlo en mayúsculas o minúsculas.') +   // xss-ok: campo() escapa todo
       (m ? '' : campo('mbc-k', 'Clave', '', 'Vacía = se crea una fácil de dictar', 'Mínimo 6 caracteres si la escribes.')) + '</div>' +
     '</div><div class="form-group"><label>Bosques donde trabaja <span id="mbc-nb" class="br-id"></span></label><input id="mbc-bq" autocomplete="off" placeholder="Buscar bosque, comuna o área…"><div class="mb-lista" id="mbc-lb"></div></div>' + mbcBotones_(m ? 'Guardar' : 'Crear cuenta'), 560);
@@ -384,7 +395,7 @@ function mbcModal_(c, m, soloBosques) {
   $('mbc-u').addEventListener('input', () => { tocado = true; });
   $('mbc-n').addEventListener('input', () => { if (!tocado) $('mbc-u').value = urU_(urUsuarioDeNombre_($('mbc-n').value)); });
   ok.addEventListener('click', async () => {
-    const nombre = $('mbc-n').value.trim(), usuario = $('mbc-u').value.trim().toLowerCase(), rut = grRut_($('mbc-r').value), telefono = $('mbc-t').value.trim(), clave = m ? '' : $('mbc-k').value.trim(), bosques = [...sel];
+    const nombre = $('mbc-n').value.trim(), usuario = $('mbc-u').value.trim().toLowerCase(), rut = grRut_($('mbc-r').value), telefono = $('mbc-t').value.trim(), talla_polera = $('mbc-tp').value, clave = m ? '' : $('mbc-k').value.trim(), bosques = [...sel];
     if (nombre.length < 3) return falla('Escribe el nombre del monitor.');
     if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(usuario)) return falla('Usuario no válido: 3 a 40 letras, números, punto o guion.');
     if (!rut.ok) return falla(rut.msg || 'El RUT no es válido.');
@@ -393,13 +404,16 @@ function mbcModal_(c, m, soloBosques) {
     const txt = ok.textContent; ok.disabled = true; ok.textContent = 'Guardando…';
     try {
       if (m) {
-        const { error } = await supabaseClient.rpc('br_monitor_guardar', { p: { id: m.id, nombre, rut: rut.v, telefono, bosques } });
-        if (error) throw error;
+        const aviso = await mbcGuardar_({ id: m.id, nombre, rut: rut.v, telefono, talla_polera, bosques });
         if (usuario !== m.usuario) await mbInvocar_({ action: 'usuario', monitor_id: m.id, usuario });
-        ov.classList.remove('show'); mostrarToast_(soloBosques ? '✅ Bosques asignados: el monitor los ve al tener señal' : '✅ Monitor guardado');
+        ov.classList.remove('show'); mostrarToast_(aviso || (soloBosques ? '✅ Bosques asignados: el monitor los ve al tener señal' : '✅ Monitor guardado'));
       } else {
         const d = await mbInvocar_({ action: 'crear', nombre, usuario, clave: clave || undefined, rut: rut.v, telefono, bosques });
         mbcCredencial_(d.cuenta, 'Cuenta creada');
+        if (talla_polera) {   // la cuenta ya existe: si la talla falla, solo se avisa
+          const aviso = await mbcGuardar_({ id: d.cuenta.id, nombre, rut: rut.v, telefono, talla_polera }).catch(e => '⚠️ La cuenta se creó, pero la talla no se guardó: ' + (e.message || e));
+          if (aviso) mostrarToast_(aviso);
+        }
       }
       adminSeccionUsuariosMonitores_(c);
     } catch (e) { ok.disabled = false; ok.textContent = txt; falla(e.message || String(e)); }
