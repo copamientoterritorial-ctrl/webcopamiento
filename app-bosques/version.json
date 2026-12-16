@@ -1,7 +1,10 @@
 {
-  "version": "1.0.0",
+  "version": "1.2.0",
   "fecha": "2026-12-15",
   "notas": [
-    "🌳 Primera versión: turno, gente que llega, revisión del bosque y avisos de problemas con foto. Funciona sin señal."
+    "🌳 Ya no hay que empezar ni terminar turno: elige el bosque y anota.",
+    "📷 Al anotar a la gente que llega puedes agregar una foto de la familia. Es opcional.",
+    "🍃 Si en todo el día no llegó nadie, toca «Hoy no llegó nadie».",
+    "🔄 Botón «Actualizar la app» en Mi cuenta. Tu cuenta se usa en un solo teléfono a la vez."
   ]
 }

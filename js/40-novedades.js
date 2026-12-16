@@ -6,6 +6,19 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-15-monitores-recurso', fecha: '15-12-2026', titulo: 'Los monitores de bosque ya son recursos del área',
+    items: [
+      { ico: '🚒', t: 'Monitor de Bosque Recreativo en los recursos y en 📅 Turnos', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'Cada monitor queda con su <b>área, sector y empresa</b>, y aparece en Gestión de Recursos y en el Calendario de Turnos. Carga sus días de trabajo como a cualquier recurso.' },
+      { ico: '👷', t: 'Quién registra y quién no', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'En Gestión Bosque Recreativo › <b>👷 Monitores</b>, la tabla muestra primero a quienes estaban <b>de turno y no registraron</b>. La app ya no pide empezar ni terminar turno: el monitor elige el bosque y anota. Si nadie visitó el bosque, toca «Hoy no llegó nadie» y no aparece como pendiente.' },
+      { ico: '🔓', t: 'Una cuenta, un teléfono', perfiles: ['admin'],
+        d: 'La cuenta de un monitor se usa en un solo celular. Si cambia de teléfono, tócale <b>🔓 Liberar</b> en Administración › Usuarios › 🌳 Monitores de bosque.' },
+      { ico: '📋', t: 'App Bitácora: tus monitores de bosque', perfiles: ['sup'],
+        d: 'En la App Bitácora, el botón <b>🌳 Monitores de bosque</b> muestra lo que registra cada monitor de tu empresa y quiénes no registraron.' }
+    ]
+  },
+  {
     id: '2026-12-15-apps-y-manuales', fecha: '15-12-2026', titulo: 'Todas las apps en un solo lugar, listas para compartir',
     items: [
       { ico: '📲', t: 'Administración › Apps y manuales', perfiles: ['admin'],
@@ -17,8 +30,8 @@ const NOVEDADES = [
     id: '2026-12-15-monitores-bosque', fecha: '15-12-2026', titulo: 'Bosques recreativos: los monitores registran desde su celular',
     items: [
       { ico: '🌳', t: 'Pestaña «👷 Monitores» en Gestión Bosque Recreativo', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
-        d: 'Los monitores usan una app muy simple: empiezan su turno, anotan cada grupo que llega, avisan problemas con foto y revisan mesas, fogones y letreros. Tú ves quién está en ' +
-           'turno, cuántas personas llegaron y a qué hora, y los <b>avisos sin atender</b>. Al marcar <b>✅ Atender</b>, el monitor lee tu respuesta en su celular.' },
+        d: 'Los monitores usan una app muy simple: anotan cada grupo que llega, avisan problemas con foto y revisan mesas, fogones y letreros. Tú ves ' +
+           'cuántas personas llegaron y a qué hora, las <b>fotos de las visitas</b> y los <b>avisos sin atender</b>. Al marcar <b>✅ Atender</b>, el monitor lee tu respuesta en su celular.' },
       { ico: '🔑', t: 'Crea las cuentas de los monitores', perfiles: ['admin'],
         d: 'En Administración › Usuarios › <b>🌳 Monitores de bosque</b>: nombre, usuario, clave, talla de polera y los bosques donde trabaja. Se le envía su acceso por WhatsApp.' }
     ]

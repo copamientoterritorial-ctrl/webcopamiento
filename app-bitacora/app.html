@@ -1064,7 +1064,7 @@
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'sig-bitacora-app', detectSessionInUrl: false } });
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '1.10.0';
 const DOMINIO_CUENTAS = 'recursos.copamientoterritorial.cl';   // = Edge Function admin-cuentas-recurso y js/41 de la web
 const DIAS_CARGA = 14;   // aperturas que se descargan hacia atrás
 
@@ -1732,9 +1732,9 @@ function pintar() {
   if (!S.sec) S.sec = 'hoy';
   if (S.sec === 'inicio' && !esCuentaRecurso()) S.sec = 'hoy';
   if (S.sec === 'hoy' && esCuentaRecurso()) S.sec = 'inicio';
-  if (S.sec === 'gps' && !esSupervisor()) S.sec = 'hoy';   // 🛰️ v1.9.0: GPS de la empresa, solo Supervisor (SQL 223)
+  if ((S.sec === 'gps' || S.sec === 'monitores') && !esSupervisor()) S.sec = 'hoy';   // 🛰️ v1.9.0 GPS (SQL 223) y 🌳 v1.10.0 monitores de bosque (SQL 239): solo Supervisor
   document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('on', b.dataset.s === S.sec));
-  $('h-titulo').textContent = { inicio: '🏠 Inicio', hoy: esSupervisor() ? '🏠 Inicio · Jornadas' : '🏠 Inicio · Aperturas', historial: '🧩 Actividades', semana: '🗓️ Calendario', mapa: '📡 En vivo', perfil: '👤 Mi cuenta', gps: '🛰️ GPS de mi empresa' }[S.sec];
+  $('h-titulo').textContent = { inicio: '🏠 Inicio', hoy: esSupervisor() ? '🏠 Inicio · Jornadas' : '🏠 Inicio · Aperturas', historial: '🧩 Actividades', semana: '🗓️ Calendario', mapa: '📡 En vivo', perfil: '👤 Mi cuenta', gps: '🛰️ GPS de mi empresa', monitores: '🌳 Monitores de bosque' }[S.sec];
   pintarAvisoVersion();
   $('h-sub').textContent = S.ctx ? rolTxt(S.ctx) : 'Bitácora';
   pintarRed();
@@ -1751,6 +1751,7 @@ function pintar() {
   else if (S.sec === 'semana') pintarSemana();
   else if (S.sec === 'mapa') pintarMapaTab();
   else if (S.sec === 'gps') pintarGpsSup();
+  else if (S.sec === 'monitores') pintarMonSup();
   else $('m-cuerpo').innerHTML = perfilHtml();
 }
 function fechaNavHtml() {
@@ -1845,7 +1846,7 @@ function pintarDia() {
   vis.sort((a, b) => String(a.r.area).localeCompare(String(b.r.area), 'es') || (activo(a) - activo(b)) || (ordenTipo(a.r.tipo_codigo) - ordenTipo(b.r.tipo_codigo)) ||
     (ORDEN_ST[a.st.k] - ORDEN_ST[b.st.k]) || String(a.r.clave_radial).localeCompare(String(b.r.clave_radial), 'es', { numeric: true }));
   const variasAreas = new Set(vis.map(x => x.r.id_area)).size > 1;
-  let html = holaHtml() + instalarHtml() + (sup ? gpsSupCardHtml() : '') + fechaNavHtml();
+  let html = holaHtml() + instalarHtml() + (sup ? gpsSupCardHtml() + monSupCardHtml() : '') + fechaNavHtml();
   if (!S.recursos.length) { $('m-cuerpo').innerHTML = html + '<div class="vacio">No tienes recursos de la Bitácora en tu alcance.</div>'; return; }
   html += '<div class="kpis" style="grid-template-columns:repeat(3,1fr);">' + kp.map(k =>
     '<div class="kpi' + (S.filtros.kpi === k[0] && k[0] ? ' on' : '') + '" data-kpi="' + k[0] + '" style="--c:' + k[3] + '"><b>' + k[2] + '</b><span>' + esc(k[1]) + '</span></div>').join('') + '</div>';
@@ -2791,7 +2792,7 @@ function perfilHtml() {
       (propios.length ? '<div class="dato"><span>Recurso a cargo</span><b>' + propios.map(r => esc(r.clave_radial || r.codigo_ref)).join(', ') + '</b></div>' : '') +
       '<div class="dato"><span>Recursos visibles</span><b>' + S.recursos.length + '</b></div>' +
       '<div style="margin-top:8px;">' + ((c.areas || []).map(a => '<span class="pill">' + esc(a.nombre) + '</span>').join('') || '<span class="muted">Sin áreas asignadas</span>') + '</div></div>' +
-    (esSupervisor() ? gpsSupCardHtml() : '') +
+    (esSupervisor() ? gpsSupCardHtml() + monSupCardHtml() : '') +
     '<div class="card"><div class="sec-t">📤 Pendientes de envío (' + S.pendientes.length + ')<span class="pill" style="background:' + (navigator.onLine ? '#DCFCE7;color:#166534' : '#FEE2E2;color:#991B1B') + '">' + (navigator.onLine ? '🟢 Con señal' : '🔴 Sin señal') + '</span></div>' +
       (pend || '<div class="muted">Todo está enviado ✅</div>') +
       '<button class="btn btn-p" data-sync="1" style="width:100%;margin-top:10px;"' + (navigator.onLine && S.pendientes.length ? '' : ' disabled') + '>🔄 Enviar ahora</button>' +
@@ -4078,6 +4079,117 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   cuerpo.addEventListener('change', e => { if (e.target.id === 'gpss-rec') gpsSupRecursoElegido(e.target.value); });
   cuerpo.addEventListener('input', e => { const k = { 'gpss-pat': 'pat', 'gpss-cont': 'cont', 'gpss-tel': 'tel' }[e.target.id]; if (k) S.gpsSup.f[k] = e.target.value; });
+});
+</script>
+<style>
+  /* v1.10.0 · 🌳 Monitores de bosque (Supervisor, SQL 239) */
+  .mons-nav { display:flex; align-items:center; gap:8px; margin-bottom:10px; } .mons-nav b { flex:1; text-align:center; font-size:15px; text-transform:capitalize; } .mons-nav .btn { min-width:48px; min-height:44px; }
+  .mons-g { font-weight:800; font-size:14px; margin:14px 0 6px; }
+  .mons-m { background: var(--card); border:1px solid var(--borde); border-left:5px solid var(--c); border-radius:12px; padding:10px 12px; margin-bottom:8px; }
+  .mons-m .cab { display:flex; justify-content:space-between; gap:8px; cursor:pointer; } .mons-m .cab b { font-size:15px; }
+  .mons-st { font-weight:800; font-size:12.5px; color: var(--c); margin-top:4px; }
+  .mons-tira { display:flex; gap:3px; margin-top:8px; } .mons-tira i { flex:1; height:24px; border-radius:4px; font:700 10px/24px system-ui; text-align:center; font-style:normal; background:#E2E8F0; color:#475569; }
+  .mons-tira i.ok { background:#16A34A; color:#fff; } .mons-tira i.no { background:#DC2626; color:#fff; } .mons-tira i.on { outline:2px solid #0F172A; }
+  .mons-ley { display:flex; gap:12px; flex-wrap:wrap; font-size:11.5px; color: var(--sub); margin:2px 0 8px; } .mons-ley i { display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
+  .mons-det { margin-top:8px; padding-top:8px; border-top:1px dashed var(--borde); font-size:13px; } .mons-det p { margin:0 0 6px; }
+</style>
+<script>
+/* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+ * v1.10.0 · 🌳 MONITORES DE BOSQUE (15-12-2026, SQL 239) — SOLO SUPERVISOR DE EMPRESA (EESS)
+ * Lo que registran en la App Monitor de Bosque los monitores de SU empresa en SUS áreas, y quiénes no registran: «sin registro» = de turno ese día
+ * (📅 Calendario de Turnos del recurso) y sin ninguna visita, aviso ni revisión. Últimos 30 días, día por día; la tira muestra 14. Solo consulta.
+ * Datos: RPC br_monitores_reporte(desde, hasta) y, al tocar un monitor, br_monitor_reporte_dia(monitor, fecha). Copia en el teléfono (caché
+ * 'mon_sup') para verla sin señal. Las fotos no se ven aquí (bucket de los bosques). Empresa sin monitores = no aparece la tarjeta.
+ * ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+S.monSup = { d: null, cargando: false, error: '', en: 0, viejo: '', fecha: '', kpi: '', ab: '', det: {} };
+const MONS_TIPO = { fuego: '🔥 Fuego o fogón mal apagado', basura: '🗑️ Basura', danos: '🔨 Algo roto o dañado', conflicto: '🗣️ Problema con personas', accidente: '🤕 Accidente o herido', otro: '❓ Otra cosa' };   // = tipos de la App Monitor de Bosque (SQL 236)
+async function monSupCargar(forzar) {
+  const G = S.monSup;
+  if (G.cargando || (!forzar && G.d && Date.now() - G.en < 120000)) return;
+  G.cargando = true;
+  try {
+    if (!navigator.onLine) throw new Error('Failed to fetch');
+    const { data, error } = await sb.rpc('br_monitores_reporte', { p_desde: sumarDias(hoyISO(), -29), p_hasta: hoyISO() });
+    if (error) throw error;
+    G.d = data || { monitores: [] }; G.error = ''; G.viejo = ''; G.det = {};
+    cacheSet('mon_sup', { d: G.d, fecha: new Date().toISOString() });
+  } catch (e) {
+    const k = await cacheGet('mon_sup');
+    if (k && k.d) { G.d = k.d; G.viejo = k.fecha; G.error = ''; }
+    else G.error = /br_monitores_reporte|schema cache|PGRST20/i.test(msgError(e)) ? 'Los monitores de bosque aún no están habilitados en la base (falta el SQL 239).' : esSinSenal(e) ? '📵 Sin señal y sin datos guardados de los monitores.' : msgError(e);
+  } finally { G.en = Date.now(); G.cargando = false; }
+  if (!$('ov').classList.contains('show') && (S.sec === 'monitores' || S.sec === 'hoy' || S.sec === 'perfil')) pintar();
+  if (G.ab && S.sec === 'monitores') monSupDetalle(G.ab);
+}
+const monSupDia = (m, f) => (m.dias || []).find(d => d.fecha === f) || { fecha: f };
+const monSupGente = d => { const g = (Number(d.grupos) || 0) - (Number(d.vacios) || 0); return g > 0 && Number(d.personas) ? d.personas + (Number(d.personas) === 1 ? ' persona' : ' personas') + ' en ' + g + (g === 1 ? ' grupo' : ' grupos') : d.grupos ? '🍃 no llegó nadie' : ''; };   // personas 0 = el monitor anotó «Hoy no llegó nadie» (SQL 240)
+const monSupReg = d => !!(d.grupos || d.avisos || d.revision);
+/** Estado de un monitor un día: 'no' = de turno sin registro · 'ok' = registró · 'libre' = sin turno y sin registro */
+const monSupEst = d => monSupReg(d) ? 'ok' : d.turno ? 'no' : 'libre';
+function monSupCardHtml() {
+  const G = S.monSup;
+  if (!G.d && !G.error && !G.cargando) setTimeout(() => monSupCargar(), 0);
+  const ms = (G.d && G.d.monitores) || []; if (!ms.length) return '';   // sin monitores (o sin el SQL 239) no se muestra nada
+  const est = ms.map(m => monSupEst(monSupDia(m, hoyISO()))), no = est.filter(x => x === 'no').length, ok = est.filter(x => x === 'ok').length;
+  const txt = ms.length + (ms.length === 1 ? ' monitor' : ' monitores') + ' · hoy ' + (ok === 1 ? 'registró 1' : 'registraron ' + ok) + (no ? ' · ⚠️ ' + no + ' de turno sin registro' : '');
+  return '<div class="gpss-card" data-mons-ir="1" style="--c:' + (no ? '#DC2626' : '#15803D') + '"><div style="font-size:26px;">🌳</div><div style="flex:1;min-width:0;"><b>Monitores de bosque</b>' +   // xss-ok: colores fijos según un conteo
+    '<div class="muted">' + esc(txt) + '</div></div><div style="font-size:20px;color:var(--sub);">›</div></div>';
+}
+function pintarMonSup() {
+  const G = S.monSup, volver = '<button class="btn" data-mons-volver="1" style="margin-bottom:10px;">← Volver</button>';
+  if (!G.d && !G.error) { $('m-cuerpo').innerHTML = '<div class="vacio">Cargando los monitores de tu empresa…</div>'; monSupCargar(); return; }
+  if (!G.d) { $('m-cuerpo').innerHTML = volver + '<div class="card"><div class="aviso err">' + esc(G.error) + '</div><button class="btn" data-mons-recargar="1" style="width:100%;">🔄 Reintentar</button></div>'; return; }   // xss-ok: volver es HTML fijo
+  const hoy = hoyISO(), f = G.fecha || hoy, ms = G.d.monitores || [], prim = G.d.desde || sumarDias(hoy, -29);
+  const l = ms.map(m => { const d = monSupDia(m, f); return { m, d, est: monSupEst(d) }; }), cuenta = k => l.filter(x => x.est === k).length, personas = l.reduce((s, x) => s + (Number(x.d.personas) || 0), 0);
+  const kpi = (v, t, c, k) => '<div class="kpi' + (k && G.kpi === k ? ' on' : '') + '" data-mons-kpi="' + esc(k) + '" style="--c:' + esc(c) + '"><b>' + Number(v) + '</b><span>' + esc(t) + '</span></div>';   // xss-ok: cantidad con Number y textos con esc()
+  let h = volver;
+  if (G.viejo) h += '<div class="aviso">📵 Datos guardados el ' + esc(fmtFechaHora(G.viejo)) + '.</div>';   // xss-ok: fecha con esc()
+  h += '<div class="mons-nav"><button class="btn" data-mons-dia="-1" aria-label="Día anterior"' + (f <= prim ? ' disabled' : '') + '>◀</button><b>' + esc(f === hoy ? 'Hoy · ' + fmtDia(f) : fmtDia(f)) + '</b><button class="btn" data-mons-dia="1" aria-label="Día siguiente"' + (f >= hoy ? ' disabled' : '') + '>▶</button></div>';
+  h += '<div class="kpis">' + kpi(ms.length, 'Monitores', '#0F172A', '') + kpi(cuenta('ok'), 'Registraron', '#16A34A', 'ok') + kpi(cuenta('no'), 'De turno, sin registro', '#DC2626', 'no') + kpi(personas, 'Personas', '#2563EB', '') + '</div>';   // xss-ok: kpi() escapa
+  if (!ms.length) h += '<div class="vacio">Tu empresa no tiene monitores de bosque en tus áreas.</div>';
+  else h += '<div class="mons-ley"><span><i style="background:#16A34A"></i>Registró</span><span><i style="background:#DC2626"></i>De turno, sin registro</span><span><i style="background:#E2E8F0"></i>Sin turno</span></div>';
+  [['no', '⚠️ De turno y sin registro', '#DC2626'], ['ok', '✅ Registraron', '#16A34A'], ['libre', '🏠 Sin turno ese día', '#64748B']].forEach(([k, tit, c]) => {
+    const g = l.filter(x => x.est === k && (!G.kpi || G.kpi === k)); if (!g.length) return;
+    h += '<div class="mons-g">' + esc(tit + ' (' + g.length + ')') + '</div>';
+    g.forEach(({ m, d }) => {
+      const tira = []; for (let i = 13; i >= 0; i--) { const x = sumarDias(f, -i); if (x < prim) continue; const e = monSupEst(monSupDia(m, x)); tira.push('<i class="' + (e === 'libre' ? '' : e) + (x === f ? ' on' : '') + '" title="' + esc(fmtFecha(x)) + '">' + Number(x.slice(8)) + '</i>'); }   // xss-ok: clases fijas y números
+      const det = [monSupGente(d), d.avisos ? d.avisos + (d.avisos === 1 ? ' aviso' : ' avisos') + (d.urgentes ? ' (' + d.urgentes + ' urgente)' : '') : '', d.revision ? 'revisó el bosque' : ''].filter(Boolean).join(' · ');
+      h += '<div class="mons-m" style="--c:' + esc(c) + '"><div class="cab" data-mons-ab="' + esc(m.id) + '"><div style="min-width:0;"><b>' + esc(m.nombre) + '</b><div class="muted">' + esc([m.codigo, m.area, m.sector].filter(Boolean).join(' · ')) + '</div><div class="muted">🌳 ' + esc((m.bosques || []).join(' · ') || 'Sin bosque asignado') + '</div></div><span aria-hidden="true">' + (G.ab === m.id ? '▴' : '▾') + '</span></div>';
+      h += '<div class="mons-st">' + esc(k === 'ok' ? det + (d.ultima ? ' · último a las ' + fmtHora(d.ultima) : '') : k === 'no' ? 'No registró nada' + (f === hoy ? ' aún' : '') : 'Libre') + '</div>';
+      h += '<div class="mons-tira">' + tira.join('') + '</div>';   // xss-ok: tira armada arriba con esc y números
+      if (G.ab === m.id) h += '<div class="mons-det"><p class="muted">Último registro: ' + esc(m.ultimo ? fmtFechaHora(m.ultimo) : 'nunca ha registrado') + (m.telefono ? ' · ' + telLinks(m.telefono) : '') + '</p><div id="mons-det">' + monSupDetHtml(G.det[m.id + '|' + f], k) + '</div></div>';   // xss-ok: telLinks y monSupDetHtml escapan
+      h += '</div>';
+    });
+  });
+  h += '<p class="muted" style="text-align:center;">Los días de turno salen del 📅 Calendario de Turnos. <a href="#" data-mons-recargar="1">🔄 Actualizar</a></p>';
+  $('m-cuerpo').innerHTML = h;
+}
+function monSupDetHtml(x, est) {
+  if (est !== 'ok') return '';
+  if (!x) return '<span class="muted">Cargando el detalle…</span>';
+  if (x.error) return '<span class="muted">' + esc(x.error) + '</span>';   // xss-ok: con esc()
+  const varios = new Set(x.visitas.concat(x.avisos).map(v => v.bosque)).size > 1, donde = v => varios ? ' · ' + v.bosque : '';
+  return x.visitas.map(v => '<p>' + (Number(v.personas) ? '👨‍👩‍👧' : '🍃') + ' <b>' + esc(fmtHora(v.hora)) + '</b> ' + esc((Number(v.personas) ? v.personas + (Number(v.personas) === 1 ? ' persona' : ' personas') : 'No llegó nadie') + [v.tipo, v.ninos ? v.ninos + ' niños' : '', v.vehiculos ? v.vehiculos + ' vehículos' : '', v.observacion].filter(Boolean).map(t => ' · ' + t).join('') + donde(v)) + '</p>').join('') +   // xss-ok: todo el texto va dentro de esc()
+    x.avisos.map(n => '<p>📢 <b>' + esc(fmtHora(n.hora)) + '</b> ' + esc((MONS_TIPO[n.tipo] || MONS_TIPO.otro) + (n.urgente ? ' · URGENTE' : '') + (n.descripcion ? ' · ' + n.descripcion : '') + donde(n)) + '<br><span class="muted">' + esc(n.estado === 'atendida' ? '✅ Atendido' + (n.respuesta ? ': ' + n.respuesta : '') : '⏳ Sin atender') + '</span></p>').join('') +
+    x.revisiones.map(r => '<p>🪑 <b>Revisión</b> ' + esc(r.bosque + ': mesas ' + (r.mesas_total ?? '—') + ' (' + (r.mesas_malas || 0) + ' malas) · fogones ' + (r.fogones_total ?? '—') + ' (' + (r.fogones_malos || 0) + ' malos) · letreros ' + (r.letreros_total ?? '—') + ' (' + (r.letreros_malos || 0) + ' malos)' + (r.observaciones ? ' · ' + r.observaciones : '')) + '</p>').join('');
+}
+async function monSupDetalle(id) {
+  const G = S.monSup, f = G.fecha || hoyISO(), k = id + '|' + f, m = ((G.d && G.d.monitores) || []).find(x => x.id === id);
+  if (!m || monSupEst(monSupDia(m, f)) !== 'ok' || (G.det[k] && !G.det[k].error)) return;
+  try { const { data, error } = await sb.rpc('br_monitor_reporte_dia', { p_monitor: id, p_fecha: f }); if (error) throw error; G.det[k] = data || { visitas: [], avisos: [], revisiones: [] }; }
+  catch (e) { G.det[k] = { error: esSinSenal(e) ? '📵 El detalle se ve con señal.' : msgError(e) }; }
+  if (S.sec === 'monitores' && G.ab === id && (G.fecha || hoyISO()) === f && $('mons-det')) $('mons-det').innerHTML = monSupDetHtml(G.det[k], 'ok');   // xss-ok: monSupDetHtml escapa
+}
+document.addEventListener('DOMContentLoaded', () => {
+  $('m-cuerpo').addEventListener('click', e => {
+    const t = e.target, G = S.monSup;
+    if (t.closest('[data-mons-ir]')) { S.sec = 'monitores'; G.fecha = ''; G.kpi = ''; G.ab = ''; monSupCargar(true); pintar(); return window.scrollTo(0, 0); }
+    if (t.closest('[data-mons-volver]')) { S.sec = 'hoy'; return pintar(); }
+    if (t.closest('[data-mons-recargar]')) { e.preventDefault(); G.error = ''; if (!G.d) pintar(); return monSupCargar(true); }
+    const di = t.closest('[data-mons-dia]'); if (di) { const n = sumarDias(G.fecha || hoyISO(), Number(di.dataset.monsDia)); G.fecha = n >= hoyISO() ? '' : n; pintar(); return G.ab && monSupDetalle(G.ab); }
+    const kp = t.closest('[data-mons-kpi]'); if (kp) { const k = kp.dataset.monsKpi; G.kpi = G.kpi === k ? '' : k; return pintar(); }
+    const ab = t.closest('[data-mons-ab]'); if (ab) { G.ab = G.ab === ab.dataset.monsAb ? '' : ab.dataset.monsAb; pintar(); return G.ab && monSupDetalle(G.ab); }
+  });
 });
 </script>
 </body>

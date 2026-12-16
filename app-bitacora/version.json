@@ -1,7 +1,8 @@
 {
-  "version": "1.9.1",
-  "fecha": "2026-12-13",
+  "version": "1.10.0",
+  "fecha": "2026-12-15",
   "notas": [
+    "🌳 Supervisores: nuevo apartado «Monitores de bosque» (en Inicio y en Mi cuenta): qué registró cada monitor de tu empresa, cuántas personas llegaron y quiénes estaban de turno y no registraron.",
     "⏳ Los recursos que aún no inician operación ya no aparecen como «Sin apertura»: se muestran aparte, con la fecha en que inician. Los indicadores del día (Abiertas, Cerradas, Sin apertura, Libre / otro, Sin iniciar operación) suman el total de recursos.",
     "🛰️ Supervisores: nuevo apartado «GPS de mi empresa» (en Inicio y en Mi cuenta): cuántos GPS tiene tu empresa, cuáles están pendientes de asignar a un recurso y a qué recurso quedó cada uno. Puedes asignarlo o cambiarlo; la patente y el contacto se proponen desde el recurso.",
     "🔒 Tu cuenta se usa en un solo teléfono: si ya ingresaste en otro, ciérrala allí con «Salir» o pide al Administrador que la libere.",

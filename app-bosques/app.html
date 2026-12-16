@@ -63,7 +63,7 @@
   /* Pantallas de registro (ocupan todo el teléfono) */
   .pant { position:fixed; inset:0; z-index:50; background:var(--bg); display:flex; flex-direction:column; }
   .pant > .cab { background:var(--vo); color:#fff; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; display:flex; align-items:center; gap:8px; }
-  .pant > .cab h2 { font-size:21px; flex:1; } .volver { border:0; background:rgba(255,255,255,.18); color:#fff; border-radius:12px; min-height:48px; padding:6px 16px; font-size:17px; font-weight:800; }
+  .pant > .cab h2 { font-size:21px; line-height:1.15; flex:1; min-width:0; } .pant > .cab h2 small { display:block; font-size:15px; font-weight:600; opacity:.92; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .volver { border:0; background:rgba(255,255,255,.18); color:#fff; border-radius:12px; min-height:48px; padding:6px 16px; font-size:17px; font-weight:800; }
   .pant > .cont { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:16px; } .pant > .cont > div { max-width:560px; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
   .pant > .pie { background:#fff; border-top:2px solid var(--borde); padding:12px 16px calc(12px + env(safe-area-inset-bottom)); } .pant > .pie > div { max-width:560px; margin:0 auto; }
   .preg { font-size:21px; font-weight:800; margin-bottom:10px; } .preg small { font-weight:500; font-size:16px; color:var(--sub); display:block; }
@@ -101,7 +101,8 @@
   #espera { position:fixed; inset:0; z-index:95; background:rgba(15,23,42,.72); color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; font-size:22px; font-weight:800; text-align:center; padding:24px; } #espera i { width:62px; height:62px; border:7px solid rgba(255,255,255,.3); border-top-color:#fff; border-radius:50%; animation:gira 1s linear infinite; }
   @keyframes gira { to { transform:rotate(360deg); } }
   @media (prefers-reduced-motion:reduce) { #espera i { animation-duration:4s; } }
-  @media (max-width:350px) { .fila .step { width:190px; } .step.chico button { width:50px; } .acc b { font-size:18px; } header b { font-size:16px; } }
+  @media (max-width:400px) { .fila { gap:8px; } .fila .step { width:184px; gap:7px; } .step.chico button { width:52px; } }
+  @media (max-width:350px) { .fila .step { width:164px; gap:6px; } .step.chico button { width:46px; } .acc b { font-size:18px; } header b { font-size:16px; } }
 </style>
 </head>
 <body>
@@ -136,18 +137,21 @@
 /* ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
  * 🌳 MONITOR DE BOSQUE (15-12-2026, SQL 236) — app de celular de los monitores de Bosque Recreativo.
  * REGLA DE DISEÑO (pedido del usuario): botones grandes y claros, una acción por botón, menú de 3 opciones, palabras simples.
- * Menú: 🏠 Inicio (según el momento: EMPEZAR MI TURNO, o los 4 botones del turno) · 📋 Lo que anoté · 👤 Mi cuenta.
- * Registra: turno (inicio / término con hora y GPS), grupos que llegan, estado del bosque (checklist) y problemas con foto.
+ * Menú: 🏠 Inicio · 📋 Lo que anoté · 👤 Mi cuenta. SIN TURNO (15-12-2026, v1.2.0): se elige el bosque y se registra; todo se imputa a ese bosque.
+ * Con un solo bosque asignado no se pregunta; con varios se elige una vez al día (`lugar()`), siempre a la vista y con «Cambiar de bosque».
+ * Registra: grupos que llegan, estado del bosque (checklist) y problemas con foto.
  * Todo se guarda PRIMERO en el teléfono (cola en IndexedDB) y se envía en orden cuando hay señal. El id lo genera el teléfono:
  * reenviar no duplica. `aplicar(datos, item)` refleja cada envío tanto en lo pendiente como en lo ya enviado.
  * SESIÓN (pedido del usuario): se entra UNA vez y queda iniciada. Si el servidor llegara a cerrarla, NO se saca a la persona: sigue trabajando
  * y solo se le pide la clave para enviar (S.sinSesion). Se cierra únicamente con «Salir de mi cuenta» o si el Administrador desactiva la cuenta.
- * SIN SEÑAL toda la jornada: turno, visitas, avisos con foto y revisión quedan en el teléfono; las fallas pasajeras se reintentan solas.
+ * UNA SOLA CONEXIÓN por cuenta (SQL 239): la cuenta queda tomada por el primer teléfono que entra (`idTelefono`, `conexion`). Se revisa al enviar,
+ * DESPUÉS de mandar lo pendiente, para que nada se pierda. La suelta «Salir de mi cuenta» o el Administrador (🔓 Liberar).
+ * SIN SEÑAL toda la jornada: visitas, avisos con foto y revisión quedan en el teléfono; las fallas pasajeras se reintentan solas.
  * Versión: subir el MISMO número en APP_VERSION, en VERSION de sw-bosques.js y en version.json.
  * ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.2.0';
 const DOMINIO_CUENTAS = 'monitores.copamientoterritorial.cl';   // = Edge Function admin-cuentas-monitores
 const CLAVE_SESION = 'sig-bosques-app', BUCKET = 'bosques-fotos', MAX_FOTOS = 5, DIAS = 30;
 // Con señal débil una consulta puede quedar colgada: se corta y cuenta como «sin señal»
@@ -169,7 +173,7 @@ const QUIENES = [['Familia', '👨‍👩‍👧'], ['Amigos', '🧑‍🤝‍�
 const ELEMENTOS = [['mesas', '🪑', 'Mesas'], ['fogones', '🔥', 'Fogones'], ['letreros', '🪧', 'Letreros']];
 const TELEFONOS = [['Incendio · CONAF', '130'], ['Bomberos', '132'], ['Ambulancia', '131'], ['Carabineros', '133']];
 
-const S = { uid: '', ctx: null, srv: vacio(), cola: [], vista: 'inicio', elegido: '', enviando: false, salidaPropia: false, pos: null, senal: true };
+const S = { uid: '', ctx: null, srv: vacio(), cola: [], vista: 'inicio', enviando: false, salidaPropia: false, pos: null, senal: true };
 let F = null;   // pantalla de registro abierta
 function vacio() { return { jornadas: [], visitas: [], novedades: [], revisiones: [], fotos: [] }; }
 
@@ -192,7 +196,6 @@ const esSesion = e => /jwt|"exp" claim/i.test((e && e.message) || '') || estado(
 const leerLS = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
 const guardarLS = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* sin almacenamiento */ } };
 const primerNombre = n => String(n || '').trim().split(/\s+/)[0] || '';
-const duracion = (a, b) => { const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000)); return Math.floor(m / 60) ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min'; };
 function espera(txt) {
   let e = $('espera');
   if (!txt) { if (e) e.remove(); return; }
@@ -247,6 +250,8 @@ function aplicar(D, it) {
   } else if (it.tipo === 'terminar') {
     const j = D.jornadas.find(x => x.id === p.id); if (j) pon(D.jornadas, { id: p.id, fin: p.hora, observacion: p.observacion, cierre_automatico: false });
   } else if (it.tipo === 'visita') {
+    const delDia = x => x.id !== p.id && x.id_br === p.id_br && x.fecha === fecha;   // 0 personas = «no llegó nadie»: nunca convive con gente anotada (misma regla que el SQL 240)
+    if (!+p.personas) { if (D.visitas.some(delDia)) return; } else D.visitas = D.visitas.filter(x => +x.personas || !delDia(x));
     const ya = D.visitas.find(x => x.id === p.id); pon(D.visitas, Object.assign({}, p, ya ? { hora: ya.hora, fecha: ya.fecha } : { fecha }));
   } else if (it.tipo === 'novedad') { if (!D.novedades.some(x => x.id === p.id)) pon(D.novedades, Object.assign({ estado: 'abierta', fecha }, p));
   } else if (it.tipo === 'revision') {
@@ -263,7 +268,24 @@ function datos() {
 }
 const pendiente = id => S.cola.some(x => x.payload.id === id || x.payload.registro_id === id);
 const bosque = id => ((S.ctx && S.ctx.bosques) || []).find(b => b.id_br === id) || { id_br: id, nombre: id };
-const turnoAbierto = D => D.jornadas.filter(j => !j.fin).sort((a, b) => new Date(b.inicio) - new Date(a.inicio))[0] || null;
+/** Bosque al que se imputa lo que se anota: el único asignado, o el elegido HOY por esta persona (cada día se pregunta otra vez). '' = falta elegir. */
+function lugar() {
+  const bs = (S.ctx && S.ctx.bosques) || []; if (bs.length === 1) return bs[0].id_br;
+  let g = {}; try { g = JSON.parse(leerLS('bosques-lugar') || '{}') || {}; } catch (e) { /* se pregunta de nuevo */ }
+  return g.uid === S.uid && g.fecha === hoyISO() && bs.some(b => b.id_br === g.id) ? g.id : '';
+}
+
+/* ───────── Una sola conexión por cuenta (SQL 239) ───────── */
+function idTelefono() { let id = leerLS('bosques-dispositivo'); if (!id) { id = uuid(); guardarLS('bosques-dispositivo', id); } return id; }
+/** fn: 'br_app_tomar_sesion' | 'br_app_verificar_sesion'. Devuelve el motivo si la cuenta NO es de este teléfono. Sin señal o sin el SQL 239 no bloquea. */
+async function conexion(fn) {
+  try { const r = await llamar(fn, { p_dispositivo: idTelefono(), p_agente: navigator.userAgent.slice(0, 200) }); return r && r.ok === false && r.motivo !== 'sin_cuenta' ? r.motivo : ''; }
+  catch (e) { return ''; }
+}
+const MSG_CONEXION = {
+  otro_telefono: 'Tu cuenta ya está abierta en otro teléfono. Solo se puede usar en uno. En el otro toca «Salir de mi cuenta», o pide al Administrador que la libere.',
+  liberada: 'Tu cuenta se cerró en este teléfono. Entra otra vez con tu usuario y tu clave.',
+};
 
 /* ───────── Envío en orden y descarga ───────── */
 const RPC = { iniciar: 'br_app_iniciar_turno', terminar: 'br_app_terminar_turno', visita: 'br_app_visita', novedad: 'br_app_novedad', revision: 'br_app_revision' };
@@ -319,6 +341,9 @@ async function actualizar() {
   try {
     await leerCola();
     if (navigator.onLine && await haySesion() && await enviarCola()) {
+      const motivo = await conexion('br_app_verificar_sesion');
+      S.fuera = motivo && F ? motivo : '';   // con un registro a medio llenar se espera a que lo guarde
+      if (motivo && !F) { await salir(MSG_CONEXION[motivo] || MSG_CONEXION.liberada); return; }
       const desde = new Date(); desde.setDate(desde.getDate() - DIAS);
       const [ctx, reg] = await Promise.all([llamar('br_app_contexto'), llamar('br_app_registros', { p_desde: isoDe(desde) })]);
       S.senal = true;
@@ -372,50 +397,34 @@ function botonAccion(a, color, icono, titulo, detalle, claro) {
   return '<button type="button" class="acc' + (claro ? ' claro' : '') + '" data-a="' + esc(a) + '" style="--c:' + esc(color) + '"><span class="ic">' + esc(icono) + '</span><span><b>' + esc(titulo) + '</b><small>' + esc(detalle) + '</small></span></button>';
 }
 const avisoSesion = () => S.sinSesion ? '<div class="aviso">🔑 Para enviar lo que anotas, escribe tu clave otra vez. Puedes seguir trabajando: todo queda guardado.<button type="button" class="bt" data-a="pedirClave" style="margin-top:12px">ESCRIBIR MI CLAVE</button></div>' : '';
-const vInicio = D => avisoSesion() + vInicioTurno(D);
-function vInicioTurno(D) {
-  const t = turnoAbierto(D), m = S.ctx.monitor;
-  if (t && t.fecha !== hoyISO()) return vTurnoOlvidado(t, D);
-  if (!t) return vEmpezar(D, m);
-  const b = bosque(t.id_br), vis = D.visitas.filter(v => v.fecha === t.fecha && v.id_br === t.id_br), tot = vis.reduce((s, v) => s + (+v.personas || 0), 0);
-  const rev = D.revisiones.some(r => r.fecha === t.fecha && r.id_br === t.id_br);
-  let h = '<div class="turno"><b>🌳 ' + esc(b.nombre) + '</b><span>Estás en turno desde las ' + esc(horaDe(t.inicio)) + '</span></div>';
-  h += '<div class="card conteo"><strong>' + esc(tot) + '</strong><div>' + esc(tot === 1 ? 'persona hoy' : 'personas hoy') + '<small>' + esc(vis.length ? plural(vis.length, 'grupo anotado', 'grupos anotados') : 'Aún no anotas a nadie') + '</small></div></div>';
+function vInicio(D) {
+  const id = lugar(), bs = S.ctx.bosques || [];
+  if (!id) return avisoSesion() + vElegir(bs);
+  const b = bosque(id), hoy = hoyISO(), vis = D.visitas.filter(v => v.fecha === hoy && v.id_br === id), tot = vis.reduce((s, v) => s + (+v.personas || 0), 0);
+  const rev = D.revisiones.some(r => r.fecha === hoy && r.id_br === id);
+  let h = avisoSesion() + '<div class="turno"><span>Anotas en el bosque</span><b>🌳 ' + esc(b.nombre) + '</b><span>' + esc(b.comuna || '') + '</span>';
+  if (bs.length > 1) h += '<button type="button" class="bt gris" data-a="cambiarBosque" style="min-height:52px;font-size:17px;margin-top:10px">Cambiar de bosque</button>';
+  h += '</div><div class="card conteo"><strong>' + esc(tot) + '</strong><div>' + esc(tot === 1 ? 'persona hoy' : 'personas hoy') + '<small>' + esc(tot ? plural(vis.length, 'grupo anotado', 'grupos anotados') : vis.length ? '🍃 Anotaste que no llegó nadie' : 'Aún no anotas a nadie') + '</small></div></div>';
   h += botonAccion('fVisita', '#15803D', '👨‍👩‍👧', 'LLEGÓ GENTE', 'Anotar cuántas personas llegaron');
   h += botonAccion('fProblema', '#C2410C', '📢', 'AVISAR UN PROBLEMA', 'Fuego, basura, daños, accidente…');
   h += botonAccion('fRevision', '#1D4ED8', rev ? '✅' : '🪑', 'REVISAR EL BOSQUE', rev ? 'Ya lo revisaste hoy. Toca para corregir' : 'Mesas, fogones y letreros');
-  h += botonAccion('fTerminar', '#fff', '👋', 'TERMINAR MI TURNO', 'Cuando te vas del bosque', true);
+  if (!vis.length) h += botonAccion('sinGente', '#64748B', '🍃', 'HOY NO LLEGÓ NADIE', 'Tócalo al final del día', true);
   return h + botonEmergencia();
 }
 const botonEmergencia = () => '<button type="button" class="bt rojo" data-a="fEmergencia">🆘 Llamar por una emergencia</button>';
-function vEmpezar(D, m) {
-  const bs = S.ctx.bosques || [];
-  let h = '<div><div class="hola">Hola, ' + esc(primerNombre(m.nombre)) + ' 👋</div><div class="sub">' + esc(new Date().toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })) + '</div></div>';
+function vElegir(bs) {
+  let h = '<div><div class="hola">Hola, ' + esc(primerNombre(S.ctx.monitor.nombre)) + ' 👋</div><div class="sub">' + esc(new Date().toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })) + '</div></div>';
   if (!bs.length) return h + '<div class="aviso">Todavía no tienes un bosque asignado. Avisa a tu Jefe de Área.</div>' + botonEmergencia();
-  if (bs.length === 1) { S.elegido = bs[0].id_br; h += '<div class="turno"><span>Tu bosque</span><b>🌳 ' + esc(bs[0].nombre) + '</b><span>' + esc(bs[0].comuna || '') + '</span></div>'; }
-  else {
-    h += '<div class="preg" style="margin:0">¿En qué bosque estás?</div>';
-    h += bs.map(b => '<button type="button" class="bosque' + (S.elegido === b.id_br ? ' on' : '') + '" data-a="elegir" data-id="' + esc(b.id_br) + '" aria-pressed="' + (S.elegido === b.id_br ? 'true' : 'false') + '"><i>✓</i><span><b>' + esc(b.nombre) + '</b><small>' + esc(b.comuna || '') + '</small></span></button>').join('');   // xss-ok: datos con esc(); lo marcado es condición o parámetro
-  }
-  h += '<button type="button" class="bt xl" data-a="empezar"' + (S.elegido ? '' : ' disabled') + '>▶️ EMPEZAR MI TURNO</button>';
-  const hoy = D.jornadas.filter(j => j.fecha === hoyISO());
-  if (hoy.length) h += '<div class="aviso ok">✅ Hoy ya terminaste un turno (' + esc(horaDe(hoy[0].inicio)) + ' a ' + esc(horaDe(hoy[0].fin)) + '). Si vuelves al bosque, empieza otro.</div>';
+  h += '<div class="preg" style="margin:0;font-size:26px">¿En qué bosque estás?<small>Tócalo para empezar a anotar.</small></div>';
+  h += bs.map(b => '<button type="button" class="bosque" data-a="elegir" data-id="' + esc(b.id_br) + '"><span style="font-size:34px">🌳</span><span><b>' + esc(b.nombre) + '</b><small>' + esc(b.comuna || '') + '</small></span></button>').join('');   // xss-ok: cada bosque va con esc()
   return h + botonEmergencia();
 }
-function vTurnoOlvidado(t, D) {
-  const ult = D.visitas.concat(D.novedades).filter(x => x.jornada_id === t.id).map(x => x.hora).sort().pop();
-  const sug = ult && horaDe(ult) > '18:00' ? horaDe(ult) : horaDe(t.inicio) > '18:00' ? horaDe(t.inicio) : '18:00';
-  return '<div class="aviso">⚠️ No cerraste tu turno de ' + esc(diaTxt(t.fecha).toLowerCase()) + ' en ' + esc(bosque(t.id_br).nombre) + '.</div>' +
-    '<div class="card"><div class="preg">¿A qué hora te fuiste del bosque?</div><input type="time" class="campo" id="o-hora" style="font-size:34px;font-weight:800;text-align:center" value="' + esc(sug) + '" aria-label="Hora de término"></div>' +
-    '<button type="button" class="bt xl" data-a="cerrarOlvidado" data-id="' + esc(t.id) + '">GUARDAR</button>';
-}
 function vRegistros(D) {
-  const filas = [];
-  D.jornadas.forEach(j => filas.push({ f: j.fecha, t: j.inicio, ic: '🕒', b: 'Turno de ' + horaDe(j.inicio) + (j.fin ? ' a ' + horaDe(j.fin) : ' · en curso'), s: bosque(j.id_br).nombre + (j.cierre_automatico ? ' · no lo cerraste' : ''), id: j.id }));
-  D.visitas.forEach(v => filas.push({ f: v.fecha, t: v.hora, ic: '👨‍👩‍👧', b: plural(+v.personas, 'persona', 'personas'), s: horaDe(v.hora) + (v.tipo ? ' · ' + v.tipo : '') + (+v.ninos ? ' · ' + plural(+v.ninos, 'niño', 'niños') : ''), id: v.id, a: 'verVisita' }));
-  D.novedades.forEach(n => { const p = PROBLEMAS[n.tipo] || PROBLEMAS.otro; filas.push({ f: n.fecha, t: n.hora, ic: p.e, b: p.t, s: horaDe(n.hora) + (n.descripcion ? ' · ' + n.descripcion.slice(0, 60) : ''), id: n.id, a: 'verProblema', ok: n.estado === 'atendida' ? 'Atendido' : '' }); });
+  const filas = [], donde = id => (S.ctx.bosques || []).length > 1 ? ' · ' + bosque(id).nombre : '';
+  D.visitas.forEach(v => filas.push({ f: v.fecha, t: v.hora, ic: +v.personas ? '👨‍👩‍👧' : '🍃', b: +v.personas ? plural(+v.personas, 'persona', 'personas') : 'No llegó nadie', s: horaDe(v.hora) + donde(v.id_br) + (v.tipo ? ' · ' + v.tipo : '') + (+v.ninos ? ' · ' + plural(+v.ninos, 'niño', 'niños') : '') + (D.fotos.some(f => f.registro_id === v.id) ? ' · 📷' : ''), id: v.id, a: 'verVisita' }));
+  D.novedades.forEach(n => { const p = PROBLEMAS[n.tipo] || PROBLEMAS.otro; filas.push({ f: n.fecha, t: n.hora, ic: p.e, b: p.t, s: horaDe(n.hora) + donde(n.id_br) + (n.descripcion ? ' · ' + n.descripcion.slice(0, 60) : ''), id: n.id, a: 'verProblema', ok: n.estado === 'atendida' ? 'Atendido' : '' }); });
   D.revisiones.forEach(r => filas.push({ f: r.fecha, t: r.creado_en, ic: '🪑', b: 'Revisión del bosque', s: ELEMENTOS.map(e => e[2] + ' ' + (r[e[0] + '_total'] ?? '—')).join(' · '), id: r.id, a: 'verRevision' }));
-  if (!filas.length) return '<div class="card"><div class="preg">Aún no has anotado nada</div><p class="sub">Aquí verás tus turnos, la gente que anotaste y los problemas que avisaste.</p></div>';
+  if (!filas.length) return '<div class="card"><div class="preg">Aún no has anotado nada</div><p class="sub">Aquí verás la gente que anotaste y los problemas que avisaste.</p></div>';
   filas.sort((a, b) => b.f === a.f ? new Date(b.t) - new Date(a.t) : b.f < a.f ? -1 : 1);
   let h = '', dia = '';
   filas.forEach(x => {
@@ -439,6 +448,7 @@ function vCuenta() {
     h += '<div class="aviso mal">No se pudo enviar un registro: ' + esc(x.error) + '<div class="dos" style="margin-top:12px"><button type="button" class="bt" data-a="reintentar" data-n="' + esc(x.n) + '">Intentar otra vez</button><button type="button" class="bt gris" data-a="descartar" data-n="' + esc(x.n) + '">Borrarlo</button></div></div>';
   });
   if (S.sinSenalLista) h += '<div class="aviso ok">📴 Lista para trabajar sin señal todo el día.</div>';   // xss-ok: texto fijo
+  h += '<button type="button" class="bt azul" data-a="actualizarApp">🔄 ACTUALIZAR LA APP</button>';
   h += '<button type="button" class="bt gris" data-a="fAyuda">❓ ¿Cómo se usa?</button>';
   if (S.instalar) h += '<button type="button" class="bt azul" data-a="instalar">📲 Poner la app en mi pantalla</button>';   // xss-ok: datos con esc(); lo marcado es condición o parámetro
   else if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone) h += '<div class="aviso">📲 Para tener la app en tu pantalla: toca <b>Compartir</b> y luego <b>Agregar a inicio</b>.</div>';
@@ -454,10 +464,10 @@ function abrir(f) {
 }
 /** Cierra la pantalla (también con el botón «atrás» del teléfono, que pasa por popstate). */
 function cerrar() { if (F) history.back(); }
-function quitarPantalla() { if (F && F.fotos) F.fotos.forEach(x => URL.revokeObjectURL(x.url)); F = null; $('pant').innerHTML = ''; cacheDel('borrador'); pintar(); if (S.versionLista) buscarVersion(); }   // xss-ok: datos con esc(); lo marcado es condición o parámetro
+function quitarPantalla() { if (F && F.fotos) F.fotos.forEach(x => URL.revokeObjectURL(x.url)); F = null; $('pant').innerHTML = ''; cacheDel('borrador'); pintar(); if (S.fuera) actualizar(); else if (S.versionLista) buscarVersion(); }   // xss-ok: datos con esc(); lo marcado es condición o parámetro
 window.addEventListener('popstate', () => {
   if (!F) return;
-  const enEdicion = F.tocado && !F.guardado && ['visita', 'problema2', 'revision', 'terminar'].includes(F.p);
+  const enEdicion = F.tocado && !F.guardado && ['visita', 'problema2', 'revision'].includes(F.p);
   if (F.p === 'problema2' && F.urgente == null && !F.fotos.length && !F.obs) { history.pushState({ pant: 1 }, ''); F.p = 'problema1'; F.tocado = false; pintarF(); return; }   // aún no escribe nada: vuelve a elegir qué pasó
   if (enEdicion && !confirm('¿Salir sin guardar?')) { history.pushState({ pant: 1 }, ''); return; }
   quitarPantalla();
@@ -475,8 +485,9 @@ async function pintarGps() {
   $('gps').innerHTML = p ? '<div class="gps ok">📍 Ubicación lista</div>'
     : '<div class="gps mal"><span>📍 ' + (S.gpsNegado ? 'El teléfono no da permiso de ubicación. Igual puedes guardar.' : 'Sin ubicación. Enciende el GPS. Igual puedes guardar.') + '</span><button type="button" data-a="gps">Reintentar</button></div>';
 }
-function htmlFotos(txt) {
+function htmlFotos(txt, nota) {
   let h = '<div class="card"><div class="preg">' + esc(txt) + '</div>';
+  if (nota) h += '<p class="sub" style="margin:-4px 0 12px">' + esc(nota) + '</p>';   // xss-ok: nota va con esc()
   if (F.fotos.length) h += '<div class="fotos" style="margin-bottom:12px">' + F.fotos.map((f, i) => '<div><img src="' + esc(f.url) + '" alt="Foto"><button type="button" data-a="quitarFoto" data-i="' + esc(i) + '" aria-label="Quitar foto">✕</button></div>').join('') + '</div>';   // xss-ok: datos con esc(); lo marcado es condición o parámetro
   if (F.fotos.length < MAX_FOTOS) h += '<div class="dos"><button type="button" class="bt azul" data-a="camara">📷 Tomar foto</button><button type="button" class="bt gris" data-a="galeria">🖼️ Elegir foto</button></div>';
   return h + '</div>';
@@ -488,6 +499,7 @@ const PANT = {
     t: () => F.editar ? 'Corregir' : 'Llegó gente', b: 'GUARDAR',
     h: () => '<div class="card"><div class="preg">¿Cuántas personas llegaron?</div>' + pasos('personas') + '<div class="rapidos">' + [2, 3, 4, 5, 6, 8, 10, 15, 20, 30].map(n => '<button type="button" data-a="poner" data-n="' + esc(n) + '">' + esc(n) + '</button>').join('') + '</div></div>' +   // xss-ok: pasos() escapa por dentro
       '<div class="card"><div class="preg">¿Quiénes son?</div><div class="chips">' + QUIENES.map(q => '<button type="button" data-a="quien" data-q="' + esc(q[0]) + '" class="' + (F.quien === q[0] ? 'on' : '') + '">' + esc(q[1] + ' ' + q[0]) + '</button>').join('') + '</div></div>' +   // xss-ok: datos con esc(); lo marcado es condición o parámetro
+      htmlFotos(F.conFotos ? 'Agregar otra foto (opcional)' : 'Foto de la familia (opcional)', 'Pídeles permiso antes. También puedes elegir una foto que ya tengas.') +
       '<div class="card">' + fila('ninos', 'Niños', 'si lo sabes') + fila('vehiculos', 'Vehículos', 'si lo sabes') + (F.editar ? '' : '<div class="fila"><span>Hora de llegada</span><input type="time" class="campo" style="width:150px;text-align:center;font-weight:800" data-k="horaTxt" value="' + esc(F.horaTxt) + '" aria-label="Hora de llegada"></div>') + '</div>' + tarjetaTexto('¿Algo más? (opcional)', 'Ejemplo: vienen de Temuco, se quedan todo el día'),
   },
   problema1: {
@@ -505,26 +517,10 @@ const PANT = {
     h: () => ELEMENTOS.map(e => '<div class="card"><div class="preg">' + esc(e[1] + ' ' + e[2]) + '</div>' + fila(e[0] + '_total', e[0] === 'mesas' ? '¿Cuántas hay?' : '¿Cuántos hay?') + fila(e[0] + '_malas', e[0] === 'mesas' ? '¿Cuántas están malas?' : '¿Cuántos están malos?') + fila(e[0] + '_faltan', e[0] === 'mesas' ? '¿Cuántas faltan?' : '¿Cuántos faltan?') + '</div>').join('') +   // xss-ok: fila() escapa por dentro
       htmlFotos('Fotos de lo que está malo') + tarjetaTexto('¿Algo más que contar?', 'Ejemplo: el letrero de la entrada está en el suelo') + htmlGps(),
   },
-  terminar: {
-    t: () => 'Terminar mi turno', b: 'TERMINAR MI TURNO', rojo: true,
-    h: () => {
-      const D = datos(), t = turnoAbierto(D); if (!t) return '';
-      const vis = D.visitas.filter(v => v.jornada_id === t.id), av = D.novedades.filter(v => v.jornada_id === t.id).length, rev = D.revisiones.some(r => r.fecha === t.fecha && r.id_br === t.id_br);
-      const dato = (a, b) => '<div class="dato"><span>' + esc(a) + '</span><b>' + esc(b) + '</b></div>';   // xss-ok: datos con esc(); lo marcado es condición o parámetro
-      let h = '<div class="card"><div class="preg">Así va tu día</div>';
-      h += dato('🌳 Bosque', bosque(t.id_br).nombre);
-      h += dato('🕒 Tiempo en turno', duracion(t.inicio, Date.now()));
-      h += dato('👨‍👩‍👧 Personas', vis.reduce((s, v) => s + (+v.personas || 0), 0));
-      h += dato('📢 Problemas avisados', av);
-      h += dato('🪑 Revisión del bosque', rev ? 'Hecha ✅' : 'No la has hecho') + '</div>';
-      if (!rev) h += '<button type="button" class="bt azul" data-a="fRevision">🪑 Revisar el bosque ahora</button>';
-      return h + tarjetaTexto('¿Algo que contar del día? (opcional)', 'Ejemplo: mucho viento en la tarde');
-    },
-  },
   emergencia: { t: () => '🆘 Emergencia', b: '', h: () => '<div class="preg" style="margin:0">Toca para llamar</div>' + telefonos() },
   ayuda: {
     t: () => '¿Cómo se usa?', b: 'ENTENDIDO',
-    h: () => [['Al llegar', 'Toca «EMPEZAR MI TURNO».'], ['Cuando llega gente', 'Toca «LLEGÓ GENTE» y pon cuántas personas son. Hazlo con cada grupo.'], ['Si hay un problema', 'Toca «AVISAR UN PROBLEMA», elige qué pasó y saca una foto.'], ['Una vez al día', 'Toca «REVISAR EL BOSQUE» y cuenta mesas, fogones y letreros.'], ['Al irte', 'Toca «TERMINAR MI TURNO».']]
+    h: () => [['Al llegar', 'Si trabajas en más de un bosque, toca en cuál estás. Todo lo que anotes queda en ese bosque.'], ['Cuando llega gente', 'Toca «LLEGÓ GENTE» y pon cuántas personas son. Hazlo con cada grupo. Si quieres, agrega una foto. Si en todo el día no llegó nadie, toca «HOY NO LLEGÓ NADIE».'], ['Si hay un problema', 'Toca «AVISAR UN PROBLEMA», elige qué pasó y saca una foto.'], ['Una vez al día', 'Toca «REVISAR EL BOSQUE» y cuenta mesas, fogones y letreros.']]
       .map((p, i) => '<div class="card paso"><i>' + esc(i + 1) + '</i><span><b>' + esc(p[0]) + '</b>' + esc(p[1]) + '</span></div>').join('') + '<div class="aviso ok">📶 Funciona sin señal: todo queda guardado en el teléfono y se envía solo después.</div>',   // xss-ok: datos con esc(); lo marcado es condición o parámetro
   },
   ver: { t: () => F.titulo, b: '', h: () => F.html },
@@ -532,7 +528,7 @@ const PANT = {
 function telefonos(solo) { return TELEFONOS.filter(x => !solo || solo.includes(x[1])).map(x => '<a class="tel" href="tel:' + esc(x[1]) + '"><span>📞 ' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></a>').join(''); }   // xss-ok: datos con esc(); lo marcado es condición o parámetro
 function pintarF() {
   const P = PANT[F.p], c0 = document.querySelector('.pant > .cont'), y = c0 && F.pintada === F.p ? c0.scrollTop : 0;
-  let h = '<div class="pant" role="dialog" aria-modal="true"><div class="cab"><button type="button" class="volver" data-a="volver">← Volver</button><h2>' + esc(P.t()) + '</h2></div>';
+  let h = '<div class="pant" role="dialog" aria-modal="true"><div class="cab"><button type="button" class="volver" data-a="volver">← Volver</button><h2>' + esc(P.t()) + (F.id_br ? '<small>🌳 ' + esc(bosque(F.id_br).nombre) + '</small>' : '') + '</h2></div>';   // xss-ok: lo marcado es condición; los datos van con esc()
   h += '<div class="cont"><div>' + P.h() + '</div></div>';
   if (P.b) h += '<div class="pie"><div><button type="button" class="bt' + (P.rojo ? ' rojo' : '') + '" id="f-guardar" data-a="guardar">' + esc(P.b) + '</button></div></div>';   // xss-ok: datos con esc(); lo marcado es condición o parámetro
   $('pant').innerHTML = h + '</div>';
@@ -540,11 +536,11 @@ function pintarF() {
   if ($('gps')) pintarGps();
 }
 // Si el teléfono cierra la app al abrir la cámara (pasa en equipos con poca memoria), lo escrito se recupera al volver
-const guardarBorrador = () => { if (F && ['visita', 'problema2', 'revision'].includes(F.p)) cacheSet('borrador', Object.assign({}, F, { uid: S.uid, t: Date.now(), fotos: (F.fotos || []).map(f => ({ id: f.id, blob: f.blob })) })); };
+const guardarBorrador = () => { if (F && ['visita', 'problema2', 'revision'].includes(F.p)) cacheSet('borrador', Object.assign({}, F, { uid: S.uid, t: Date.now(), fotos: (F.fotos || []).map(f => ({ id: f.id, blob: f.blob, t: f.t })) })); };
 async function recuperarBorrador() {
   const b = await cacheGet('borrador'); if (!b) return;
-  if (b.uid !== S.uid || Date.now() - b.t > 45 * 60000 || !turnoAbierto(datos())) { cacheDel('borrador'); return; }
-  b.fotos = (b.fotos || []).map(f => ({ id: f.id, blob: f.blob, url: URL.createObjectURL(f.blob) })); b.pintada = '';
+  if (b.uid !== S.uid || Date.now() - b.t > 45 * 60000 || !b.id_br) { cacheDel('borrador'); return; }
+  b.fotos = (b.fotos || []).map(f => ({ id: f.id, blob: f.blob, t: f.t, url: URL.createObjectURL(f.blob) })); b.pintada = '';
   abrir(b);
 }
 const entero = v => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.min(2000, Math.max(0, n)) : null; };
@@ -564,17 +560,16 @@ function comprimir(archivo) {
 async function agregarFotos(inp) {
   const lista = [...inp.files]; inp.value = ''; if (!F || !F.fotos || !lista.length) return;
   const f = F; espera('Preparando la foto…');
-  try { for (const a of lista.slice(0, MAX_FOTOS - f.fotos.length)) { const b = await comprimir(a); f.fotos.push({ id: uuid(), blob: b, url: URL.createObjectURL(b) }); } }
+  try { for (const a of lista.slice(0, MAX_FOTOS - f.fotos.length)) { const b = await comprimir(a); f.fotos.push({ id: uuid(), blob: b, t: a.lastModified || 0, url: URL.createObjectURL(b) }); f.tocado = true; } }   // t = cuándo se tomó (una foto elegida puede ser de antes)
   catch (e) { alert(e.message); }
   espera(''); if (F === f) { pintarF(); guardarBorrador(); }
 }
-const itemsFotos = (tipo, rid, idBr, hora) => (F.fotos || []).map(f => ({ tipo: 'foto', blob: f.blob, payload: { id: f.id, tipo, registro_id: rid, id_br: idBr, path: idBr + '/' + isoDe(new Date(hora)) + '/' + rid + '/' + f.id + '.jpg', tomada_en: hora } }));
+const itemsFotos = (tipo, rid, idBr, hora) => (F.fotos || []).map(f => ({ tipo: 'foto', blob: f.blob, payload: { id: f.id, tipo, registro_id: rid, id_br: idBr, path: idBr + '/' + isoDe(new Date(hora)) + '/' + rid + '/' + f.id + '.jpg', tomada_en: f.t ? new Date(f.t).toISOString() : hora } }));
 
 /* ───────── Guardar ───────── */
 async function guardar() {
   if (F.p === 'ayuda') { guardarLS('bosques-ayuda', '1'); cerrar(); return; }
-  const t = turnoAbierto(datos()), ahora = new Date().toISOString();
-  if (!t && !F.editar) { alert('Primero empieza tu turno.'); cerrar(); return; }
+  const ahora = new Date().toISOString(), br = F.id_br;
   const btn = $('f-guardar');
   let items, titulo, detalle = '';
   if (F.p === 'visita') {
@@ -582,35 +577,31 @@ async function guardar() {
     let hora = ahora;
     if (F.editar) hora = F.hora;
     else if (F.horaTxt && F.horaTxt !== F.horaIni) { const d = new Date(hoyISO() + 'T' + F.horaTxt + ':00'); if (d < new Date()) hora = d.toISOString(); }
-    items = [{ tipo: 'visita', payload: { id: F.id, jornada_id: F.editar ? F.jornada_id : t.id, id_br: F.editar ? F.id_br : t.id_br, hora, personas: F.personas, ninos: F.ninos == null ? null : Math.min(F.ninos, F.personas), vehiculos: F.vehiculos ?? null, tipo: F.quien || null, observacion: (F.obs || '').trim() || null } }];
+    items = [{ tipo: 'visita', payload: { id: F.id, jornada_id: F.jornada_id || null, id_br: br, hora, personas: F.personas, ninos: F.ninos == null ? null : Math.min(F.ninos, F.personas), vehiculos: F.vehiculos ?? null, tipo: F.quien || null, observacion: (F.obs || '').trim() || null } }];
+    items = items.concat(itemsFotos('visita', F.id, br, hora));
     titulo = F.editar ? 'Corregido' : 'Anotaste ' + plural(F.personas, 'persona', 'personas');
   } else if (F.p === 'problema2') {
     if (F.urgente == null) { alert('Elige si es urgente: SÍ o NO.'); return; }
     if (!F.fotos.length && !(F.obs || '').trim()) { alert('Saca una foto o escribe qué pasó.'); return; }
     btn.disabled = true; espera('Guardando…'); const p = await ubicar(); espera('');
-    items = [{ tipo: 'novedad', payload: Object.assign({ id: F.id, jornada_id: t.id, id_br: t.id_br, hora: ahora, tipo: F.tipo, urgente: F.urgente, descripcion: (F.obs || '').trim() || null }, geo(p)) }].concat(itemsFotos('novedad', F.id, t.id_br, ahora));
+    items = [{ tipo: 'novedad', payload: Object.assign({ id: F.id, id_br: br, hora: ahora, tipo: F.tipo, urgente: F.urgente, descripcion: (F.obs || '').trim() || null }, geo(p)) }].concat(itemsFotos('novedad', F.id, br, ahora));
     titulo = 'Aviso guardado'; detalle = navigator.onLine && S.senal ? 'Tu Jefe de Área lo verá en el sistema.' : '';
   } else if (F.p === 'revision') {
     const falta = ELEMENTOS.find(e => F[e[0] + '_total'] == null); if (falta) { alert('Pon cuántas ' + falta[2].toLowerCase() + ' hay. Si no hay, pon 0.'); return; }
     const mal = ELEMENTOS.find(e => (F[e[0] + '_malas'] || 0) > F[e[0] + '_total']); if (mal) { alert('En ' + mal[2] + ' pusiste más malas que las que hay. Revisa los números.'); return; }
     btn.disabled = true; espera('Guardando…'); const p = await ubicar(); espera('');
-    const r = { id: F.id, jornada_id: t.id, id_br: t.id_br, hora: ahora, observaciones: (F.obs || '').trim() || null };
+    const r = { id: F.id, id_br: br, hora: ahora, observaciones: (F.obs || '').trim() || null };
     r.mesas_total = F.mesas_total; r.mesas_danadas = F.mesas_malas || 0; r.mesas_nuevas = F.mesas_faltan || 0;
     r.fogones_total = F.fogones_total; r.fogones_danados = F.fogones_malas || 0; r.fogones_nuevos = F.fogones_faltan || 0;
     r.letreros_total = F.letreros_total; r.letreros_danados = F.letreros_malas || 0; r.letreros_nuevos = F.letreros_faltan || 0;
-    items = [{ tipo: 'revision', payload: Object.assign(r, geo(p)) }].concat(itemsFotos('revision', F.id, t.id_br, ahora));
+    items = [{ tipo: 'revision', payload: Object.assign(r, geo(p)) }].concat(itemsFotos('revision', F.id, br, ahora));
     titulo = 'Revisión guardada';
-  } else if (F.p === 'terminar') {
-    btn.disabled = true; espera('Guardando…'); const p = await ubicar(); espera('');
-    items = [{ tipo: 'terminar', payload: Object.assign({ id: t.id, hora: ahora, observacion: (F.obs || '').trim() || null }, geo(p)) }];
-    titulo = 'Turno terminado'; detalle = '¡Gracias por cuidar el bosque!';
   } else return;
   try { await encolar(items); } catch (e) { btn.disabled = false; alert('El teléfono no pudo guardar. ¿Tiene espacio libre? ' + (e.message || '')); return; }
-  if (F.p === 'terminar') S.vista = 'inicio';
   F.guardado = true; cerrar(); listo(titulo, detalle);
 }
-const nuevaRevision = (D, t) => {
-  const r = D.revisiones.find(x => x.fecha === t.fecha && x.id_br === t.id_br), b = bosque(t.id_br), f = { p: 'revision', id: uuid(), fotos: [], obs: r ? r.observaciones || '' : '' };
+const nuevaRevision = (D, br) => {
+  const r = D.revisiones.find(x => x.fecha === hoyISO() && x.id_br === br), b = bosque(br), f = { p: 'revision', id: uuid(), id_br: br, fotos: [], obs: r ? r.observaciones || '' : '' };
   ELEMENTOS.forEach(e => {   // corrige lo de hoy, o parte con lo que había en la última revisión
     const g = e[0] === 'mesas' ? ['danadas', 'nuevas'] : ['danados', 'nuevos'];
     f[e[0] + '_total'] = r ? r[e[0] + '_total'] : b[e[0] + '_total'] ?? null; f[e[0] + '_malas'] = r ? r[e[0] + '_' + g[0]] : 0; f[e[0] + '_faltan'] = r ? r[e[0] + '_' + g[1]] : 0;
@@ -634,22 +625,19 @@ const ACC = {
   nada() {},
   ir(b) { S.vista = b.dataset.v; pintar(); $('main').scrollTop = 0; },
   volver() { cerrar(); },   // popstate pregunta si hay algo sin guardar (igual que el «atrás» del teléfono)
-  elegir(b) { S.elegido = b.dataset.id; pintar(); },
-  async empezar(b) {
-    b.disabled = true; espera('Buscando tu ubicación…'); const p = await ubicar(); espera('');
-    const nom = bosque(S.elegido).nombre;
-    try { await encolar([{ tipo: 'iniciar', payload: Object.assign({ id: uuid(), id_br: S.elegido, hora: new Date().toISOString() }, geo(p)) }]); } catch (e) { b.disabled = false; alert('El teléfono no pudo guardar. ' + (e.message || '')); return; }
-    listo('¡Buen turno!', 'Empezaste en ' + nom + '.' + (p ? '' : ' No se pudo tomar tu ubicación: enciende el GPS.'));
+  elegir(b) { guardarLS('bosques-lugar', JSON.stringify({ uid: S.uid, fecha: hoyISO(), id: b.dataset.id })); pintar(); $('main').scrollTop = 0; ubicar(); },
+  cambiarBosque() { guardarLS('bosques-lugar', ''); pintar(); $('main').scrollTop = 0; },
+  fVisita() { const h = horaDe(Date.now()); const br = lugar(); if (br) abrir({ p: 'visita', id: uuid(), id_br: br, personas: null, ninos: null, vehiculos: null, quien: '', obs: '', fotos: [], horaTxt: h, horaIni: h }); },
+  async sinGente() {
+    const br = lugar(), hoy = hoyISO(); if (!br || S.guardando || datos().visitas.some(v => v.fecha === hoy && v.id_br === br)) return;
+    if (!confirm('¿Hoy no llegó nadie a ' + bosque(br).nombre + '?\n\nSi después llega gente, anótala igual.')) return;
+    S.guardando = true;
+    try { await encolar([{ tipo: 'visita', payload: { id: uuid(), jornada_id: null, id_br: br, hora: new Date().toISOString(), personas: 0, ninos: null, vehiculos: null, tipo: null, observacion: null } }]); listo('Anotado', 'Hoy no llegó nadie.'); }
+    catch (e) { alert('El teléfono no pudo guardar. ¿Tiene espacio libre? ' + (e.message || '')); }
+    finally { S.guardando = false; }
   },
-  async cerrarOlvidado(b) {
-    const t = datos().jornadas.find(x => x.id === b.dataset.id), v = $('o-hora').value; if (!t || !v) { alert('Pon la hora en que te fuiste.'); return; }
-    let d = new Date(t.fecha + 'T' + v + ':59'); if (d < new Date(t.inicio)) { alert('Empezaste a las ' + horaDe(t.inicio) + '. Pon una hora después de esa.'); return; }
-    b.disabled = true; await encolar([{ tipo: 'terminar', payload: { id: t.id, hora: d.toISOString(), observacion: 'Hora de término ingresada después' } }]); listo('Turno cerrado', '');
-  },
-  fVisita() { const h = horaDe(Date.now()); abrir({ p: 'visita', id: uuid(), personas: null, ninos: null, vehiculos: null, quien: '', obs: '', horaTxt: h, horaIni: h }); },
-  fProblema() { abrir({ p: 'problema1', id: uuid(), fotos: [], obs: '', urgente: null }); },
-  fRevision() { const D = datos(), t = turnoAbierto(D); if (t) abrir(nuevaRevision(D, t)); },
-  fTerminar() { ubicar(); abrir({ p: 'terminar', obs: '' }); },
+  fProblema() { const br = lugar(); if (br) abrir({ p: 'problema1', id: uuid(), id_br: br, fotos: [], obs: '', urgente: null }); },
+  fRevision() { const br = lugar(); if (br) abrir(nuevaRevision(datos(), br)); },
   fEmergencia() { abrir({ p: 'emergencia' }); },
   fAyuda() { abrir({ p: 'ayuda' }); },
   problema(b) { F.tipo = b.dataset.k; F.p = 'problema2'; F.tocado = true; pintarF(); guardarBorrador(); },
@@ -665,14 +653,14 @@ const ACC = {
   guardar() { if (!S.guardando) { S.guardando = true; guardar().finally(() => { S.guardando = false; }); } },
   verVisita(b) {
     const v = datos().visitas.find(x => x.id === b.dataset.id); if (!v) return;
-    let h = '<div class="card"><div class="hola">' + esc(plural(+v.personas, 'persona', 'personas')) + '</div><p class="sub">' + esc(diaTxt(v.fecha) + ' a las ' + horaDe(v.hora) + ' · ' + bosque(v.id_br).nombre) + '</p>';
-    h += '<p>' + esc([v.tipo, v.ninos ? plural(+v.ninos, 'niño', 'niños') : '', v.vehiculos ? plural(+v.vehiculos, 'vehículo', 'vehículos') : '', v.observacion].filter(Boolean).join(' · ')) + '</p></div>';
-    if (deHoyOAyer(v.fecha)) h += '<button type="button" class="bt" data-a="editarVisita" data-id="' + esc(v.id) + '">✏️ Corregir</button><button type="button" class="bt gris" data-a="borrar" data-que="visita" data-id="' + esc(v.id) + '">🗑️ Borrar</button>';   // xss-ok: datos con esc(); lo marcado es condición o parámetro
-    abrir({ p: 'ver', titulo: 'Gente que llegó', html: h });
+    let h = '<div class="card"><div class="hola">' + esc(+v.personas ? plural(+v.personas, 'persona', 'personas') : '🍃 No llegó nadie') + '</div><p class="sub">' + esc(diaTxt(v.fecha) + ' a las ' + horaDe(v.hora) + ' · ' + bosque(v.id_br).nombre) + '</p>';
+    h += '<p>' + esc([v.tipo, v.ninos ? plural(+v.ninos, 'niño', 'niños') : '', v.vehiculos ? plural(+v.vehiculos, 'vehículo', 'vehículos') : '', v.observacion].filter(Boolean).join(' · ')) + '</p><div id="v-fotos" style="margin-top:12px"></div></div>';
+    if (deHoyOAyer(v.fecha)) h += (+v.personas ? '<button type="button" class="bt" data-a="editarVisita" data-id="' + esc(v.id) + '">✏️ Corregir</button>' : '') + '<button type="button" class="bt gris" data-a="borrar" data-que="visita" data-id="' + esc(v.id) + '">🗑️ Borrar</button>';   // xss-ok: datos con esc(); lo marcado es condición o parámetro
+    abrir({ p: 'ver', titulo: +v.personas ? 'Gente que llegó' : 'Día sin gente', html: h }); verFotos(v.id);
   },
   editarVisita(b) {
     const v = datos().visitas.find(x => x.id === b.dataset.id); if (!v) return;
-    abrir({ p: 'visita', editar: true, id: v.id, id_br: v.id_br, jornada_id: v.jornada_id, hora: v.hora, personas: +v.personas, ninos: v.ninos, vehiculos: v.vehiculos, quien: v.tipo || '', obs: v.observacion || '' });
+    abrir({ p: 'visita', editar: true, id: v.id, id_br: v.id_br, jornada_id: v.jornada_id, hora: v.hora, personas: +v.personas, ninos: v.ninos, vehiculos: v.vehiculos, quien: v.tipo || '', obs: v.observacion || '', fotos: [], conFotos: datos().fotos.some(f => f.registro_id === v.id) });
   },
   verProblema(b) {
     const n = datos().novedades.find(x => x.id === b.dataset.id); if (!n) return; const p = PROBLEMAS[n.tipo] || PROBLEMAS.otro;
@@ -705,8 +693,19 @@ const ACC = {
   async descartar(b) { if (!confirm('Se borrará este registro del teléfono y no se enviará. ¿Seguro?')) return; await idb('cola', 'readwrite', s => s.delete(+b.dataset.n)); await leerCola(); pintar(); },
   async instalar() { const e = S.instalar; S.instalar = null; if (e) { e.prompt(); await e.userChoice.catch(() => {}); } pintar(); },
   pedirClave() { mostrarLogin('', true); },
+  /** Botón «Actualizar la app»: envía lo pendiente, trae los datos (bosques, respuestas) e instala la última versión publicada. */
+  async actualizarApp() {
+    if (!navigator.onLine) { alert('Ahora no hay señal. Cuando tengas, toca otra vez «Actualizar la app».'); return; }
+    espera('Actualizando…'); S.senal = true; await actualizar();
+    let v = ''; try { v = await versionPublicada(); } catch (e) { /* señal débil */ }
+    if (!S.uid) { espera(''); return; }   // la cuenta se cerró en este teléfono: ya se ve el aviso
+    if (!v) { espera(''); alert('La señal está débil y no se pudo actualizar. Intenta de nuevo en un rato.'); return; }
+    if (v === APP_VERSION) { espera(''); listo('Tu app está al día', 'Versión ' + APP_VERSION + '.'); return; }
+    espera('Instalando la versión nueva…'); await instalarVersion();
+  },
   async salir() {
-    if (!confirm(S.cola.length ? 'Tienes ' + S.cola.length + ' registro(s) sin enviar. Quedan guardados en este teléfono y se envían cuando vuelvas a entrar. ¿Salir?' : '¿Salir de tu cuenta?')) return;
+    if (!confirm(S.cola.length ? 'Tienes ' + S.cola.length + ' registro(s) sin enviar. Quedan guardados en este teléfono y se envían cuando vuelvas a entrar. ¿Salir?' : navigator.onLine ? '¿Salir de tu cuenta?' : 'Sin señal, tu cuenta seguirá tomada por este teléfono y no podrás entrar en otro. ¿Salir igual?')) return;
+    espera('Saliendo…'); if (navigator.onLine && !S.sinSesion) await llamar('br_app_soltar_sesion', { p_dispositivo: idTelefono() }).catch(() => {});   // deja la cuenta libre para otro teléfono
     await salir('');
   },
 };
@@ -731,7 +730,7 @@ async function salir(msg) {
   S.salidaPropia = true;
   try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { guardarLS(CLAVE_SESION, ''); }
   guardarLS('bosques-uid', '');
-  S.salidaPropia = false; S.sinSesion = false; S.uid = ''; S.ctx = null; S.srv = vacio(); S.cola = []; S.elegido = '';
+  S.salidaPropia = false; S.sinSesion = false; S.uid = ''; S.ctx = null; S.srv = vacio(); S.cola = []; S.fuera = '';
   mostrarLogin(msg);
 }
 async function mostrarApp(uid) {
@@ -771,10 +770,13 @@ $('l-form').addEventListener('submit', async e => {
   try {
     const { data, error } = await sb.auth.signInWithPassword({ email: u.includes('@') ? u : u + '@' + DOMINIO_CUENTAS, password: clave });
     if (error) throw error;
+    const motivo = await conexion('br_app_tomar_sesion');   // una sola conexión por cuenta
+    if (motivo) { S.salidaPropia = true; await sb.auth.signOut({ scope: 'local' }).catch(() => {}); S.salidaPropia = false; throw new Error('conexion:' + motivo); }
     guardarLS('bosques-usuario', u); espera(''); await mostrarApp(data.user.id);
   } catch (x) {
     espera('');
-    err(esSinSenal(x) ? 'No hay señal de internet. Para entrar la primera vez necesitas señal.' : /invalid login/i.test(x.message || '') ? 'El usuario o la clave no están bien. Revisa e intenta de nuevo.' : /banned/i.test(x.message || '') ? 'Tu cuenta está desactivada. Habla con tu Jefe de Área.' : 'No se pudo entrar: ' + (x.message || ''));
+    const mot = /^conexion:(\w+)/.exec(x.message || '');
+    err(mot ? MSG_CONEXION[mot[1]] || MSG_CONEXION.otro_telefono : esSinSenal(x) ? 'No hay señal de internet. Para entrar la primera vez necesitas señal.' : /invalid login/i.test(x.message || '') ? 'El usuario o la clave no están bien. Revisa e intenta de nuevo.' : /banned/i.test(x.message || '') ? 'Tu cuenta está desactivada. Habla con tu Jefe de Área.' : 'No se pudo entrar: ' + (x.message || ''));
   }
   $('l-btn').disabled = false;
 });
@@ -784,15 +786,18 @@ sb.auth.onAuthStateChange(ev => {
 });
 
 /* ───────── Versión nueva: se instala sola (nunca con un registro a medio llenar) ───────── */
+async function versionPublicada() { const r = await fetchConTiempo('version.json?t=' + Date.now(), { cache: 'no-store' }); return r.ok ? String((await r.json()).version || '') : ''; }
+async function instalarVersion() {
+  const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration().catch(() => null); if (reg) await reg.update().catch(() => {});
+  location.reload();
+}
 async function buscarVersion() {
   if (!navigator.onLine) return;
   try {
-    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
-    const v = String((await r.json()).version || ''); if (!v || v === APP_VERSION) { S.versionLista = ''; return; }
+    const v = await versionPublicada(); if (!v || v === APP_VERSION) { S.versionLista = ''; return; }
     if (F) { S.versionLista = v; return; }
     const k = 'bosques-recargado-' + v; if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1');
-    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.update().catch(() => {});
-    location.reload();
+    await instalarVersion();
   } catch (e) { /* sin señal: se revisa después */ }
 }
 
@@ -802,6 +807,7 @@ window.addEventListener('offline', () => pintar());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { pintar(); actualizar(); buscarVersion(); } });
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.instalar = e; pintar(); });
 setInterval(() => { if (document.visibilityState === 'visible' && S.uid && (S.cola.some(x => !x.error) || !S.senal || !((S.ctx && S.ctx.bosques) || []).length)) actualizar(); }, 60000);
+setInterval(() => { if (document.visibilityState === 'visible' && S.uid) actualizar(); }, 5 * 60000);   // datos al día y una sola conexión
 setInterval(buscarVersion, 15 * 60000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw-bosques.js').catch(() => {});
 (async () => {

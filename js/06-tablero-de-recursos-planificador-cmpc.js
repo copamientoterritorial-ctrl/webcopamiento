@@ -1099,7 +1099,8 @@ async function eliminarRecursoGestion_(id) {
  * Cada recurso tiene N° personas; se registran de a una (nombre, RUT, teléfono, dirección, temporada, correo,
  * curso Call Fire, cargo, conductor, titular). UNA persona es el titular: un trigger la copia a recurso_contacto
  * y es la que muestra la planilla (columnas 👤 Titular). Escriben el Admin y el Jefe del área (puede_gestionar_recurso_). */
-function grCargosDe_(tipo) {   // = cargos_recurso_ del SQL 147
+function grCargosDe_(tipo) {   // = cargos_recurso_ del SQL 147 (monitor de bosque: SQL 239)
+  if (/^MONITOR DE BOSQUE/.test(normalizarBusqueda_(tipo || '').toUpperCase())) return ['Monitor de Bosque'];
   return /MULTIPROPOSITO/.test(normalizarBusqueda_(tipo || '').toUpperCase())
     ? ['Jefe de Brigada', 'Motosierrista', 'Manual'] : ['Vigía'];
 }
