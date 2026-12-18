@@ -1,7 +1,8 @@
 {
-  "version": "1.4.0",
+  "version": "1.4.1",
   "fecha": "2026-12-18",
   "notas": [
+    "🧹 Inicio más simple: se quitó el botón para llamar por una emergencia.",
     "📅 Nuevo menú «Mis turnos»: ves los días que trabajas, cuántas jornadas tienes y cuáles ya fueron validadas.",
     "🏠 En Inicio te dice si hoy estás de turno y cuándo es el próximo.",
     "📍 Al anotar a la gente que llega se guarda dónde estabas, para validar tu jornada.",

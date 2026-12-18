@@ -172,7 +172,7 @@
  * ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 const DOMINIO_CUENTAS = 'monitores.copamientoterritorial.cl';   // = Edge Function admin-cuentas-monitores
 const CLAVE_SESION = 'sig-bosques-app', BUCKET = 'bosques-fotos', MAX_FOTOS = 5, DIAS = 30;
 // Con señal débil una consulta puede quedar colgada: se corta y cuenta como «sin señal»
@@ -475,15 +475,14 @@ function vInicio(D) {
   h += botonAccion('fProblema', '#C2410C', '📢', 'AVISAR UN PROBLEMA', 'Fuego, basura, daños, accidente…');
   h += botonAccion('fRevision', '#1D4ED8', rev ? '✅' : '🪑', 'REVISAR EL BOSQUE', rev ? 'Ya lo revisaste hoy. Toca para corregir' : 'Mesas, fogones y letreros');
   if (!vis.length) h += botonAccion('sinGente', '#64748B', '🍃', 'HOY NO LLEGÓ NADIE', 'Tócalo al final del día', true);
-  return h + botonEmergencia();
+  return h;   // sin «Llamar por una emergencia» desde v1.4.1 (pedido del usuario 18-12-2026)
 }
-const botonEmergencia = () => '<button type="button" class="bt rojo" data-a="fEmergencia">🆘 Llamar por una emergencia</button>';
 function vElegir(bs) {
   let h = '<div><div class="hola">Hola, ' + esc(primerNombre(S.ctx.monitor.nombre)) + ' 👋</div><div class="sub">' + esc(new Date().toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })) + '</div></div>';
-  if (!bs.length) return h + '<div class="aviso">Todavía no tienes un bosque asignado. Avisa a tu Jefe de Área.</div>' + botonEmergencia();
+  if (!bs.length) return h + '<div class="aviso">Todavía no tienes un bosque asignado. Avisa a tu Jefe de Área.</div>';
   h += '<div class="preg" style="margin:0;font-size:26px">¿En qué bosque estás?<small>Tócalo para empezar a anotar.</small></div>';
   h += bs.map(b => '<button type="button" class="bosque" data-a="elegir" data-id="' + esc(b.id_br) + '"><span style="font-size:34px">🌳</span><span><b>' + esc(b.nombre) + '</b><small>' + esc(b.comuna || '') + '</small></span></button>').join('');   // xss-ok: cada bosque va con esc()
-  return h + botonEmergencia();
+  return h;
 }
 function vRegistros(D) {
   const filas = [], donde = id => (S.ctx.bosques || []).length > 1 ? ' · ' + bosque(id).nombre : '';
@@ -571,7 +570,7 @@ const PANT = {
   },
   problema1: {
     t: () => '¿Qué pasó?', b: '',
-    h: () => '<div class="probs">' + Object.keys(PROBLEMAS).map(k => '<button type="button" data-a="problema" data-k="' + esc(k) + '"><span>' + esc(PROBLEMAS[k].e) + '</span>' + esc(PROBLEMAS[k].t) + '</button>').join('') + '</div>' + botonEmergencia(),
+    h: () => '<div class="probs">' + Object.keys(PROBLEMAS).map(k => '<button type="button" data-a="problema" data-k="' + esc(k) + '"><span>' + esc(PROBLEMAS[k].e) + '</span>' + esc(PROBLEMAS[k].t) + '</button>').join('') + '</div>',
   },
   problema2: {
     t: () => PROBLEMAS[F.tipo].e + ' ' + PROBLEMAS[F.tipo].t, b: 'ENVIAR AVISO',
@@ -584,7 +583,6 @@ const PANT = {
     h: () => ELEMENTOS.map(e => '<div class="card"><div class="preg">' + esc(e[1] + ' ' + e[2]) + '</div>' + fila(e[0] + '_total', e[0] === 'mesas' ? '¿Cuántas hay?' : '¿Cuántos hay?') + fila(e[0] + '_malas', e[0] === 'mesas' ? '¿Cuántas están malas?' : '¿Cuántos están malos?') + fila(e[0] + '_faltan', e[0] === 'mesas' ? '¿Cuántas faltan?' : '¿Cuántos faltan?') + '</div>').join('') +   // xss-ok: fila() escapa por dentro
       htmlFotos('Fotos de lo que está malo') + tarjetaTexto('¿Algo más que contar?', 'Ejemplo: el letrero de la entrada está en el suelo') + htmlGps(),
   },
-  emergencia: { t: () => '🆘 Emergencia', b: '', h: () => '<div class="preg" style="margin:0">Toca para llamar</div>' + telefonos() },
   ayuda: {
     t: () => '¿Cómo se usa?', b: 'ENTENDIDO',
     h: () => [['Al llegar', 'Si trabajas en más de un bosque, toca en cuál estás. Todo lo que anotes queda en ese bosque.'], ['Cuando llega gente', 'Toca «LLEGÓ GENTE» y pon cuántas personas son. Hazlo con cada grupo. Si quieres, agrega una foto. Si en todo el día no llegó nadie, toca «HOY NO LLEGÓ NADIE».'], ['Si hay un problema', 'Toca «AVISAR UN PROBLEMA», elige qué pasó y saca una foto.'], ['Una vez al día', 'Toca «REVISAR EL BOSQUE» y cuenta mesas, fogones y letreros.']]
@@ -707,7 +705,6 @@ const ACC = {
   },
   fProblema() { const br = lugar(); if (br) abrir({ p: 'problema1', id: uuid(), id_br: br, fotos: [], obs: '', urgente: null }); },
   fRevision() { const br = lugar(); if (br) abrir(nuevaRevision(datos(), br)); },
-  fEmergencia() { abrir({ p: 'emergencia' }); },
   fAyuda() { abrir({ p: 'ayuda' }); },
   problema(b) { F.tipo = b.dataset.k; F.p = 'problema2'; F.tocado = true; pintarF(); guardarBorrador(); },
   urgente(b) { F.urgente = b.dataset.u === '1'; F.tocado = true; pintarF(); guardarBorrador(); },
