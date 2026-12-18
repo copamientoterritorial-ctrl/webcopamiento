@@ -6,6 +6,33 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-18-alertas-gps', fecha: '18-12-2026', titulo: '🚨 Alertas GPS: velocidad y GPS sin señal',
+    items: [
+      { ico: '🚨', t: 'Nuevo: 🛰️ Monitor de Patrullaje › Alertas GPS', perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'sup'],
+        d: 'Los GPS de los recursos en el mapa, actualizados cada minuto. Se avisa (con sonido 🔔) cuando un recurso pasa de <b>80 km/h</b> o cuando un GPS asignado se corta yendo en ruta y no envía señal por más de 30 minutos (un vehículo estacionado no avisa). ' +
+           'Toca una alerta para ver dónde fue y su recorrido; con <b>✅ Atender</b> queda registrado quién la revisó y un comentario. Ves los recursos de tus áreas.' },
+      { ico: '⚙️', t: 'Límites editables', perfiles: ['admin'],
+        d: 'Con <b>⚙️ Límites</b> cambias la velocidad máxima y los minutos sin señal para todos los recursos, sin tocar el sistema.' }
+    ]
+  },
+  {
+    id: '2026-12-18-monitores-jornadas', fecha: '18-12-2026', titulo: 'Monitores de bosque: jornadas, calendario, presencia y un mapa nuevo',
+    items: [
+      { ico: '📅', t: 'Calendario de turno de cada monitor', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'En 🌳 Bosque Recreativo › 👷 Monitores › <b>✅ Jornadas, presencia y pago</b> (y en Administración › Monitores de bosque) el botón <b>📅 Calendario</b> carga sus días de turno: por días de la semana, feriados y sin pasar de las jornadas asignadas. Quedan en 📅 Turnos y en el Tablero de Recursos.' },
+      { ico: '✅', t: 'Validar jornadas: turno, registros y presencia', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'Por día se ve si estaba de turno, qué registró en la app y si su ubicación cae a menos de 500 m del bosque. ✅ Validar / ✖ Rechazar (con motivo) y el monto a pagar = jornadas validadas × valor de la jornada. Con ⬇️ Excel.' },
+      { ico: '🌳', t: 'Bosque vigente y con monitor', perfiles: ['admin'],
+        d: 'En 🛠️ Mantenedor cada bosque tiene <b>Vigente / No vigente</b> y <b>Con monitor / Sin monitor</b>. Solo los vigentes y con monitor se pueden asignar a un monitor (también en el QR). Cada monitor tiene <b>jornadas asignadas</b> y <b>valor de la jornada</b>.' },
+      { ico: '🗺️', t: 'Mapa de los bosques renovado', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'Pinchos que se agrandan o achican (📍+ / 📍−), fundos CMPC con nombre y código al acercarse, límites de área y sector, 🏠 ver todo, lupa, 🔎 ir a una coordenada y ⛶ ampliar en una ventana grande. El color del pincho es su estado y los <b>activos para monitor</b> llevan una onda suave.' },
+      { ico: '✅', t: 'Bosques por estado: Vigente / No vigente', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'El tablero ya no se arma por administración (queda como antecedente en la ficha y el Excel). Nuevo filtro <b>Estado</b>: parte siempre en <b>Vigentes</b>; cámbialo a No vigentes o Todos.' },
+      { ico: '📱', t: 'App Monitor de Bosque 1.4.0', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'El monitor ve <b>📅 Mis turnos</b> y si hoy está de turno; la app guarda dónde estaba al anotar cada grupo y se ve más compacta.' }
+    ]
+  },
+  {
     id: '2026-12-17-claves-radiales-nuevas', fecha: '17-12-2026', titulo: 'Los recursos de Relacionamiento tienen ID y clave radial nuevos',
     items: [
       { ico: '📻', t: 'Claves nuevas en todo el sistema', perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'grd', 'visor'],

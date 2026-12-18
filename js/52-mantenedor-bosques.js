@@ -8,6 +8,9 @@
  * Administración y acceso se siguen editando en la ficha del bosque (Administrador y Jefe del área). */
 state.bqm = { areas: null, sectores: [], q: '' };
 const BQM_ESTADOS = [['NUEVO', 'Nuevo'], ['EJECUTADO', 'Ejecutado'], ['CERRADO', 'Cerrado']];
+/** Vigente / No vigente y Con monitor / Sin monitor (SQL 244). Sin el 244 la vista no trae las columnas: se tratan como vigente y con monitor. */
+const bqmVigente_ = b => b.vigente !== false, bqmConMonitor_ = b => b.con_monitor !== false;
+const bqmCon244_ = () => (state.br.datos || []).some(b => 'vigente' in b);
 const bqmOps_ = (lista, actual, vacio) => (vacio == null ? '' : '<option value="">' + escapeHtml_(vacio) + '</option>') +   // xss-ok: lista pasa por escapeHtml_ en la línea siguiente
   lista.map(([v, t]) => '<option value="' + escapeHtml_(v) + '"' + (String(v) === String(actual == null ? '' : actual) ? ' selected' : '') + '>' + escapeHtml_(t) + '</option>').join('');   // xss-ok: v y t van con escapeHtml_
 const bqmError_ = e => { const m = (e && e.message) || String(e); return /schema cache|could not find the function|br_bosque_\w+.*does not exist/i.test(m) ? 'Falta ejecutar en Supabase el SQL 241 (mantenedor de bosques).' : m; };
@@ -23,6 +26,8 @@ function renderBrMantenedor_(lista, cuerpo) {
     return '<tr><td style="white-space:nowrap;"><span class="bqm-id">🔒 ' + escapeHtml_(b.id_br) + '</span></td>' +
       '<td><b>' + escapeHtml_(b.nombre) + '</b>' + (falta.length ? '<br><small style="color:#D97706;">Falta: ' + escapeHtml_(falta.join(', ')) + '</small>' : '') + '</td>' +
       '<td><span class="br-badge suave" style="--c:' + colorSeguro_(est) + '">' + escapeHtml_(aTitulo_(b.estado || '')) + '</span></td>' +
+      '<td><span class="br-badge suave" style="--c:' + (bqmVigente_(b) ? '#15803D' : '#6B7280') + '">' + (bqmVigente_(b) ? 'Vigente' : 'No vigente') + '</span></td>' +   // xss-ok: colores y textos fijos
+      '<td><span class="br-badge suave" style="--c:' + (bqmConMonitor_(b) ? '#0E7490' : '#6B7280') + '">' + (bqmConMonitor_(b) ? '👷 Con monitor' : 'Sin monitor') + '</span></td>' +   // xss-ok: colores y textos fijos
       '<td>' + escapeHtml_(aTitulo_(b.area || '—')) + '<br><small>' + escapeHtml_(b.sector ? 'Sector ' + aTitulo_(b.sector) : 'Sin sector') + '</small></td>' +
       '<td>' + escapeHtml_(b.comuna || '—') + '</td><td>' + escapeHtml_(b.fundo || '—') + '</td><td>' + escapeHtml_(b.anio_implementacion || '—') + '</td>' +
       '<td style="white-space:nowrap;"><button class="br-mini" data-bqm-editar="' + escapeHtml_(b.id_br) + '">✏️ Editar</button> <button class="br-mini" data-br-ficha="' + escapeHtml_(b.id_br) + '" title="Administración, acceso, visitas e inversión">📄 Ficha</button></td></tr>';
@@ -30,8 +35,9 @@ function renderBrMantenedor_(lista, cuerpo) {
   const total = state.br.datos.length;
   cuerpo.innerHTML = '<div class="br-card"><div class="br-sec">🛠️ Datos base de los bosques <small>' + Number(lista.length) + (lista.length < total ? ' de ' + Number(total) + ' (con los filtros de arriba)' : ' bosques') + '</small>' +
       '<button class="turnos-btn br-guardar" id="bqm-nuevo" style="margin-left:auto;">➕ Agregar bosque</button></div>' +
-    '<p class="br-nota">Cambia el nombre, el área, la comuna, el fundo, el año, el estado o la ubicación. El <b>ID no se puede cambiar</b>: de él dependen las visitas, revisiones, inversión y monitores del bosque.</p>' +
-    (filas ? '<div class="br-tabla-wrap bqm-tabla"><table class="admin-table br-tabla"><thead><tr><th>ID</th><th>Bosque</th><th>Estado</th><th>Área · sector</th><th>Comuna</th><th>Fundo</th><th>Año</th><th></th></tr></thead><tbody>' + filas + '</tbody></table></div>'   // xss-ok: filas armado arriba con escapeHtml_
+    (bqmCon244_() || !total ? '' : '<div class="gr-aviso">⚠️ Falta ejecutar en Supabase el <b>SQL 244</b> para guardar «Vigente / No vigente» y «Con monitor / Sin monitor».</div>') +
+    '<p class="br-nota">Cambia el nombre, el área, la comuna, el fundo, el año, el estado, la vigencia, si lleva monitor o la ubicación. Solo los bosques <b>vigentes y con monitor</b> se pueden asignar a un monitor. El <b>ID no se puede cambiar</b>: de él dependen las visitas, revisiones, inversión y monitores del bosque.</p>' +
+    (filas ? '<div class="br-tabla-wrap bqm-tabla"><table class="admin-table br-tabla"><thead><tr><th>ID</th><th>Bosque</th><th>Estado</th><th>Vigencia</th><th>Monitor</th><th>Área · sector</th><th>Comuna</th><th>Fundo</th><th>Año</th><th></th></tr></thead><tbody>' + filas + '</tbody></table></div>'   // xss-ok: filas armado arriba con escapeHtml_
       : '<div class="tb-vacio">Ningún bosque con esos filtros.</div>') + '</div>';
   cuerpo.querySelector('#bqm-nuevo').addEventListener('click', () => bqmAbrir_(null));
   cuerpo.querySelectorAll('[data-bqm-editar]').forEach(el => el.addEventListener('click', () => bqmAbrir_(el.dataset.bqmEditar)));
@@ -65,6 +71,9 @@ async function bqmAbrir_(id, volverAFicha) {
     campo('Nombre del bosque *', texto('bqm-nombre', V.nombre, 'Ej.: Salto Caillín')) +
     '<div class="br-2col">' + campo('Estado *', '<select id="bqm-estado">' + bqmOps_(BQM_ESTADOS, b ? b.estado : 'NUEVO') + '</select>') +   // xss-ok: bqmOps_ escapa todo
       campo('Año de implementación', '<input id="bqm-anio" type="number" min="1980" max="' + (new Date().getFullYear() + 2) + '" value="' + escapeHtml_(b ? b.anio_implementacion || '' : new Date().getFullYear()) + '">') + '</div>' +
+    '<div class="br-2col">' + campo('Vigencia *', '<select id="bqm-vig">' + bqmOps_([['1', 'Vigente'], ['0', 'No vigente']], !b || bqmVigente_(b) ? '1' : '0') + '</select>') +   // xss-ok: bqmOps_ escapa todo
+      campo('¿Va con monitor? *', '<select id="bqm-mon">' + bqmOps_([['1', '👷 Con monitor'], ['0', 'Sin monitor']], !b || bqmConMonitor_(b) ? '1' : '0') + '</select>') + '</div>' +   // xss-ok: bqmOps_ escapa todo
+    '<p class="br-nota" id="bqm-mon-nota" style="margin-top:-4px;"></p>' +
     campo('Área de Relacionamiento *', '<select id="bqm-area">' + bqmOps_(areas, V.id_area, '— Elegir —') + '</select>') +   // xss-ok: bqmOps_ escapa todo
     campo('Sector *', '<select id="bqm-sector"></select>') +
     '<div class="br-2col">' + campo('Comuna *', '<select id="bqm-comuna">' + bqmOps_(comunas, V.id_comuna, '— Elegir —') + '</select>') + campo('Fundo', texto('bqm-fundo', V.fundo, 'Código, ej.: 307')) + '</div>' +   // xss-ok: bqmOps_ escapa todo
@@ -87,6 +96,11 @@ async function bqmAbrir_(id, volverAFicha) {
     $('bqm-sector').innerHTML = bqmOps_(l, v, a ? '— Elegir —' : 'Primero elige el área');   // xss-ok: bqmOps_ escapa todo
   };
   pintarSector(V.id_sector);
+  const notaMon = () => {   // vigente + con monitor (y no cerrado) = se ofrece al crear o editar un monitor y en el QR de registro
+    const ok = $('bqm-vig').value === '1' && $('bqm-mon').value === '1' && $('bqm-estado').value !== 'CERRADO';
+    $('bqm-mon-nota').textContent = ok ? '✅ Se podrá asignar a un monitor (también aparece en el QR de registro).' : '⛔ No se ofrece a los monitores. Quienes ya lo tienen asignado lo conservan hasta que se lo quites.';
+  };
+  ['bqm-vig', 'bqm-mon', 'bqm-estado'].forEach(x => $(x).addEventListener('change', notaMon)); notaMon();
   if (!b) supabaseClient.rpc('br_bosque_siguiente_id').then(({ data, error }) => { if (o.isConnected) $('bqm-id').textContent = data ? '🔒 ' + data : 'Se asigna al guardar'; if (error && o.isConnected) falla(bqmError_(error)); });
   const falla = t => { const e = $('bqm-err'); e.hidden = !t; e.textContent = t ? '⚠️ ' + t : ''; };
 
@@ -153,7 +167,7 @@ async function bqmAbrir_(id, volverAFicha) {
     const com = Number($('bqm-comuna').value), clave = normalizarBusqueda_(nombre);
     const rep = state.br.datos.find(x => x.id_br !== id && Number(x.id_comuna) === com && normalizarBusqueda_(x.nombre) === clave);
     if (rep && !confirm('Ya existe «' + rep.nombre + '» (' + rep.id_br + ') en esa comuna.\n\n¿Guardar de todas formas?')) return;
-    const p = { nombre, estado: $('bqm-estado').value, anio_implementacion: anio, id_area: $('bqm-area').value, id_sector: $('bqm-sector').value, id_comuna: String(com), fundo: $('bqm-fundo').value.trim() };
+    const p = { nombre, estado: $('bqm-estado').value, vigente: $('bqm-vig').value === '1', con_monitor: $('bqm-mon').value === '1', anio_implementacion: anio, id_area: $('bqm-area').value, id_sector: $('bqm-sector').value, id_comuna: String(com), fundo: $('bqm-fundo').value.trim() };
     if (b) p.id_br = b.id_br; else { p.administracion = $('bqm-adm').value; p.condicion_acceso = $('bqm-acc').value; }
     if (!b || cambioPunto || Math.abs(la - b.lat) > 1e-6 || Math.abs(ln - b.lng) > 1e-6) { p.lat = la; p.lng = ln; }
     const bt = $('bqm-guardar'); bt.disabled = true;

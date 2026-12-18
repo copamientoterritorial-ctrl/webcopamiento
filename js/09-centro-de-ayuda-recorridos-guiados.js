@@ -370,6 +370,29 @@ const AY_GUIAS = [
     notas: [['tip', '💡 Ubicación en vivo', ['La envía el teléfono del recurso solo con la jornada abierta En servicio y la app abierta (o recién en segundo plano): una app web no puede enviar la ubicación con el teléfono bloqueado mucho rato.']]],
   },
   {
+    k: 'gpsalertas', ico: '🚨', c: '#DC2626', titulo: 'Alertas GPS', sub: 'Exceso de velocidad y GPS sin señal de los recursos',
+    perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'sup'],
+    intro: 'Los GPS instalados en los recursos envían su posición a la plataforma de Heligrafics (Nexe) y el sistema la lee <b>cada minuto</b>. Con eso arma dos alertas: ' +
+      '<b>🚀 exceso de velocidad</b> (sobre el límite, 80 km/h) y <b>📵 sin señal</b> (un GPS operativo y asignado a un recurso que se cortó <b>yendo en ruta</b> y no reporta hace más de 30 minutos; un vehículo estacionado con el motor apagado no es alerta).',
+    paraTi: {
+      admin: ['Ves todos los GPS, también los que aún no están enlazados a un equipo de 📦 Insumos › 🛰️ GPS (salen con su número de Nexe).',
+        'Con <b>⚙️ Límites</b> cambias la velocidad máxima y los minutos sin señal para todos.'],
+      jefe: ['Ves los GPS de los recursos de tus áreas.'],
+      subgerente: ['Ves los GPS de los recursos de las áreas de tu subgerencia.'],
+      grt: ['Ves los GPS de los recursos de tus áreas.'],
+      sup: ['Ves los GPS de los recursos de tu empresa en tus áreas.'],
+    },
+    flujo: [['🛰️ Monitor de Patrullaje ▾', 'menú superior'], ['🚨 Alertas GPS', 'mapa y alertas'], ['📍', 'dónde y recorrido'], ['✅ Atender', 'con comentario']],
+    pasos: [
+      ['Mira el estado', 'Arriba se ve si la lectura de Nexe está al día y los indicadores: GPS en línea, excesos en curso, sin señal, por atender. Tócalos para filtrar.', ['<span class="m">🛰️ GPS en línea</span>', '<span class="m">🔔 Por atender</span>']],
+      ['Revisa una alerta', 'Tócala (o 📍) para ver en el mapa dónde fue la velocidad máxima y el recorrido: en rojo los tramos sobre el límite.', ['<span class="m">📍</span>']],
+      ['Atiéndela', '✅ marca la alerta como atendida con tu nombre, la hora y un comentario opcional. Puedes seleccionar varias y atenderlas juntas.', ['<span class="m v">✅ Atender</span>']],
+      ['Sigue a un GPS', 'En la pestaña 🛰️ GPS ves cada equipo con su velocidad y su última posición; 〰️ dibuja su recorrido de las últimas 2 horas. ⬇️ Excel descarga alertas y GPS.', ['<span class="m">〰️</span>', '<span class="m">⬇️ Excel</span>']],
+    ],
+    notas: [['tip', '💡 Aviso con sonido', ['Con la pantalla abierta, cada alerta nueva muestra un aviso y suena (🔔 / 🔕 lo enciende o apaga).']],
+      ['tip', '💡 Sin señal', ['Si la conexión con Nexe falla, no se generan alertas «sin señal» (serían falsas): lo indica la franja de arriba.']]],
+  },
+  {
     k: 'implementacion', ico: '🪜', c: '#B45309', titulo: 'Implementación por comuna', sub: '7 etapas en las comunas de implementación',
     perfiles: ['admin'],   // 13-12-2026: el menú es solo del Administrador
     intro: 'Control interno del avance del sistema en las comunas de implementación, en <b>7 etapas</b>: 1. Bajada Autoridades Regionales · 2. Capacitación Jefes de Área · 3. Bajar Sistema GRT · 4. Construcción Plan CMPC · 5. Bajada a Alcalde · 6. Bajada Sistema GRD · 7. GRD en Sistema Copamiento.',
@@ -428,8 +451,10 @@ const AY_GUIAS = [
       ['Atiende los avisos', 'Primero aparecen los urgentes, con foto y lugar. <b>✅ Atender</b> y escribe qué se hizo.', ['<span class="m r">Urgente</span>', '<span class="m v">✅ Atender</span>']],
       ['Mira quién registra y quién no', 'La tabla cruza el <b>📅 Calendario de Turnos</b> con lo que registró cada monitor: <b>⚠️ De turno, sin registro</b> sale primero. También ves personas y grupos, la hora con más llegadas y la última revisión. El total de cada día se suma solo al 📊 Resumen.', ['<span class="m r">⚠️ Sin registro</span>', '<span class="m">🕐 Por hora</span>']],
       ['Descarga', '<b>⬇️ Excel de monitores</b>: visitas por día, grupos, quién registra, días sin registro, avisos y revisiones del período.', ['<span class="m">⬇️ Excel</span>']],
+      ['Carga su calendario', 'Arriba cambia a <b>✅ Jornadas, presencia y pago</b> y toca <b>📅 Calendario</b> del monitor: elige el rango, los días de la semana y los feriados (sin pasar de sus jornadas asignadas) y toca días sueltos para marcarlos o quitarlos. Queda en 📅 Turnos, en el Tablero de Recursos y en la app del monitor.', ['<span class="m az">✅ Jornadas</span>', '<span class="fl">›</span>', '<span class="m">📅 Calendario</span>']],
+      ['Valida las jornadas', 'Abre el monitor (▸) y revisa cada día: de turno, qué registró y si su ubicación cayó a menos de 500 m del bosque (<b>✅ Presente</b>). <b>✅ Validar</b>, <b>✖ Rechazar</b> con motivo o <b>✅ Validar presentes</b> de una vez. Monto = validadas × valor de la jornada.', ['<span class="m v">✅ Validar</span>', '<span class="m r">✖ Rechazar</span>', '<span class="m">⬇️ Excel</span>']],
     ],
-    notas: [['tip', '💡 Importante', ['Los días que el monitor registra en la app ya quedan en las visitas del bosque: no los cargues otra vez por Excel.', 'Si un monitor no tiene días cargados en 📅 Turnos, no se puede saber si le faltó registrar.']]],
+    notas: [['tip', '💡 Importante', ['Los días que el monitor registra en la app ya quedan en las visitas del bosque: no los cargues otra vez por Excel.', 'Si un monitor no tiene días cargados en 📅 Turnos, no se puede saber si le faltó registrar.', 'Solo se asignan a un monitor los bosques <b>vigentes y con monitor</b> (🛠️ Mantenedor, Administrador).', 'Los días pasados del calendario solo los cambia el Administrador.']]],
   },
   {
     k: 'territorial', ico: '🗺️', c: '#0F766E', titulo: 'Planificación Territorial Comuna', sub: 'Entidades de la comuna e incendios registrados',

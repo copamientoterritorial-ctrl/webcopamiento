@@ -716,6 +716,9 @@
        Asignación gráfica de rutas por periodo crítico, solicitudes de acceso de la App de Patrullaje y seguimiento en línea. -->
   <div id="monitorapp-panel"></div>
 
+  <!-- 🚨 Alertas GPS (18-12-2026, SQL 245 / 246, js/54): posiciones de Nexe cada minuto, excesos de velocidad y GPS sin señal. -->
+  <div id="gpsalertas-panel"></div>
+
   <!-- 🧭 Planificador de Alertas por Área (Gestión SIG ▾, 13-12-2026, js/47): SOLO Administrador. Consulta del Planificador de Alertas a nivel
        de área de relacionamiento: rutas CMPC de todas sus comunas por escenario, rutas SIGEI del área y rutas de los recursos internos. -->
   <div id="alertasarea-panel"></div>
@@ -903,7 +906,7 @@
       <select id="br-temp" class="admin-search" title="Temporada de visitas (diciembre a marzo)"></select>
       <select id="br-subg" class="admin-search" title="Subgerencia"></select>
       <select id="br-area" class="admin-search" title="Área de relacionamiento"></select>
-      <select id="br-admin" class="admin-search" title="Quién administra el bosque"></select>
+      <select id="br-vig" class="admin-search" title="Estado del bosque: Vigente / No vigente (por defecto solo los vigentes)"></select>
       <select id="br-acceso" class="admin-search" title="Condición de acceso"></select>
       <select id="br-estado" class="admin-search" title="Estado del bosque"></select>
       <input id="br-buscar" class="admin-search" placeholder="Buscar bosque, ID, comuna, fundo…" autocomplete="off">
@@ -1072,6 +1075,8 @@
             <button class="vista-subitem" data-vista="monitorvivo" id="tab-monitorvivo" style="display:none;"><span class="vs-ico">📡</span><span><b>Monitor en vivo</b><small>Patrulleros en terreno y los reportes que van enviando</small></span></button>
             <button class="vista-subitem" data-vista="monitorapp" id="tab-monitorapp" style="display:none;"><span class="vs-ico">🗺️</span><span><b>Asignación de rutas</b><small>Asignar rutas del plan en el mapa (con periodo crítico)</small></span></button>
             <button class="vista-subitem" data-vista="monitorpat" id="tab-monitorpat" style="display:none;"><span class="vs-ico">📱</span><span><b>Patrulleros</b><small>Aprobar solicitudes de acceso y administrar cuentas</small></span></button>
+            <!-- 🚨 Alertas GPS (18-12-2026, SQL 246, js/54): Admin, Jefe / Subgerente / GRT (sus áreas) y Supervisor EESS (su empresa) -->
+            <button class="vista-subitem" data-vista="gpsalertas" id="tab-gpsalertas" style="display:none;"><span class="vs-ico">🚨</span><span><b>Alertas GPS</b><small>Exceso de velocidad y GPS sin señal de los recursos</small></span></button>
           </div>
         </div>
         <!-- Planificador CMPC ▾: Turnos de Recursos + Planificador gráfico de Recursos -->
@@ -2602,5 +2607,7 @@
 <script src="js/50-monitores-bosque.js"></script>
 <script src="js/51-apps-del-sistema.js"></script>
 <script src="js/52-mantenedor-bosques.js"></script>
+<script src="js/53-jornadas-monitores.js"></script>
+<script src="js/54-alertas-gps.js"></script>
 </body>
 </html>

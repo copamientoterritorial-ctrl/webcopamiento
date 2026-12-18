@@ -117,6 +117,7 @@ async function actualizarDatos_(origen) {
     else if (/^ppa/.test(vista)) tareas.push(correr(() => abrirPpa_(vista, true)));
     else if (vista === 'auditoria') tareas.push(correr(() => cargarAuditoriaControl_(true)));
     else if (/^monitor/.test(vista)) tareas.push(correr(() => monCargar_()));
+    else if (vista === 'gpsalertas') tareas.push(correr(() => cargarAlertasGps_()));
     else if (vista === 'planificador') {
       tareas.push(correr(async () => {
         await cargarRecursosPlanificador_();
@@ -144,7 +145,7 @@ async function actualizarDatos_(origen) {
 function mostrarVista_(vista, modoMapa) {
   if (esAsociacion_() && vista !== 'agradmin') vista = 'agricultores';   // la Asociación: su tablero y 🌾 Administración Agricultores
   if (typeof esSSO_ === 'function' && esSSO_() && !['planificador', 'tablero', 'gestion'].includes(vista)) vista = 'planificador';   // Perfil SSO (SQL 184)
-  if (typeof esSupervisor_ === 'function' && esSupervisor_() && !['turnos', 'planificador', 'tablero', 'gestion'].includes(vista) && !/^bitacora/.test(vista)) vista = 'bitacora';   // Supervisor de empresa (SQL 195 / 201)
+  if (typeof esSupervisor_ === 'function' && esSupervisor_() && !['turnos', 'planificador', 'tablero', 'gestion', 'gpsalertas'].includes(vista) && !/^bitacora/.test(vista)) vista = 'bitacora';   // Supervisor de empresa (SQL 195 / 201)
   if (vista === 'agradmin' && !puedeAdminAgricultores_()) vista = 'dashboard';
   if (vista === 'agricultores' && !puedeAgricultores_()) vista = 'dashboard';
   if (vista === 'turnosgestor' && !puedeTurnosGestores_()) vista = 'dashboard';
@@ -153,7 +154,8 @@ function mostrarVista_(vista, modoMapa) {
   if (vista === 'admin' && state.perfil.perfil !== 'Administrador') vista = 'dashboard';
   if (vista === 'auditoria' && !puedeAuditoriaControl_()) vista = 'dashboard';   // 🔎 Auditoría y control (js/44, SQL 206)
   if (vista === 'alertasarea' && !puedeAlertasArea_()) vista = 'dashboard';   // 🧭 Planificador de Alertas por Área (js/47, solo Admin)
-  if (/^monitor/.test(vista) && !puedeMonitorApp_()) vista = 'dashboard';   // 🛰️ Monitor de Patrullaje ▾ (js/45, SQL 210 / 212)
+  if (/^monitor/.test(vista) && !puedeMonitorApp_()) vista = 'dashboard';
+  if (vista === 'gpsalertas' && !puedeAlertasGps_()) vista = 'dashboard';   // 🚨 Alertas GPS (js/54, SQL 246)   // 🛰️ Monitor de Patrullaje ▾ (js/45, SQL 210 / 212)
   if (vista === 'patrullajes' && !esAdminOJefe_()) vista = 'dashboard';   // 17-10-2026: también Jefe de Área
   // Turnos y Planificador gráfico: según perfil + permisos por usuario (SQL 83).
   if (vista === 'turnos' && !((puedeGestionarTurnos_() || esSupervisor_()) && puedeVerModulo_('turnos'))) vista = 'dashboard';
@@ -234,6 +236,8 @@ function mostrarVista_(vista, modoMapa) {
   if (audP) audP.classList.toggle('show', vista === 'auditoria');
   const monP = document.getElementById('monitorapp-panel');
   if (monP) monP.classList.toggle('show', /^monitor/.test(vista));
+  const gpaP = document.getElementById('gpsalertas-panel');   // 🚨 Alertas GPS (js/54)
+  if (gpaP) gpaP.classList.toggle('show', vista === 'gpsalertas');
   const insP = document.getElementById('insumos-panel');   // 📦 Insumos (SQL 216, js/46)
   if (insP) insP.classList.toggle('show', vista === 'insumos');
   const aaP = document.getElementById('alertasarea-panel');   // 🧭 Planificador de Alertas por Área (js/47)
@@ -277,6 +281,7 @@ function mostrarVista_(vista, modoMapa) {
   else if (/^ppa/.test(vista)) abrirPpa_(vista);
   else if (vista === 'auditoria') abrirAuditoriaControl_();
   else if (/^monitor/.test(vista)) abrirMonitorApp_(vista);
+  else if (vista === 'gpsalertas') abrirAlertasGps_();
   else if (vista === 'insumos') abrirInsumos_();
   else if (vista === 'alertasarea') abrirAlertasArea_();
   else setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 60);

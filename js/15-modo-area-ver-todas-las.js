@@ -149,6 +149,9 @@ const MENU_MODULOS = [
     nivel: () => 'editar', nota: () => state.perfil && state.perfil.perfil === 'Administrador' ? 'Todas las comunas' : 'Sus comunas' },
   { id: 'tab-monitorpat', grupo: '🛰️ Monitor de Patrullaje', nombre: 'Patrulleros de la App (aprobar solicitudes, suspender cuentas)', ver: () => puedeMonitorApp_(),
     nivel: () => 'editar', nota: () => state.perfil && state.perfil.perfil === 'Administrador' ? 'Todas las comunas' : 'Sus comunas' },
+  // 🚨 Alertas GPS (18-12-2026, SQL 246, js/54): la base filtra por área (Jefe / Subgerente / GRT) o empresa (Supervisor EESS)
+  { id: 'tab-gpsalertas', grupo: '🛰️ Monitor de Patrullaje', nombre: 'Alertas GPS (exceso de velocidad y GPS sin señal)', ver: () => puedeAlertasGps_(),
+    nivel: () => 'editar', nota: () => state.perfil && state.perfil.perfil === 'Administrador' ? 'Todos los recursos' : esSupervisor_() ? 'Su empresa en sus áreas' : 'Sus áreas' },
   { id: 'tab-bosques', grupo: '🛡️ Prevención', nombre: 'Gestión Bosque Recreativo', ver: () => puedeBosques_(), nivel: () => 'editar',
     nota: () => state.perfil.perfil === 'Administrador' ? '' : 'Su alcance' },
   { id: 'tab-agradmin', grupo: '🛡️ Prevención', nombre: 'Administración Agricultores (predios)', ver: () => !sinMenuJefe_() && puedeAdminAgricultores_(),

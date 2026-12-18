@@ -943,7 +943,7 @@ function esSSO_() { return !!state.sso; }
  * 🗂️ Gestión de Recursos (datos, contacto, 👥 personas con tallas, carga de personas) de esos recursos, como el Jefe de Área; no cambia la
  * empresa ni crea / elimina recursos. 📋 Bitácora sigue en consulta. También entra a la App Bitácora (rol 'supervisor'). Menús: SUP_MENUS. */
 const PERFIL_SUP = 'Supervisor de empresa (EESS)';
-const SUP_MENUS = ['tab-turnos', 'tab-planificador', 'tab-tablero', 'tab-gestion', 'tab-bitacora', 'tab-bitacoraact', 'tab-bitacoramapa', 'tab-bitacoraind'];
+const SUP_MENUS = ['tab-turnos', 'tab-planificador', 'tab-tablero', 'tab-gestion', 'tab-bitacora', 'tab-bitacoraact', 'tab-bitacoramapa', 'tab-bitacoraind', 'tab-gpsalertas'];   // + 🚨 Alertas GPS de su empresa (SQL 246)
 function esSupervisor_() { return !!state.supervisor; }
 /** ¿El recurso (id) es de los del Supervisor? Para el resto de los perfiles, siempre true. */
 function esRecursoSupervisado_(id) { return !state.supervisor || !state.supIds || state.supIds.has(String(id)); }

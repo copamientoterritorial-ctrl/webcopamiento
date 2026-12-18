@@ -1,11 +1,11 @@
 {
-  "version": "1.3.0",
-  "fecha": "2026-12-17",
+  "version": "1.4.0",
+  "fecha": "2026-12-18",
   "notas": [
-    "📝 Ahora puedes crear tu cuenta tú mismo desde el código QR. El Administrador la aprueba y la app se abre sola.",
-    "🌳 Ya no hay que empezar ni terminar turno: elige el bosque y anota.",
-    "📷 Al anotar a la gente que llega puedes agregar una foto de la familia. Es opcional.",
-    "🍃 Si en todo el día no llegó nadie, toca «Hoy no llegó nadie».",
-    "🔄 Botón «Actualizar la app» en Mi cuenta. Tu cuenta se usa en un solo teléfono a la vez."
+    "📅 Nuevo menú «Mis turnos»: ves los días que trabajas, cuántas jornadas tienes y cuáles ya fueron validadas.",
+    "🏠 En Inicio te dice si hoy estás de turno y cuándo es el próximo.",
+    "📍 Al anotar a la gente que llega se guarda dónde estabas, para validar tu jornada.",
+    "🔠 Letras y botones más cómodos: se ve más en la pantalla.",
+    "📝 Ahora puedes crear tu cuenta tú mismo desde el código QR. El Administrador la aprueba y la app se abre sola."
   ]
 }

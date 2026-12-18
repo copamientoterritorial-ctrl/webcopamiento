@@ -1930,6 +1930,8 @@ const AUD_CAPACIDADES = [
   ['🌲 Planificador CMPC', '📦 Insumos: stock por talla, entregas y préstamos a las EESS con fotos y firma (web y App Prevención, SQL 216)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', '🛰️ GPS: entrega masiva, GPS por empresa y tablero (web y App Prevención, SQL 222 / 223)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🌲 Planificador CMPC', '🛰️ GPS de la empresa: ver y asignar el recurso de cada GPS (App Bitácora, SQL 223)', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
+  ['🛰️ Monitor de Patrullaje', '🚨 Alertas GPS: posición de los GPS, exceso de velocidad y sin señal; atender alertas (SQL 245 / 246)', null, null, ['Todos los recursos', 'Sus áreas', 'Sus áreas', 'Sus áreas', 'no', 'no', 'no']],
+  ['🛰️ Monitor de Patrullaje', '🚨 Alertas GPS: cambiar el límite de velocidad y los minutos sin señal', null, null, ['si', 'no', 'no', 'no', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Gestión Patrullajes SIGEI', 'patrullajes', 'editar', ['si', 'no', 'no', 'no', 'no', 'no', 'no']],   // 13-12-2026: solo Admin
   ['🚓 Prevención', 'Comunas Prioritarias: consultar', 'prioridad', 'ver', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
   ['🚓 Prevención', 'Comunas Prioritarias: editar parámetros y responsables', 'prioridad', 'editar', ['si', 'si', 'si', 'si', 'no', 'no', 'no']],
@@ -1985,6 +1987,8 @@ const AUD_SUP_SI = {
   'App Bitácora: ver la ubicación en vivo y el recorrido del día de los recursos (SQL 195)': 'Su empresa en sus áreas',
   // 12-12-2026 (SQL 223): GPS entregados a su empresa; asigna el recurso solo entre los de su empresa en sus áreas
   '🛰️ GPS de la empresa: ver y asignar el recurso de cada GPS (App Bitácora, SQL 223)': 'Su empresa en sus áreas',
+  // 18-12-2026 (SQL 246): alertas GPS de los recursos de su empresa en sus áreas
+  '🚨 Alertas GPS: posición de los GPS, exceso de velocidad y sin señal; atender alertas (SQL 245 / 246)': 'Su empresa en sus áreas',
 };
 AUD_CAPACIDADES.forEach(f => { if (f[4].length === 8) f[4].splice(7, 0, AUD_SUP_SI[f[1]] || 'no'); });
 state.audp = { vista: 'matriz', q: '', perfil: '', permPerfil: null, permUsuario: null };

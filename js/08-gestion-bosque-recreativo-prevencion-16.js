@@ -20,7 +20,7 @@ const BR_ESTADOS_PROY = ['Idea', 'Cotizando', 'Presupuesto aprobado', 'En ejecuc
 const BR_ESTADO_COLOR = { 'Idea': '#64748B', 'Cotizando': '#7C3AED', 'Presupuesto aprobado': '#2563EB', 'En ejecución': '#D97706', 'Ejecutado': '#16A34A', 'Cancelado': '#94A3B8' };
 const BR_CATEGORIAS = ['Mesas', 'Fogones', 'Letreros', 'Basureros', 'Baños', 'Acceso / camino', 'Mantención', 'Cierre perimetral', 'Otro'];
 const BR_REVISION_VIGENTE_DIAS = 180;   // una revisión más antigua se marca «por revisar»
-state.br = { datos: [], visitas: [], proyectos: [], cotiz: [], gastos: [], tab: 'resumen', temp: '', f: { subg: '', area: '', admin: '', acceso: '', estado: '', q: '' },
+state.br = { datos: [], visitas: [], proyectos: [], cotiz: [], gastos: [], tab: 'resumen', temp: '', f: { subg: '', area: '', vig: 'si', acceso: '', estado: '', q: '' },   // vig: 'si' (por defecto) / 'no' / '' = todos
   cargado: false, listeners: false, mapa: null, capa: null, charts: {}, sinSql: false };
 
 function puedeBosques_() {
@@ -43,6 +43,13 @@ function brPuedeEditar_(b) {
 function brAdmin_(b) { return BR_ADMIN[String((b && b.administracion) || '').toUpperCase()] || { txt: 'Sin dato', ico: '?', c: '#CBD5E1' }; }
 function brAcceso_(b) { return BR_ACCESO[String((b && b.condicion_acceso) || '').toUpperCase()] || { txt: 'Sin dato', ico: '?', c: '#94A3B8' }; }
 function brComunitario_(b) { return !!brAdmin_(b).comunitario; }
+/* Vigencia y monitor del bosque (SQL 244; 18-12-2026, pedido del usuario: los tableros van por Vigente / No vigente, no por administración,
+ * que queda solo como antecedente en la ficha y el Excel). «Activo para monitor» = vigente + con monitor + no CERRADO (= mbcElegible_ de js/50). */
+const BR_VIG = { activo: { txt: 'Activo con monitor', ico: '🌳', c: '#15803D' }, vigente: { txt: 'Vigente sin monitor', ico: '✅', c: '#2563EB' }, cerrado: { txt: 'Cerrado', ico: '🔒', c: '#64748B' }, no: { txt: 'No vigente', ico: '⛔', c: '#9CA3AF' } };
+function brVigente_(b) { return !!b && b.vigente !== false; }
+function brParaMonitor_(b) { return brVigente_(b) && b.con_monitor !== false && String(b.estado || '').toUpperCase() !== 'CERRADO'; }
+function brVig_(b) { return BR_VIG[!brVigente_(b) ? 'no' : brParaMonitor_(b) ? 'activo' : String(b.estado || '').toUpperCase() === 'CERRADO' ? 'cerrado' : 'vigente']; }
+function brBadgeVig_(b) { const v = brVig_(b); return '<span class="br-badge" style="--c:' + v.c + '">' + v.ico + ' ' + v.txt + '</span>'; }   // xss-ok: BR_VIG es fijo
 function brPesos_(n) { return n == null || n === '' ? '—' : '$' + Math.round(Number(n)).toLocaleString('es-CL'); }
 function brNum_(n) { return Number(n || 0).toLocaleString('es-CL'); }
 function brFechaTxt_(iso) { if (!iso) return '—'; const d = parseISOLocal_(String(iso).slice(0, 10)); return d ? d.toLocaleDateString('es-CL', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'; }
@@ -63,9 +70,9 @@ async function abrirBosques_() {
       const n = e.target.closest('[data-br-nuevo]'); if (n) { abrirProyectoBosque_(null, n.dataset.brNuevo || '', n.dataset.brCat || '', n.dataset.brCant || ''); return; }
       const p = e.target.closest('[data-br-proy]'); if (p) { abrirProyectoBosque_(p.dataset.brProy); return; }
       const f = e.target.closest('[data-br-ficha]'); if (f) { abrirFichaBosque_(f.dataset.brFicha); return; }
-      const k = e.target.closest('[data-br-fadmin]'); if (k) { state.br.f.admin = state.br.f.admin === k.dataset.brFadmin ? '' : k.dataset.brFadmin; sincronizarFiltrosBosques_(); renderBosques_(); return; }
+      const k = e.target.closest('[data-br-fvig]'); if (k) { state.br.f.vig = k.dataset.brFvig; poblarFiltrosBosques_(); renderBosques_(); return; }
     });
-    ['br-subg', 'br-area', 'br-admin', 'br-acceso', 'br-estado', 'br-temp'].forEach(id => document.getElementById(id).addEventListener('change', e => {
+    ['br-subg', 'br-area', 'br-vig', 'br-acceso', 'br-estado', 'br-temp'].forEach(id => document.getElementById(id).addEventListener('change', e => {
       const k = id.slice(3); if (k === 'temp') state.br.temp = e.target.value; else state.br.f[k] = e.target.value;
       if (k === 'subg') { state.br.f.area = ''; }
       poblarFiltrosBosques_(); renderBosques_();
@@ -133,7 +140,9 @@ function poblarFiltrosBosques_() {
   F.subg = opc('br-subg', cuenta(base, b => b.subgerencia), 'Todas las subgerencias', F.subg, aTitulo_);
   const enSubg = base.filter(b => !F.subg || b.subgerencia === F.subg);
   F.area = opc('br-area', cuenta(enSubg, b => b.area), 'Todas las áreas', F.area, aTitulo_);
-  F.admin = opc('br-admin', cuenta(base, b => (b.administracion || '').toUpperCase()), 'Toda administración', F.admin, v => (BR_ADMIN[v] || {}).txt || v);
+  const selV = document.getElementById('br-vig'), nV = base.filter(brVigente_).length;   // Vigencia: por defecto solo los vigentes
+  selV.innerHTML = '<option value="si">✅ Vigentes (' + nV + ')</option><option value="no">⛔ No vigentes (' + (base.length - nV) + ')</option><option value="">Vigentes y no vigentes (' + base.length + ')</option>';   // xss-ok: números
+  selV.value = F.vig; selV.classList.toggle('activo', F.vig !== 'si');
   F.acceso = opc('br-acceso', cuenta(base, b => (b.condicion_acceso || '').toUpperCase()), 'Todo acceso', F.acceso, v => (BR_ACCESO[v] || {}).txt || v);
   F.estado = opc('br-estado', cuenta(base, b => b.estado), 'Todos los estados', F.estado, aTitulo_);
   const temps = brTemporadas_();
@@ -142,12 +151,11 @@ function poblarFiltrosBosques_() {
   selT.value = state.br.temp;
   document.getElementById('br-subg').style.display = brEsAdmin_() ? '' : 'none';   // el Subgerente y el Jefe ya ven su alcance
 }
-function sincronizarFiltrosBosques_() { const s = document.getElementById('br-admin'); if (s) { s.value = state.br.f.admin; s.classList.toggle('activo', !!s.value); } }
-function bosquesFiltrados_() {
+function bosquesFiltrados_(sinVig) {
   const F = state.br.f, q = normalizarBusqueda_(F.q || '');
   return state.br.datos.filter(b => brEnAlcance_(b) &&
     (!F.subg || b.subgerencia === F.subg) && (!F.area || b.area === F.area) &&
-    (!F.admin || (b.administracion || '').toUpperCase() === F.admin) &&
+    (sinVig || !F.vig || (F.vig === 'si') === brVigente_(b)) &&
     (!F.acceso || (b.condicion_acceso || '').toUpperCase() === F.acceso) &&
     (!F.estado || b.estado === F.estado) &&
     (!q || normalizarBusqueda_([b.id_br, b.nombre, b.area, b.comuna, b.sector, b.fundo].join(' ')).includes(q)));
@@ -159,6 +167,7 @@ function renderBosques_() {
   document.querySelectorAll('#br-tabs [data-br-tab]').forEach(b => { b.classList.toggle('on', b.dataset.brTab === state.br.tab); if (b.dataset.brTab === 'mantenedor') b.hidden = !brEsAdmin_(); });
   Object.values(state.br.charts).forEach(c => { try { c.destroy(); } catch (e) {} });
   state.br.charts = {};
+  if (state.br.tab !== 'mapa') brMapaCerrarModal_();   // ⛶ mapa ampliado: vuelve a su lugar antes de cambiar de pestaña
   if (state.br.mapa && state.br.tab !== 'mapa') { try { state.br.mapa.remove(); } catch (e) {} state.br.mapa = null; }
   const lista = bosquesFiltrados_();
   const cuerpo = document.getElementById('br-cuerpo');
@@ -189,10 +198,9 @@ function renderBrResumen_(lista, cuerpo) {
   const delta = totA ? Math.round(100 * (totT - totA) / totA) : null;
   const corteTxt = parcial ? ' a la misma fecha (hasta el ' + brFechaTxt_(ultT).replace(/ \d{4}$/, '') + ')' : '';
   const visACorte = {}; if (Tant) vis.filter(enCorteA).forEach(v => { visACorte[v.id_br] = (visACorte[v.id_br] || 0) + v.personas; });
-  const comunit = lista.filter(brComunitario_).length;
+  const activos = lista.filter(brParaMonitor_).length, todosVig = bosquesFiltrados_(true), nVig = todosVig.filter(brVigente_).length;
   const conVis = new Set(vis.filter(v => v.temporada === T).map(v => v.id_br)).size;
   const kpi = (v, l, c, sub) => '<div class="br-kpi" style="--c:' + c + '"><b>' + v + '</b><span>' + l + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
-  const porAdmin = Object.keys(BR_ADMIN).map(k => [k, lista.filter(b => (b.administracion || '').toUpperCase() === k).length]).filter(x => x[1]);
   const filas = lista.map(b => {
     const vT = brVisitasTemp_(b, T), vA = Tant ? brVisitasTemp_(b, Tant) : null;
     const dias = state.br.visitas.filter(v => v.id_br === b.id_br && v.temporada === T);
@@ -206,25 +214,24 @@ function renderBrResumen_(lista, cuerpo) {
       kpi(brNum_(totT), 'visitas · temporada ' + escapeHtml_(T || '—'), '#2563EB', (delta != null ? (delta >= 0 ? '▲ ' : '▼ ') + Math.abs(delta) + '% vs ' + Tant + corteTxt : 'sin temporada anterior') + ' · ' + conVis + ' bosques con registro' +
         (parcial ? ' · ⚠️ temporada con registro hasta el ' + brFechaTxt_(ultT) : '')) +
       kpi(diasT ? brNum_(Math.round(totT / diasT)) : '—', 'visitas por día (promedio)', '#0EA5E9', diasT + ' días con registro en la temporada') +
-      kpi(comunit, 'administrados por la comunidad', '#15803D', 'Comunidad o Junta de vecinos · ' + (lista.length ? Math.round(100 * comunit / lista.length) : 0) + '% del total') +
+      kpi(activos, 'activos para monitor', '#15803D', 'vigentes y con monitor · ' + (lista.length - activos) + ' sin monitor, cerrados o no vigentes') +
       kpi(lista.filter(b => (b.condicion_acceso || '').toUpperCase() === 'LIBRE ACCESO').length, 'con libre acceso', '#16A34A',
         lista.filter(b => (b.condicion_acceso || '').toUpperCase() === 'AUTORIZACIÓN DE ACCESO').length + ' con autorización · ' + lista.filter(b => (b.condicion_acceso || '').toUpperCase() === 'SIN ACCESO').length + ' sin acceso') +
     '</div>' +
-    '<div class="br-chips"><span class="tit">Administración</span>' + porAdmin.map(([k, n]) => {
-      const a = BR_ADMIN[k]; return '<button class="br-chip' + (state.br.f.admin === k ? ' on' : '') + '" data-br-fadmin="' + escapeHtml_(k) + '" style="--c:' + a.c + '">' + a.ico + ' ' + a.txt + ' <small>' + n + '</small></button>';
-    }).join('') + '</div>' +
+    '<div class="br-chips"><span class="tit">Estado</span>' + [['si', '✅ Vigentes', nVig, '#15803D'], ['no', '⛔ No vigentes', todosVig.length - nVig, '#64748B'], ['', 'Todos', todosVig.length, '#475569']].map(([k, t, n, c]) =>
+      '<button class="br-chip' + (state.br.f.vig === k ? ' on' : '') + '" data-br-fvig="' + k + '" style="--c:' + c + '">' + t + ' <small>' + n + '</small></button>').join('') + '</div>' +   // xss-ok: textos fijos y números
     '<div class="br-graficos">' +
       '<div class="br-card"><div class="br-sec">👥 Visitas por bosque <small>temporada ' + escapeHtml_(T) + (Tant ? ' vs ' + Tant : '') + ' · los 20 con más visitas</small></div><div class="br-canvas" style="height:420px;"><canvas id="br-ch-bosques"></canvas></div></div>' +
       '<div class="br-card"><div class="br-sec">📈 Visitas por semana de la temporada <small>semana 1 = primera de diciembre</small></div><div class="br-canvas" style="height:420px;"><canvas id="br-ch-semanas"></canvas></div></div>' +
     '</div>' +
     '<div class="br-card"><div class="br-sec">📅 Visitas por mes <small>total de visitas de cada mes de la temporada' + (Tant ? ' · ' + escapeHtml_(T) + ' vs ' + Tant : '') + '</small></div><div class="br-canvas" style="height:340px;"><canvas id="br-ch-meses"></canvas></div></div>' +
     '<div class="br-card"><div class="br-sec">🏆 Ranking de visitas <small>clic en un bosque para ver su ficha' + (parcial ? ' · * variación' + corteTxt : '') + '</small></div><div class="br-tabla-wrap"><table class="admin-table br-tabla"><thead><tr>' +
-      '<th>#</th><th>Bosque</th><th>Área · Comuna</th><th>Administración</th><th>Acceso</th><th style="text-align:right">' + escapeHtml_(T) + '</th>' + (Tant ? '<th style="text-align:right">' + Tant + '</th><th style="text-align:right" title="' + (parcial ? 'Variación contra ' + Tant + corteTxt : 'Variación contra ' + Tant) + '">Var.' + (parcial ? '*' : '') + '</th>' : '') +
+      '<th>#</th><th>Bosque</th><th>Área · Comuna</th><th>Estado</th><th>Acceso</th><th style="text-align:right">' + escapeHtml_(T) + '</th>' + (Tant ? '<th style="text-align:right">' + Tant + '</th><th style="text-align:right" title="' + (parcial ? 'Variación contra ' + Tant + corteTxt : 'Variación contra ' + Tant) + '">Var.' + (parcial ? '*' : '') + '</th>' : '') +
       '<th style="text-align:right">Días</th><th style="text-align:right">Prom./día</th><th>Día peak</th></tr></thead><tbody>' +
       filas.map((f, i) => '<tr data-br-ficha="' + escapeHtml_(f.b.id_br) + '" class="br-fila">' +
         '<td>' + (i + 1) + '</td><td><b>' + escapeHtml_(f.b.nombre) + '</b> <small class="br-id">' + escapeHtml_(f.b.id_br) + '</small>' + (f.b.estado === 'NUEVO' ? ' <span class="br-badge suave" style="--c:#7C3AED">Nuevo</span>' : '') + '</td>' +
         '<td>' + escapeHtml_(aTitulo_(f.b.area || '')) + '<br><small>' + escapeHtml_(f.b.comuna || '') + '</small></td>' +
-        '<td>' + brBadgeAdmin_(f.b) + '</td><td>' + brBadgeAcceso_(f.b) + '</td>' +
+        '<td>' + brBadgeVig_(f.b) + '</td><td>' + brBadgeAcceso_(f.b) + '</td>' +
         '<td style="text-align:right"><b>' + (f.vT ? brNum_(f.vT) : '—') + '</b></td>' +
         (Tant ? '<td style="text-align:right">' + (f.vA ? brNum_(f.vA) : '—') + '</td><td style="text-align:right;color:' + (f.var == null ? 'inherit' : f.var >= 0 ? '#16A34A' : '#DC2626') + ';font-weight:700;">' + (f.var == null ? '—' : (f.var >= 0 ? '+' : '') + f.var + '%') + '</td>' : '') +
         '<td style="text-align:right">' + (f.dias || '—') + '</td><td style="text-align:right">' + (f.prom || '—') + '</td>' +
@@ -236,11 +243,11 @@ function renderBrResumen_(lista, cuerpo) {
   const top = filas.filter(f => f.vT || f.vA).slice(0, 20);
   state.br.charts.bosques = new Chart(document.getElementById('br-ch-bosques'), {
     type: 'bar',
-    data: { labels: top.map(f => f.b.nombre), datasets: [{ label: 'Temporada ' + T, data: top.map(f => f.vT), backgroundColor: top.map(f => brComunitario_(f.b) ? '#15803D' : '#2563EB'), borderRadius: 4 }]
+    data: { labels: top.map(f => f.b.nombre), datasets: [{ label: 'Temporada ' + T, data: top.map(f => f.vT), backgroundColor: top.map(f => brVig_(f.b).c), borderRadius: 4 }]
       .concat(Tant ? [{ label: 'Temporada ' + Tant, data: top.map(f => f.vA), backgroundColor: oscuro ? 'rgba(148,163,184,.45)' : 'rgba(100,116,139,.35)', borderRadius: 4 }] : []) },
     options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false,
       plugins: { legend: { position: 'bottom', labels: { color: txt, boxWidth: 12 } },
-        tooltip: { callbacks: { label: it => ' ' + it.dataset.label + ': ' + brNum_(it.parsed.x) + ' personas', afterBody: its => brComunitario_(top[its[0].dataIndex].b) ? '🏘️ Administrado por la comunidad' : '' } } },
+        tooltip: { callbacks: { label: it => ' ' + it.dataset.label + ': ' + brNum_(it.parsed.x) + ' personas', afterBody: its => { const v = brVig_(top[its[0].dataIndex].b); return v.ico + ' ' + v.txt; } } } },
       scales: { x: { ticks: { color: txt }, grid: { color: grid } }, y: { ticks: { color: txt, font: { size: 11 } }, grid: { display: false } } },
       onClick: (e, els) => { if (els.length) abrirFichaBosque_(top[els[0].index].b.id_br); } },
   });
@@ -299,43 +306,233 @@ function renderBrResumen_(lista, cuerpo) {
   }
 }
 
-/* ── 🗺️ Mapa: ubicación de los bosques (tamaño = visitas de la temporada, color = administración) ── */
+/* ── 🗺️ Mapa de los bosques (18-12-2026, pedido del usuario) ──
+ *  · 📍 PINCHO por bosque (color = estado BR_VIG: 🌳 activo con monitor / ✅ vigente sin monitor / ⛔ no vigente; borde = acceso); tamaño con 📍− / 📍+ (localStorage br-pin-tam).
+ *    Los ACTIVOS PARA MONITOR llevan una onda suave en la base (.br-onda, css/04; pedido del usuario 18-12-2026; nada de sonido). La administración ya no se dibuja (solo antecedente).
+ *  · 🌲 Fundos CMPC del área (RPC bit_fundos_area_geo, ya simplificados) desde el zoom BR_ZFUNDOS; nombre + código desde BR_ZETQ_FUNDO.
+ *  · 🧭 Límite de cada área (br_areas_limite_geojson, SQL 244; sin él, limite_area_geojson del SQL 140) y 🗺️ sectores (obtenerCapasArea_, js/16).
+ *  · Etiquetas SIN TAPARSE (brEtiquetas_): primero los bosques, luego los fundos más grandes; una etiqueta que choca con otra no se pone.
+ *  · Herramientas: 🏠 todos los bosques, + / −, 🔍 lupas y vista anterior (agregarLupasZoom_, js/01), 🔎 ir a una coordenada (monToggleCoord_, js/45),
+ *    📍 coordenadas del mouse (js/00, en todos los mapas) y ⛶ ampliar en un modal (la caja .br-mapa-wrap entera viaja al body y vuelve).
+ *  Capas encendidas: state.br.capas (localStorage br-mapa-capas). */
+const BR_PIN = { min: 18, max: 60, paso: 6, def: 30 };
+const BR_ZFUNDOS = 10, BR_ZETQ_FUNDO = 13, BR_ZETQ_BOSQUE = 10, BR_MAX_ETQ = 160;
 function renderBrMapa_(lista, cuerpo) {
-  const T = state.br.temp;
-  state.br.base = state.br.base || 'mapa';
+  const T = state.br.temp, S = state.br;
+  brMapaCerrarModal_();
+  S.base = S.base || 'mapa';
+  if (!S.pinTam) S.pinTam = Math.min(BR_PIN.max, Math.max(BR_PIN.min, Number(localStorage.getItem('br-pin-tam')) || BR_PIN.def));
+  if (!S.capas) { let g = null; try { g = JSON.parse(localStorage.getItem('br-mapa-capas') || 'null'); } catch (e) {} S.capas = Object.assign({ nombres: true, fundos: true, areas: true, sectores: true }, g || {}); }
+  const capa = (k, t) => '<label><input type="checkbox" data-br-capa="' + k + '"' + (S.capas[k] ? ' checked' : '') + '> ' + t + '</label>';   // xss-ok: k y t son textos fijos
   cuerpo.innerHTML = '<div class="br-mapa-wrap"><div id="br-mapa"></div>' +
     // Círculo con la vista previa del OTRO mapa base (igual que el Planificador gráfico)
-    (state.br.base === 'satelite'
+    (S.base === 'satelite'
       ? '<button class="pl-base-circ br-base-circ" data-br-base="mapa" title="Cambiar a mapa" style="background-image:url(\'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/10/629/305\'),url(\'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/10/629/305\')"><span>Mapa</span></button>'
       : '<button class="pl-base-circ br-base-circ" data-br-base="satelite" title="Cambiar a satélite" style="background-image:url(\'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/10/629/305\')"><span>Satélite</span></button>') +
-    '<div class="br-leyenda"><b>Administración</b>' + Object.values(BR_ADMIN).map(a => '<div><i style="background:' + a.c + '"></i>' + a.ico + ' ' + a.txt + '</div>').join('') +
-    '<b style="margin-top:6px;">Tamaño</b><div>visitas · temporada ' + escapeHtml_(T) + '</div><div><i class="anillo"></i> borde rojo: sin acceso / 🔑 con autorización</div></div></div>';
-  if (state.br.mapa) { try { state.br.mapa.remove(); } catch (e) {} state.br.mapa = null; }
-  const m = state.br.mapa = L.map('br-mapa', { zoomControl: true, attributionControl: false }).setView([-37.5, -72.6], 7);
-  // Mismo mapa base sobrio que el visor de Agricultores (AGV_BASES: gris claro Esri con nombres / satélite con límites)
-  AGV_BASES[state.br.base]().addTo(m);
+    '<div class="br-leyenda' + (S.leyOculta ? ' oculta' : '') + '"><button class="br-ley-tg" data-br-ley title="Mostrar u ocultar">🗂️ Capas y simbología <span>' + (S.leyOculta ? '▸' : '▾') + '</span></button><div class="br-ley-c">' +
+      capa('nombres', '🏷️ Nombres de los bosques') + capa('fundos', '🌲 Fundos CMPC <small>(nombre y código al acercarse)</small>') + capa('areas', '🧭 Límite de las áreas') + capa('sectores', '🗺️ Sectores') +
+      '<b>Pincho = estado</b>' + Object.values(BR_VIG).map(a => '<div><i style="background:' + a.c + '"></i>' + a.ico + ' ' + a.txt + '</div>').join('') + '<div><i class="onda"></i> onda suave: activo para monitor</div>' +   // xss-ok: BR_VIG es fijo
+      '<div><i class="anillo"></i> borde rojo: sin acceso · ámbar: con autorización</div>' +
+      '<div class="br-ley-nota">👥 visitas de la temporada ' + escapeHtml_(T || '—') + ' al pasar el mouse</div></div></div>' +
+    '<div class="br-mapa-estado" id="br-mapa-estado" hidden></div></div>';
+  if (S.mapa) { try { S.mapa.remove(); } catch (e) {} S.mapa = null; }
+  const m = S.mapa = L.map('br-mapa', { zoomControl: true, attributionControl: false }).setView([-37.5, -72.6], 7);
+  agregarLupasZoom_(m, m.zoomControl.getContainer());   // js/01: lupas + vista anterior en la misma barra + / −
+  AGV_BASES[S.base]().addTo(m);   // mismo mapa base sobrio que el visor de Agricultores (Esri gris claro con nombres / satélite con límites)
+  if (!m.getPane('brCtx')) m.createPane('brCtx').style.zIndex = 350;   // límites y fundos bajo los pinchos
+  const rend = L.canvas({ padding: 0.3, pane: 'brCtx' });
+  const capas = { areas: L.layerGroup(), sectores: L.layerGroup(), fundos: L.layerGroup() }, etq = L.layerGroup().addTo(m), grupo = L.featureGroup().addTo(m);
+  const bordeLibre = S.base === 'satelite' ? '#FFFFFF' : '#334155';
+  const estado = t => { const e = cuerpo.querySelector('#br-mapa-estado'); if (e) { e.hidden = !t; e.textContent = t || ''; } };
+
+  // 📍 Pinchos
+  const conPunto = lista.filter(b => b.lat != null && b.lng != null), pinchos = [];
+  const pintarPinchos = () => {
+    grupo.clearLayers(); pinchos.length = 0;
+    const s = S.pinTam;
+    conPunto.forEach(b => {
+      const e = brVig_(b), activo = brParaMonitor_(b), acc = (b.condicion_acceso || '').toUpperCase(), vig = brVigente_(b), v = brVisitasTemp_(b, T);
+      const fill = e.c, borde = acc === 'SIN ACCESO' ? '#DC2626' : acc.startsWith('AUTORIZ') ? '#F59E0B' : bordeLibre;
+      const html = (activo ? '<i class="br-onda"></i>' : '') + '<div class="br-pin' + (vig ? '' : ' no-vig') + '" style="--s:' + s + 'px;--c:' + colorSeguro_(fill) + ';--b:' + colorSeguro_(borde) + '">' +   // xss-ok: s es un número; colores con colorSeguro_
+        '<svg viewBox="0 0 32 42" aria-hidden="true"><path d="M16 1.5C8 1.5 1.5 7.9 1.5 15.8c0 10.6 12.4 23.1 13.4 24.1a1.5 1.5 0 0 0 2.2 0c1-1 13.4-13.5 13.4-24.1C30.5 7.9 24 1.5 16 1.5z"/><circle cx="16" cy="15.6" r="8.6"/></svg>' +
+        '<span>🌳</span></div>';   // xss-ok: textos fijos
+      const mk = L.marker([b.lat, b.lng], { icon: L.divIcon({ className: 'br-pin-ic', html, iconSize: [s, Math.round(s * 1.31)], iconAnchor: [s / 2, Math.round(s * 1.31)] }), riseOnHover: true, keyboard: false });
+      mk.bindTooltip('<b>' + escapeHtml_(b.nombre) + '</b> · ' + escapeHtml_(b.id_br) + '<br>' + e.ico + ' ' + escapeHtml_(e.txt) + ' · ' + brAcceso_(b).ico + ' ' + escapeHtml_(brAcceso_(b).txt) +   // xss-ok: emojis fijos de BR_VIG / BR_ACCESO
+        '<br>👥 ' + brNum_(v) + ' visitas (' + escapeHtml_(T || '—') + ')', { direction: 'top', offset: [0, -Math.round(s * 1.2)] });   // xss-ok: brNum_ da solo dígitos; el resto con escapeHtml_
+      mk.on('click', () => { brMapaCerrarModal_(); abrirFichaBosque_(b.id_br); });
+      mk.addTo(grupo); pinchos.push({ b, mk });
+    });
+  };
+  pintarPinchos();
+
+  // 🏷️ Etiquetas que no se tapan: bosques primero, luego fundos de mayor a menor
+  let fundosFeat = [];
+  const brEtiquetas_ = () => {
+    etq.clearLayers();
+    if (S.mapa !== m) return;
+    const z = m.getZoom(), vista = m.getBounds().pad(0.05), puestas = [], tam = m.getSize();
+    const cabe = (x, y, w, h) => {
+      if (x < 0 || y < 0 || x + w > tam.x || y + h > tam.y) return false;
+      if (puestas.some(p => x < p.x + p.w + 4 && x + w + 4 > p.x && y < p.y + p.h + 2 && y + h + 2 > p.y)) return false;
+      puestas.push({ x, y, w, h }); return true;
+    };
+    // Los pinchos ocupan su lugar: ninguna etiqueta se pone encima de un pincho
+    pinchos.forEach(({ b }) => { if (!vista.contains([b.lat, b.lng])) return; const p = m.latLngToContainerPoint([b.lat, b.lng]); puestas.push({ x: p.x - S.pinTam / 2, y: p.y - S.pinTam * 1.31, w: S.pinTam, h: S.pinTam * 1.31 }); });
+    let n = 0;
+    if (S.capas.nombres && z >= BR_ZETQ_BOSQUE) pinchos.forEach(({ b }) => {
+      if (n >= BR_MAX_ETQ || !vista.contains([b.lat, b.lng])) return;
+      const p = m.latLngToContainerPoint([b.lat, b.lng]), w = Math.min(190, 12 + 6.6 * b.nombre.length), h = 18;
+      if (!cabe(p.x - w / 2, p.y + 3, w, h)) return;
+      n++; L.marker([b.lat, b.lng], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'br-etq br-etq-bosque', html: '<span>' + escapeHtml_(b.nombre) + '</span>', iconSize: [w, h], iconAnchor: [w / 2, -3] }) }).addTo(etq);   // xss-ok: el nombre va con escapeHtml_
+    });
+    if (S.capas.fundos && z >= BR_ZETQ_FUNDO) fundosFeat.forEach(f => {
+      if (n >= BR_MAX_ETQ || !f.c || !vista.contains(f.c)) return;
+      const p = m.latLngToContainerPoint(f.c), w = Math.min(170, 14 + 6.2 * Math.max(f.nom.length, f.cod.length + 7)), h = f.cod ? 30 : 17;
+      if (!cabe(p.x - w / 2, p.y - h / 2, w, h)) return;
+      n++; L.marker(f.c, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'br-etq br-etq-fundo', html: '<b>' + escapeHtml_(f.nom) + '</b>' + (f.cod ? '<small>Cód. ' + escapeHtml_(f.cod) + '</small>' : ''), iconSize: [w, h], iconAnchor: [w / 2, h / 2] }) }).addTo(etq);   // xss-ok: nombre y código van con escapeHtml_
+    });
+  };
+  m.on('zoomend moveend', () => { clearTimeout(S.tEtq); S.tEtq = setTimeout(brEtiquetas_, 120); });
+  m.on('zoomend', () => { if (S.capas.fundos) { const on = m.getZoom() >= BR_ZFUNDOS; if (on !== m.hasLayer(capas.fundos)) { if (on) { capas.fundos.addTo(m); cargarFundos(); } else m.removeLayer(capas.fundos); } } });
+
+  // 🌲 Fundos CMPC de las áreas de los bosques (bit_fundos_area_geo: nombre + código, geometría simplificada)
+  S.fundosGeo = S.fundosGeo || {};
+  const idsArea = [...new Set(lista.map(b => b.id_area).filter(x => x != null))];
+  const cargarFundos = async () => {
+    const falta = idsArea.filter(id => !S.fundosGeo[id]);
+    if (falta.length) {
+      estado('🌲 Cargando fundos CMPC…');
+      await Promise.all(falta.map(async id => {
+        const { data, error } = await supabaseClient.rpc('bit_fundos_area_geo', { p_id_area: id });
+        S.fundosGeo[id] = error ? [] : ((data && data.features) || []);
+      }));
+      estado('');
+      if (S.mapa !== m) return;
+    }
+    capas.fundos.clearLayers(); fundosFeat = [];
+    idsArea.forEach(id => (S.fundosGeo[id] || []).forEach(f => {
+      if (!f.geometry) return;
+      const nom = String((f.properties && f.properties.nombre) || 'Fundo'), cod = String((f.properties && f.properties.cod_fundo) || '');
+      const ly = L.geoJSON(f, { renderer: rend, pane: 'brCtx', style: { color: '#047857', weight: 1.2, fillColor: '#34D399', fillOpacity: 0.12 } });
+      ly.bindTooltip('🌲 <b>' + escapeHtml_(nom) + '</b>' + (cod ? ' · Cód. ' + escapeHtml_(cod) : ''), { sticky: true });
+      ly.addTo(capas.fundos);
+      const bb = ly.getBounds();
+      if (bb.isValid()) fundosFeat.push({ nom, cod, c: bb.getCenter(), a: (bb.getNorth() - bb.getSouth()) * (bb.getEast() - bb.getWest()) });
+    }));
+    fundosFeat.sort((x, y) => y.a - x.a);
+    brEtiquetas_();
+  };
+
+  // 🧭 Límite de las áreas (unión de sus sectores) y 🗺️ sectores
+  const clave = a => areaClave_(a || ''), mias = new Set(lista.map(b => clave(b.area)).filter(Boolean));
+  const cargarAreas = async () => {
+    if (!S.areasGeo) {
+      const { data, error } = await supabaseClient.rpc('br_areas_limite_geojson');
+      S.areasGeo = !error && data && data.features ? data.features.map(f => ({ area: f.properties.area, g: f.geometry })) : null;
+      if (!S.areasGeo) {   // sin el SQL 244: contorno por comunas (SQL 140), solo las áreas de los bosques
+        S.areasGeo = [];
+        const nombres = [...new Set(lista.map(b => b.area).filter(Boolean))];
+        await Promise.all(nombres.map(async a => { const r = await supabaseClient.rpc('limite_area_geojson', { p_area: a }); const f = !r.error && r.data && r.data[0]; if (f && f.geojson) S.areasGeo.push({ area: a, g: typeof f.geojson === 'string' ? JSON.parse(f.geojson) : f.geojson }); }));
+      }
+      if (S.mapa !== m) return;
+    }
+    capas.areas.clearLayers();
+    S.areasGeo.filter(x => mias.has(clave(x.area))).forEach(x => L.geoJSON(x.g, { renderer: rend, pane: 'brCtx', interactive: false, style: { color: S.base === 'satelite' ? '#FDE047' : '#B45309', weight: 3, fill: false, dashArray: '10 5' } }).addTo(capas.areas));
+  };
+  const cargarSectores = async () => {
+    const res = await obtenerCapasArea_();   // js/16 (se guarda en memoria)
+    if (S.mapa !== m) return;
+    capas.sectores.clearLayers();
+    const fc = res && res.areaRelacionamiento && res.areaRelacionamiento.ok ? res.areaRelacionamiento.data : null;
+    ((fc && fc.features) || []).filter(f => mias.has(clave(f.properties && (f.properties.AREA || f.properties.area)))).forEach(f => {
+      const p = f.properties || {}, ly = L.geoJSON(f, { renderer: rend, pane: 'brCtx', style: { color: S.base === 'satelite' ? '#E0F2FE' : '#2563EB', weight: 1.4, fill: true, fillOpacity: 0, opacity: 0.8 } });
+      ly.bindTooltip('🗺️ ' + escapeHtml_('Sector ' + aTitulo_(p.SECTOR || p.sector || '') + ' · ' + aTitulo_(p.AREA || p.area || '')), { sticky: true });
+      ly.addTo(capas.sectores);
+    });
+  };
+  const aplicarCapas = () => {
+    [['areas', cargarAreas], ['sectores', cargarSectores]].forEach(([k, fn]) => { if (S.capas[k]) { capas[k].addTo(m); fn().catch(e => console.warn('Mapa de bosques:', k, e)); } else m.removeLayer(capas[k]); });
+    if (S.capas.fundos && m.getZoom() >= BR_ZFUNDOS) { capas.fundos.addTo(m); cargarFundos().catch(e => console.warn('Mapa de bosques: fundos', e)); } else m.removeLayer(capas.fundos);
+    brEtiquetas_();
+  };
+
+  // Herramientas: 🏠 / 🔎 / 📍− 📍+ / ⛶
+  const Nav = L.Control.extend({ options: { position: 'topleft' }, onAdd() {
+    const d = L.DomUtil.create('div', 'leaflet-bar mon-nav br-nav');
+    d.innerHTML = '<a href="#" role="button" data-n="home" title="Ver todos los bosques">🏠</a>' +
+      '<a href="#" role="button" data-n="coord" title="Ir a una coordenada (grados, minutos, segundos)">🔎</a>' +
+      '<a href="#" role="button" data-n="pmas" title="Agrandar los pinchos">📍<sup>+</sup></a><a href="#" role="button" data-n="pmenos" title="Achicar los pinchos">📍<sup>−</sup></a>' +
+      '<a href="#" role="button" data-n="full" class="br-nav-full" title="Ampliar el mapa (Esc para salir)">⛶</a>';
+    L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
+    d.addEventListener('click', ev => {
+      const a = ev.target.closest('[data-n]'); if (!a) return; ev.preventDefault();
+      const n = a.dataset.n;
+      if (n === 'home') encuadrar(true);
+      else if (n === 'coord') monToggleCoord_(m);   // js/45 (usa state.mon.marcaCoord)
+      else if (n === 'pmas' || n === 'pmenos') {
+        const t = Math.min(BR_PIN.max, Math.max(BR_PIN.min, S.pinTam + (n === 'pmas' ? BR_PIN.paso : -BR_PIN.paso)));
+        if (t === S.pinTam) { mostrarToast_(n === 'pmas' ? 'Ese es el tamaño más grande.' : 'Ese es el tamaño más chico.'); return; }
+        S.pinTam = t; try { localStorage.setItem('br-pin-tam', String(t)); } catch (e) {}
+        pintarPinchos(); brEtiquetas_();
+      } else if (n === 'full') { if (document.getElementById('br-mapa-modal')) brMapaCerrarModal_(); else brMapaModal_(); }
+    });
+    return d;
+  } });
+  new Nav().addTo(m);
+
   cuerpo.querySelectorAll('[data-br-base]').forEach(btn => btn.onclick = () => {
-    if (state.br.base === btn.dataset.brBase) return;
-    state.br.base = btn.dataset.brBase;
-    renderBrMapa_(lista, cuerpo);   // redibuja: el borde de los círculos cambia según el fondo
+    if (S.base === btn.dataset.brBase) return;
+    const enModal = !!document.getElementById('br-mapa-modal'), c = m.getCenter(), z = m.getZoom();
+    S.base = btn.dataset.brBase; S.vistaMapa = { c, z };
+    renderBrMapa_(lista, cuerpo);   // redibuja: el borde de los pinchos y los límites cambian según el fondo
+    if (enModal) brMapaModal_();
   });
-  const bordeLibre = state.br.base === 'satelite' ? '#FFFFFF' : '#334155';
-  const maxV = Math.max(1, ...lista.map(b => brVisitasTemp_(b, T)));
-  const grupo = L.featureGroup().addTo(m);
-  lista.filter(b => b.lat != null && b.lng != null).sort((a, b) => brVisitasTemp_(b, T) - brVisitasTemp_(a, T)).forEach(b => {
-    const v = brVisitasTemp_(b, T), a = brAdmin_(b), acc = (b.condicion_acceso || '').toUpperCase();
-    const radio = 6 + 15 * Math.sqrt(v / maxV);
-    const c = L.circleMarker([b.lat, b.lng], { radius: radio, color: acc === 'SIN ACCESO' ? '#DC2626' : acc.startsWith('AUTORIZ') ? '#F59E0B' : bordeLibre,
-      weight: acc === 'LIBRE ACCESO' ? 2 : 4, fillColor: a.c, fillOpacity: 0.85 });
-    c.bindTooltip('<b>' + escapeHtml_(b.nombre) + '</b> · ' + escapeHtml_(b.id_br) + '<br>' + a.ico + ' ' + escapeHtml_(a.txt) + ' · ' + brAcceso_(b).ico + ' ' + escapeHtml_(brAcceso_(b).txt) +
-      '<br>👥 ' + brNum_(v) + ' visitas (' + escapeHtml_(T) + ')', { direction: 'top', sticky: true });
-    c.on('click', () => abrirFichaBosque_(b.id_br));
-    c.addTo(grupo);
-    if (brComunitario_(b)) L.marker([b.lat, b.lng], { interactive: false, icon: L.divIcon({ className: 'br-pin-com', html: '🏘️', iconSize: [18, 18], iconAnchor: [9, radio + 14] }) }).addTo(grupo);
+  cuerpo.querySelector('[data-br-ley]').addEventListener('click', () => {
+    S.leyOculta = !S.leyOculta; const L_ = cuerpo.querySelector('.br-leyenda') || document.querySelector('#br-mapa-modal .br-leyenda');
+    if (L_) { L_.classList.toggle('oculta', S.leyOculta); L_.querySelector('.br-ley-tg span').textContent = S.leyOculta ? '▸' : '▾'; }
   });
+  cuerpo.querySelectorAll('[data-br-capa]').forEach(c => c.addEventListener('change', () => {
+    S.capas[c.dataset.brCapa] = c.checked; try { localStorage.setItem('br-mapa-capas', JSON.stringify(S.capas)); } catch (e) {}
+    aplicarCapas();
+    if (c.dataset.brCapa === 'fundos' && c.checked && m.getZoom() < BR_ZFUNDOS) mostrarToast_('🌲 Los fundos se ven al acercarse (desde el zoom ' + BR_ZFUNDOS + ').');
+  }));
+  L.DomEvent.disableClickPropagation(cuerpo.querySelector('.br-leyenda')); L.DomEvent.disableScrollPropagation(cuerpo.querySelector('.br-leyenda'));
+
   // El contenedor recién creado toma su tamaño final después: encuadrar de nuevo cuando lo tenga
-  const encuadrar = () => { if (state.br.mapa !== m) return; m.invalidateSize(); if (grupo.getLayers().length) m.fitBounds(grupo.getBounds(), { padding: [30, 30], maxZoom: 11 }); };
-  setTimeout(encuadrar, 80); setTimeout(encuadrar, 450);
+  function encuadrar(forzar) {
+    if (S.mapa !== m) return;
+    m.invalidateSize();
+    if (!forzar && S.vistaMapa) { m.setView(S.vistaMapa.c, S.vistaMapa.z); return; }
+    if (grupo.getLayers().length) m.fitBounds(grupo.getBounds(), { padding: [40, 40], maxZoom: 11 });
+  }
+  setTimeout(() => encuadrar(), 80); setTimeout(() => { encuadrar(); S.vistaMapa = null; aplicarCapas(); }, 450);
+}
+/** ⛶ Ampliar: la caja del mapa (con leyenda y herramientas) se muestra en un modal y vuelve a su lugar al cerrar (✕, Esc o clic fuera). */
+function brMapaModal_() {
+  const S = state.br, wrap = document.querySelector('#br-cuerpo .br-mapa-wrap');
+  if (!wrap || document.getElementById('br-mapa-modal')) return;
+  const marca = document.createComment('br-mapa-aqui'); wrap.parentNode.insertBefore(marca, wrap);
+  const o = document.createElement('div'); o.id = 'br-mapa-modal'; o.className = 'br-mapa-modal';
+  o.innerHTML = '<div class="br-mapa-modal-c"><div class="br-mapa-modal-t"><b>🗺️ Mapa de los bosques recreativos</b><button type="button" data-br-mcerrar title="Cerrar (Esc)">✕</button></div></div>';
+  o.querySelector('.br-mapa-modal-c').appendChild(wrap);
+  document.body.appendChild(o);
+  S.mapaMarca = marca;
+  const tecla = e => { if (e.key === 'Escape' && !document.getElementById('br-modal')) { e.stopPropagation(); brMapaCerrarModal_(); } };
+  S.mapaTecla = tecla; document.addEventListener('keydown', tecla, true);
+  o.addEventListener('click', e => { if (e.target === o || e.target.closest('[data-br-mcerrar]')) brMapaCerrarModal_(); });
+  const b = wrap.querySelector('.br-nav-full'); if (b) { b.textContent = '✕'; b.title = 'Cerrar el mapa ampliado'; }
+  setTimeout(() => { if (S.mapa) S.mapa.invalidateSize(); }, 60);
+}
+function brMapaCerrarModal_() {
+  const S = state.br, o = document.getElementById('br-mapa-modal');
+  if (!o) return;
+  const wrap = o.querySelector('.br-mapa-wrap');
+  if (wrap && S.mapaMarca && S.mapaMarca.parentNode) S.mapaMarca.parentNode.replaceChild(wrap, S.mapaMarca);
+  else if (S.mapaMarca && S.mapaMarca.parentNode) S.mapaMarca.remove();
+  S.mapaMarca = null; o.remove();
+  if (S.mapaTecla) { document.removeEventListener('keydown', S.mapaTecla, true); S.mapaTecla = null; }
+  const b = wrap && wrap.querySelector('.br-nav-full'); if (b) { b.textContent = '⛶'; b.title = 'Ampliar el mapa (Esc para salir)'; }
+  setTimeout(() => { if (S.mapa) S.mapa.invalidateSize(); }, 60);
 }
 
 /* ── 🪑 Implementación: mesas, fogones y letreros (última revisión de terreno) ── */
@@ -375,11 +572,11 @@ function renderBrImplementacion_(lista, cuerpo) {
     '</div>' +
     '<div class="br-card"><div class="br-sec">🌲 Estado por área <small>elementos dañados y por agregar según la última revisión</small></div><div class="br-canvas" style="height:260px;"><canvas id="br-ch-impl"></canvas></div></div>' +
     '<div class="br-card"><div class="br-sec">Detalle por bosque <small>total instalado · <span class="br-dan">dañados</span> · <span class="br-nue">por agregar</span> · ＋💰 crea un proyecto de inversión</small></div>' +
-    '<div class="br-tabla-wrap"><table class="admin-table br-tabla"><thead><tr><th>Bosque</th><th>Área</th><th>Administración</th><th>🪑 Mesas</th><th>🔥 Fogones</th><th>🪧 Letreros</th><th>Última revisión</th><th>Observaciones</th></tr></thead><tbody>' +
+    '<div class="br-tabla-wrap"><table class="admin-table br-tabla"><thead><tr><th>Bosque</th><th>Área</th><th>Estado</th><th>🪑 Mesas</th><th>🔥 Fogones</th><th>🪧 Letreros</th><th>Última revisión</th><th>Observaciones</th></tr></thead><tbody>' +
     filas.map(b => {
       const dias = brDiasDesde_(b.revision_fecha);
       return '<tr class="br-fila" data-br-ficha="' + escapeHtml_(b.id_br) + '"><td><b>' + escapeHtml_(b.nombre) + '</b> <small class="br-id">' + escapeHtml_(b.id_br) + '</small></td>' +
-        '<td>' + escapeHtml_(aTitulo_(b.area || '')) + '</td><td>' + brBadgeAdmin_(b) + '</td>' + elem.map(e => celda(b, e)).join('') +
+        '<td>' + escapeHtml_(aTitulo_(b.area || '')) + '</td><td>' + brBadgeVig_(b) + '</td>' + elem.map(e => celda(b, e)).join('') +
         '<td>' + (b.revision_fecha ? brFechaTxt_(b.revision_fecha) + '<br><small style="color:' + (dias > BR_REVISION_VIGENTE_DIAS ? '#D97706' : 'var(--text-tertiary)') + '">' + (b.revision_autor ? escapeHtml_(b.revision_autor) : '') + (b.revision_sitios > 1 ? ' · ' + b.revision_sitios + ' sitios' : '') + '</small>'
           : '<span style="color:#DC2626;font-weight:700;">Sin revisión</span>') + '</td>' +
         '<td class="br-obs" title="' + escapeHtml_(b.revision_observaciones || '') + '">' + escapeHtml_(b.revision_observaciones || '') + '</td></tr>';
@@ -444,9 +641,9 @@ function renderBrInversion_(lista, cuerpo) {
               (M.cot.length ? '<span>📄 ' + M.cot.length + ' cotiz.' + (M.sel ? ' ✔' : '') + '</span>' : '') + (p.temporada ? '<span>' + escapeHtml_(p.temporada) + '</span>' : '') + '</div></div>';
         }).join('') || '<div class="vacio">—</div>') + '</div>';
     }).join('') + '</div>' +
-    '<div class="br-card"><div class="br-sec">🌳 Inversión por bosque <small>proyectos no cancelados</small></div><div class="br-tabla-wrap"><table class="admin-table br-tabla"><thead><tr><th>Bosque</th><th>Área</th><th>Administración</th><th style="text-align:right">Proyectos</th><th style="text-align:right">Estimado</th><th style="text-align:right">Aprobado</th><th style="text-align:right">Ejecutado</th><th>Avance</th></tr></thead><tbody>' +
+    '<div class="br-card"><div class="br-sec">🌳 Inversión por bosque <small>proyectos no cancelados</small></div><div class="br-tabla-wrap"><table class="admin-table br-tabla"><thead><tr><th>Bosque</th><th>Área</th><th>Estado</th><th style="text-align:right">Proyectos</th><th style="text-align:right">Estimado</th><th style="text-align:right">Aprobado</th><th style="text-align:right">Ejecutado</th><th>Avance</th></tr></thead><tbody>' +
       (porBosque.map(x => { const p = x.apr ? Math.min(100, Math.round(100 * x.ejec / x.apr)) : 0;
-        return '<tr class="br-fila" data-br-ficha="' + escapeHtml_(x.b.id_br) + '"><td><b>' + escapeHtml_(x.b.nombre) + '</b> <small class="br-id">' + escapeHtml_(x.b.id_br) + '</small></td><td>' + escapeHtml_(aTitulo_(x.b.area || '')) + '</td><td>' + brBadgeAdmin_(x.b) + '</td>' +
+        return '<tr class="br-fila" data-br-ficha="' + escapeHtml_(x.b.id_br) + '"><td><b>' + escapeHtml_(x.b.nombre) + '</b> <small class="br-id">' + escapeHtml_(x.b.id_br) + '</small></td><td>' + escapeHtml_(aTitulo_(x.b.area || '')) + '</td><td>' + brBadgeVig_(x.b) + '</td>' +
           '<td style="text-align:right">' + x.n + '</td><td style="text-align:right">' + brPesos_(x.est) + '</td><td style="text-align:right">' + brPesos_(x.apr) + '</td><td style="text-align:right">' + brPesos_(x.ejec) + '</td>' +
           '<td><div class="br-barra" style="width:120px;"><i style="width:' + p + '%;background:#16A34A"></i></div><small>' + p + '% del aprobado</small></td></tr>'; }).join('') ||
         '<tr><td colspan="8" class="tb-vacio">Aún no hay proyectos de inversión' + (puedeAlguno ? '. Crea el primero con «＋ Nuevo proyecto» o desde 🪑 Implementación (botón ＋💰 en los elementos dañados).' : '.') + '</td></tr>') +
@@ -478,7 +675,7 @@ async function abrirFichaBosque_(id) {
   const o = brModal_(
     '<div class="br-ficha-cab" style="--c:' + a.c + '"><div><div class="id">' + escapeHtml_(b.id_br) + (b.en_maestro === false ? ' · ⚠️ fuera del maestro' : '') + '</div><h3>🌳 ' + escapeHtml_(b.nombre) + '</h3>' +
       '<div class="sub">' + escapeHtml_([aTitulo_(b.subgerencia || ''), aTitulo_(b.area || ''), b.comuna, b.sector && 'Sector ' + aTitulo_(b.sector), b.fundo && 'Fundo ' + b.fundo, b.anio_implementacion && 'Implementado ' + b.anio_implementacion].filter(Boolean).join(' · ')) + '</div>' +
-      '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">' + brBadgeAdmin_(b) + brBadgeAcceso_(b) + '<span class="br-badge suave" style="--c:#475569">' + escapeHtml_(aTitulo_(b.estado || '')) + '</span>' +
+      '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">' + brBadgeVig_(b) + brBadgeAdmin_(b) + brBadgeAcceso_(b) + '<span class="br-badge suave" style="--c:#475569">' + escapeHtml_(aTitulo_(b.estado || '')) + '</span>' +
       (b.vecino_cercano ? '<span class="br-badge suave" style="--c:#475569">🏠 ' + escapeHtml_(aTitulo_(b.vecino_cercano)) + '</span>' : '') + '</div></div>' +
       (brEsAdmin_() ? '<button class="br-mini" id="br-editar-base" style="margin-left:auto;align-self:flex-start;white-space:nowrap;" title="Nombre, área, sector, comuna, fundo, año, estado y ubicación">✏️ Editar datos base</button>' : '') +
       '<button class="br-x" data-br-cerrar>✕</button></div>' +
