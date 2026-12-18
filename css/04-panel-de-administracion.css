@@ -672,6 +672,9 @@ body.tema-oscuro .mb-nov .s a,body.tema-oscuro .br-tabla a{color:#93C5FD;} body.
 .mb-lista{max-height:210px;overflow:auto;border:1px solid var(--border);border-radius:9px;padding:6px;margin-top:6px;} .mb-lista label{display:flex;gap:8px;align-items:center;padding:5px 6px;border-radius:7px;cursor:pointer;font-weight:400;font-size:13px;text-transform:none;letter-spacing:0;margin:0;}
 .mb-lista label:hover{background:var(--bg-light);} .mb-lista input{width:auto;flex:none;} .mb-lista small{color:var(--text-tertiary);}
 .mbc-sec{font-weight:800;font-size:13px;margin:12px 0 8px;padding-top:10px;border-top:1px solid var(--border);} .mbc-sec small{font-weight:500;color:var(--text-tertiary);}
+.mbc-3col{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;align-items:end;} @media(max-width:560px){.mbc-3col{grid-template-columns:1fr;}}
+.mbc-sols{border:2px solid #F59E0B;border-radius:14px;padding:14px 16px;margin-bottom:16px;} .mbc-sols h3{margin:0;font-size:16px;} .mbc-sols h3 span{background:#DC2626;color:#fff;border-radius:99px;padding:1px 9px;font-size:13px;} .mbc-sols>p{margin:4px 0 10px;font-size:13px;color:var(--text-secondary);}
+.mbc-ojo{display:block;color:#B45309;font-weight:700;} .popup-btn.mbc-si{background:#15803D;border-color:#15803D;color:#fff;}
 .mb-cred{display:grid;grid-template-columns:1fr 1fr;gap:10px;} .mb-cred div{background:var(--bg-light);border-radius:10px;padding:10px 14px;} .mb-cred small{display:block;color:var(--text-tertiary);font-size:11px;} .mb-cred b{font-size:20px;font-family:Consolas,monospace;}
 /* 📲 Apps y manuales (js/51, 15-12-2026) */
 .aps-pasos{list-style:none;counter-reset:p;margin:0 0 16px;padding:0;display:flex;flex-wrap:wrap;gap:8px 24px;font-size:13px;color:var(--text-secondary);}
@@ -754,6 +757,13 @@ body.tema-oscuro .aps-aviso{background:#422006;color:#FDE68A;}
 .br-2col{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
 .br-guardar{background:#15803D;color:#fff;border-color:#15803D;}
 .br-nota{font-size:11.5px;color:var(--text-tertiary);margin:6px 0;}
+/* 🛠️ Mantenedor de bosques (js/52) */
+#br-tabs [hidden]{display:none;} .bqm-tabla{max-height:calc(100vh - 330px);min-height:260px;} .bqm-id{font-weight:800;font-size:12px;}
+.bqm-cod{display:flex;align-items:center;gap:10px;background:var(--bg-light);border:1px dashed var(--border);border-radius:9px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;} .bqm-cod span{font-size:10.5px;font-weight:800;color:var(--text-tertiary);} .bqm-cod b{font-size:15px;} .bqm-cod small{color:var(--text-tertiary);margin-left:auto;}
+#bqm-mapa{height:300px;border:1px solid var(--border);border-radius:10px;cursor:crosshair;} .bqm-lugar{font-size:12px;background:var(--bg-light);border-radius:9px;padding:8px 10px;line-height:1.5;}
+.bqm-pie{position:sticky;bottom:0;z-index:1001;display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap;background:var(--white);border-top:1px solid var(--border);padding:12px 20px;} .bqm-pie .gr-aviso{flex:1 1 260px;margin:0;}
+.bqm-pie .br-guardar,#bqm-nuevo{background:#15803D;color:#fff;border-color:#15803D;}
+.bqm-pie [hidden],.bqm-lugar[hidden]{display:none;}
 .br-mini-kpis{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;} .br-mini-kpis div{background:var(--bg-light);border-radius:8px;padding:4px 10px;} .br-mini-kpis b{display:block;font-size:15px;} .br-mini-kpis span{font-size:10.5px;color:var(--text-tertiary);}
 .br-impl-mini{width:100%;border-collapse:collapse;font-size:12px;} .br-impl-mini th,.br-impl-mini td{padding:4px 6px;border-bottom:1px solid var(--border);text-align:center;} .br-impl-mini td:first-child{text-align:left;}
 .br-proy-linea{padding:6px 8px;border:1px solid var(--border);border-radius:9px;margin-bottom:5px;cursor:pointer;font-size:12px;} .br-proy-linea:hover{border-color:#15803D;}

@@ -1,7 +1,8 @@
 {
-  "version": "1.2.0",
-  "fecha": "2026-12-15",
+  "version": "1.3.0",
+  "fecha": "2026-12-17",
   "notas": [
+    "📝 Ahora puedes crear tu cuenta tú mismo desde el código QR. El Administrador la aprueba y la app se abre sola.",
     "🌳 Ya no hay que empezar ni terminar turno: elige el bosque y anota.",
     "📷 Al anotar a la gente que llega puedes agregar una foto de la familia. Es opcional.",
     "🍃 Si en todo el día no llegó nadie, toca «Hoy no llegó nadie».",

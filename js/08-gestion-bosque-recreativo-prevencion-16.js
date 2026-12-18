@@ -2,7 +2,7 @@
  * Modelo: bosques_recreativos (maestro + administración + acceso), br_visitas (diarias → temporada dic–mar),
  * br_revisiones (checklist de terreno: mesas, fogones, letreros), br_proyectos + br_cotizaciones + br_gastos
  * (inversión) y br_bitacora (trazabilidad automática por triggers). Vista resumen: v_bosques_resumen.
- * Pestañas: 📊 Resumen · 🗺️ Mapa · 🪑 Implementación · 💰 Inversión · 👷 Monitores (js/50, App Monitor de Bosque). Ficha por bosque (administración y acceso).
+ * Pestañas: 📊 Resumen · 🗺️ Mapa · 🪑 Implementación · 💰 Inversión · 👷 Monitores (js/50, App Monitor de Bosque) · 🛠️ Mantenedor (js/52, solo Administrador). Ficha por bosque (administración y acceso).
  * Ver: Administrador + Jefe de Área + Subgerente (cada uno con su alcance). Editar: Admin o Jefe del área. */
 const BR_ADMIN = {
   'COMUNIDAD':                { txt: 'Comunidad',          ico: '🏘️', c: '#15803D', comunitario: true },
@@ -155,7 +155,8 @@ function bosquesFiltrados_() {
 
 function renderBosques_() {
   if (!state.br.cargado) return;
-  document.querySelectorAll('#br-tabs [data-br-tab]').forEach(b => b.classList.toggle('on', b.dataset.brTab === state.br.tab));
+  if (state.br.tab === 'mantenedor' && !brEsAdmin_()) state.br.tab = 'resumen';   // js/52: solo Administrador
+  document.querySelectorAll('#br-tabs [data-br-tab]').forEach(b => { b.classList.toggle('on', b.dataset.brTab === state.br.tab); if (b.dataset.brTab === 'mantenedor') b.hidden = !brEsAdmin_(); });
   Object.values(state.br.charts).forEach(c => { try { c.destroy(); } catch (e) {} });
   state.br.charts = {};
   if (state.br.mapa && state.br.tab !== 'mapa') { try { state.br.mapa.remove(); } catch (e) {} state.br.mapa = null; }
@@ -166,6 +167,7 @@ function renderBosques_() {
   else if (state.br.tab === 'implementacion') renderBrImplementacion_(lista, cuerpo);
   else if (state.br.tab === 'inversion') renderBrInversion_(lista, cuerpo);
   else if (state.br.tab === 'monitores') renderBrMonitores_(lista, cuerpo);   // js/50 (SQL 236): lo que registran los monitores en su app
+  else if (state.br.tab === 'mantenedor') renderBrMantenedor_(lista, cuerpo);   // js/52 (SQL 241): datos base y bosques nuevos
   else renderBrResumen_(lista, cuerpo);
 }
 
@@ -478,6 +480,7 @@ async function abrirFichaBosque_(id) {
       '<div class="sub">' + escapeHtml_([aTitulo_(b.subgerencia || ''), aTitulo_(b.area || ''), b.comuna, b.sector && 'Sector ' + aTitulo_(b.sector), b.fundo && 'Fundo ' + b.fundo, b.anio_implementacion && 'Implementado ' + b.anio_implementacion].filter(Boolean).join(' · ')) + '</div>' +
       '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">' + brBadgeAdmin_(b) + brBadgeAcceso_(b) + '<span class="br-badge suave" style="--c:#475569">' + escapeHtml_(aTitulo_(b.estado || '')) + '</span>' +
       (b.vecino_cercano ? '<span class="br-badge suave" style="--c:#475569">🏠 ' + escapeHtml_(aTitulo_(b.vecino_cercano)) + '</span>' : '') + '</div></div>' +
+      (brEsAdmin_() ? '<button class="br-mini" id="br-editar-base" style="margin-left:auto;align-self:flex-start;white-space:nowrap;" title="Nombre, área, sector, comuna, fundo, año, estado y ubicación">✏️ Editar datos base</button>' : '') +
       '<button class="br-x" data-br-cerrar>✕</button></div>' +
     '<div class="br-ficha-grid">' +
       '<div class="br-ficha-sec"><div class="br-sec">🏘️ Administración</div>' +
@@ -505,6 +508,7 @@ async function abrirFichaBosque_(id) {
         '<div class="br-sec" style="margin-top:12px;">🧾 Bitácora del bosque</div><div id="br-bitacora-bosque" class="br-bitacora">Cargando…</div>' +
       '</div>' +
     '</div>', 1040);
+  const eb = o.querySelector('#br-editar-base'); if (eb) eb.addEventListener('click', () => bqmAbrir_(id, true));   // js/52
   // Guardar administración y acceso
   const g = o.querySelector('#br-guardar-ficha');
   if (g) g.addEventListener('click', async () => {

@@ -528,6 +528,24 @@ function puedeGestionRecursos_() {
 function grEsAdmin_() { return esAdminOJefe_(); }   // 17-10-2026: Jefe de Área = Administrador (nuevo recurso, Excel, empresas)
 function grPuedeEditar_(r) { return plPuedeEditar_(r); }
 function grCodigo_(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+// 17-12-2026 (SQL 243): la clave radial se compara RESPETANDO el espacio. Sin espacios ni puntos, 57 claves nuevas («AV 12.1») son
+// iguales a la clave ANTERIOR de otro recurso («AV12.1»): grCodigo_ las confundiría. Los ID sí siguen con grCodigo_ (no chocan).
+function grClaveExacta_(s) { return String(s || '').toUpperCase().replace(/\s+/g, ' ').trim(); }
+// Tabla de homologación de ID y claves (SQL 243): planillas anteriores con el ID / la clave antiguos se cruzan con el recurso correcto.
+// Sin el SQL 243 (o sin lectura) queda vacía y todo funciona como antes, solo con los valores vigentes.
+async function grHomologacion_() {
+  if (state.gr.homol) return state.gr.homol;
+  const h = { porId: {}, porClave: {} };
+  try {
+    const { data, error } = await supabaseClient.from('homologacion_recursos_243').select('id_anterior, id_nuevo, clave_anterior, clave_nueva');
+    if (!error) (data || []).forEach(x => {
+      h.porId[grCodigo_(x.id_anterior)] = x;
+      h.porClave[grClaveExacta_(x.clave_anterior)] = x;
+    });
+  } catch (e) { /* sin la tabla: sin traducción */ }
+  state.gr.homol = h;
+  return h;
+}
 
 /* ── Normalización y validación de valores (tabla y Excel) ── */
 function grRut_(s) {
@@ -1025,8 +1043,8 @@ function abrirNuevoRecursoGestion_() {
       '. Se crea <b>sin ubicación</b>: después ubícalo en <b>Planificador gráfico › ficha › 📍 Ubicar en el mapa</b>. ' +
       'Las personas (y el titular) se agregan luego con <b>👥 Personas</b> en su fila.</div>' +
     '<div class="grn-grid">' +
-      campo('codigo_ref', '🔒 ID (obligatorio, único)', inp('text', ' placeholder="Ej.: VCAM-0315" style="text-transform:uppercase;"')) +
-      campo('alias', '📻 Clave radial', inp('text', ' placeholder="Ej.: AV3.71"')) +
+      campo('codigo_ref', '🔒 ID (obligatorio, único)', inp('text', ' placeholder="Ej.: VCAM-FRA-0115" style="text-transform:uppercase;"')) +
+      campo('alias', '📻 Clave radial', inp('text', ' placeholder="Ej.: AV 1.71"')) +
       campo('tipo_recurso', 'Tipo de recurso (obligatorio)', '<select id="%ID%"><option value="">— Selecciona —</option>' +
         tipos.map(t => '<option value="' + escapeHtml_(t) + '">' + escapeHtml_(aTitulo_(t)) + '</option>').join('') + '</select>', true) +
       campo('sector', 'Sector', inp('text', ' list="grn-dl-sector"')) +
@@ -1528,10 +1546,22 @@ async function leerPlantillaPersonas_(archivo) {
   const porCodigo = {}, porClave = {};
   state.gr.recursos.forEach(r => {
     if (r.codigo_ref) porCodigo[grCodigo_(r.codigo_ref)] = r;
-    const cl = claveRecurso_(r); if (cl) porClave[grCodigo_(cl)] = r;
+    const cl = claveRecurso_(r); if (cl) porClave[grClaveExacta_(cl)] = r;
   });
-  // El recurso de la fila: por su ID y, si no viene o no coincide, por su Clave radial
-  const recursoDe = f => porCodigo[grCodigo_(val(f, 'codigo'))] || (val(f, 'clave') ? porClave[grCodigo_(val(f, 'clave'))] : null) || null;
+  const homol = await grHomologacion_();
+  // El recurso de la fila (17-12-2026, SQL 243): por su ID (vigente o anterior a la homologación). Solo si la fila NO trae ID, por su
+  // Clave radial (vigente, respetando el espacio, o anterior). Un ID que no existe ya no cae a la clave: con las claves nuevas eso podía
+  // llevar la fila a otro recurso.
+  const recursoDe = f => {
+    const id = val(f, 'codigo'), cl = val(f, 'clave');
+    if (id) {
+      const ant = homol.porId[grCodigo_(id)];
+      return porCodigo[grCodigo_(id)] || (ant ? porCodigo[grCodigo_(ant.id_nuevo)] : null) || null;
+    }
+    if (!cl) return null;
+    const antC = homol.porClave[grClaveExacta_(cl)];
+    return porClave[grClaveExacta_(cl)] || (antC ? porCodigo[grCodigo_(antC.id_nuevo)] : null) || null;
+  };
   const usados = [...new Set(filas.map(recursoDe).filter(Boolean).map(r => r.id))];
   let existentes;
   try { existentes = await grpPersonasDe_(usados); } catch (e) { mostrarToast_('No se pudieron leer las personas actuales: ' + (e.message || e)); return; }
@@ -1931,16 +1961,23 @@ async function leerExcelGestion_(archivo) {
 
   const porCodigo = {};
   state.gr.recursos.forEach(r => { if (r.codigo_ref) porCodigo[grCodigo_(r.codigo_ref)] = r; });
+  const homol = await grHomologacion_();
   const cambios = [], noEncontrados = [], errores = [], vistos = {}, duplicados = [];
   filas.forEach((f, i) => {
     const cod = String(f[hId] || '').trim();
     if (!cod) return;
-    const r = porCodigo[grCodigo_(cod)];
+    // 17-12-2026 (SQL 243): un ID anterior a la homologación se traduce al nuevo, pero la Clave radial de esa planilla (antigua) NO se aplica
+    const ant = porCodigo[grCodigo_(cod)] ? null : homol.porId[grCodigo_(cod)];
+    const r = porCodigo[grCodigo_(cod)] || (ant ? porCodigo[grCodigo_(ant.id_nuevo)] : null);
     if (!r) { noEncontrados.push(cod); return; }
     if (vistos[r.id]) { duplicados.push(cod); return; }
     vistos[r.id] = true;
     const datos = {}, det = [];
+    if (ant && editables.some(h => mapa[h] === 'alias')) {
+      errores.push({ fila: i + 2, codigo: cod, campo: 'Clave radial', msg: 'Planilla con el ID anterior (hoy ' + ant.id_nuevo + ' · ' + ant.clave_nueva + '): la clave del archivo no se aplica' });
+    }
     editables.forEach(h => {
+      if (ant && mapa[h] === 'alias') return;
       const col = GR_COLS.find(c => c.k === mapa[h]);
       const n = grNormalizar_(col, f[h]);
       if (!n.ok) { errores.push({ fila: i + 2, codigo: cod, campo: col.t, msg: n.msg + ': «' + n.v + '»' }); return; }

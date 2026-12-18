@@ -928,7 +928,7 @@ function bloqueRecursoRuta_(r, escenario) {
 function abrirCalendarioDeArea_(area) {
   const areas = state.perfil.perfil === 'Administrador' ? (state.areasCatalogo || []) : (state.misAreasIds || []);
   const igual = areas.find(a => areaClave_(a) === areaClave_(area));
-  if (igual) state.turnosArea = igual;
+  if (igual) { state.turnosArea = igual; state.turnosFiltroSubg = ''; state.turnosFiltroEmpresa = ''; }
   map.closePopup();
   mostrarVista_('turnos');
 }

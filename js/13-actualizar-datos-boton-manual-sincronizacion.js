@@ -102,7 +102,7 @@ async function actualizarDatos_(origen) {
     else if (vista === 'admin') tareas.push(correr(() => cargarSeccionAdmin_(state.adminSeccion || 'resumen')));
     else if (vista === 'patrullajes') tareas.push(correr(() => abrirGestionPatrullajes_()));
     else if (vista === 'prioridad') tareas.push(correr(() => recargarPrioridad_()));
-    else if (vista === 'turnos' && state.turnosArea) tareas.push(correr(() => cargarRecursosTurnos_()));
+    else if (vista === 'turnos') tareas.push(correr(() => cargarRecursosTurnos_()));
     else if (vista === 'tablero') tareas.push(correr(() => abrirTablero_(true)));
     else if (vista === 'gestion') tareas.push(correr(() => abrirGestionRecursos_(true)));
     else if (vista === 'riesgo') tareas.push(correr(() => cargarAccionesRiesgo_()));

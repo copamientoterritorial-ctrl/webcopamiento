@@ -495,7 +495,7 @@ function renderFichaPlanificador_() {
             '<div class="pl-grid">' +
               '<div class="pl-campo full"><label>Tipo de recurso</label><select id="pl-n-tipo"><option value="">— Selecciona —</option>' +
                 tiposN.map(t => '<option value="' + escapeHtml_(t) + '">' + escapeHtml_(aTitulo_(t)) + '</option>').join('') + '</select></div>' +
-              '<div class="pl-campo full"><label>Código (ID, opcional)</label><input id="pl-n-codigo" placeholder="Ej.: BMP-0601"></div>' +
+              '<div class="pl-campo full"><label>Código (ID, opcional)</label><input id="pl-n-codigo" placeholder="Ej.: BMP-FRA-0401"></div>' +
             '</div>' +
             '<div class="pl-aviso info">La comuna, subgerencia y región se completan solas según el área y el punto. El resto de la ficha se completa después de crearlo.</div>'
           : '<div class="pl-aviso info">📍 Haz clic en el mapa donde quedará el nuevo recurso.</div>') +
@@ -686,7 +686,7 @@ function abrirCalendarioDesdePlanificador_() {
   // El selector del calendario usa los nombres de su catálogo / perfil_areas (pueden venir sin tilde).
   const areas = state.perfil.perfil === 'Administrador' ? (state.areasCatalogo || []) : (state.misAreasIds || []);
   const igual = areas.find(a => areaClave_(a) === areaClave_(r.area));
-  if (igual) state.turnosArea = igual;
+  if (igual) { state.turnosArea = igual; state.turnosFiltroSubg = ''; state.turnosFiltroEmpresa = ''; }
   mostrarVista_('turnos');
 }
 

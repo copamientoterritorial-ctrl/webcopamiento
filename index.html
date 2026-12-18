@@ -354,8 +354,10 @@
 
       <div id="turnos-vista-cal">
       <div class="turnos-toolbar">
+        <select id="turnos-subg-select" title="Filtrar por subgerencia: muestra todas sus áreas"><option value="">🏛️ Todas las subgerencias</option></select>
         <select id="turnos-area-select" title="Área de relacionamiento"></select>
         <select id="turnos-sector-select" title="Filtrar por sector del área elegida" disabled><option value="">🧩 Sector: elige un área</option></select>
+        <select id="turnos-empresa-select" title="Filtrar por empresa: sin elegir área, muestra sus recursos en todas tus áreas"><option value="">🏢 Todas las empresas</option></select>
         <select id="turnos-tipo-select" title="Filtrar por tipo de recurso"><option value="">Todos los tipos</option></select>
         <select id="turnos-recurso-select" title="Ir directo a un recurso por su clave radial"><option value="">📻 Todas las claves</option></select>
         <select id="turnos-operativos-select" title="Operativos = ya iniciaron o inician en cualquier día del mes visible (en la vista Semana, de la semana). Sin fecha de inicio cuenta como operativo."><option value="">Todos los recursos</option><option value="op">🟢 Operativos en el mes</option></select>
@@ -376,7 +378,7 @@
         <span class="turnos-pano-wrap" style="position:relative;display:inline-block;">
           <button class="turnos-btn" id="turnos-pdf-pano" title="PDF compacto del mes: todos los recursos en una grilla (turno / libre) + resumen de recursos disponibles por día">🗓️ PDF panorama ▾</button>
           <span class="turnos-pano-menu" id="turnos-pano-menu">
-            <button data-pano="area">📍 Área actual <small>(con los filtros vigentes)</small></button>
+            <button data-pano="area">📍 Lo que estás viendo <small>(con los filtros vigentes)</small></button>
             <button data-pano="todas">🗺️ Todas mis áreas</button>
           </span>
         </span>
@@ -403,6 +405,7 @@
           <select id="seg-subg" title="Subgerencia"></select>
           <select id="seg-area" title="Área"></select>
           <select id="seg-sector" title="Sector del área elegida" disabled><option value="">🧩 Sector: elige un área</option></select>
+          <select id="seg-empresa" title="Filtrar por empresa"><option value="">🏢 Todas las empresas</option></select>
           <select id="seg-estado" title="Estado">
             <option value="">Todos los estados</option>
             <option value="pendiente">🔴 Falta actualizar</option>
@@ -428,6 +431,7 @@
           <select id="sem-subg" title="Subgerencia"></select>
           <select id="sem-area" title="Área"></select>
           <select id="sem-sector" title="Sector del área elegida" disabled><option value="">🧩 Sector: elige un área</option></select>
+          <select id="sem-empresa" title="Filtrar por empresa"><option value="">🏢 Todas las empresas</option></select>
           <div class="sep"></div>
           <div class="turnos-nav">
             <button id="sem-prev" title="Semana anterior">‹</button>
@@ -886,6 +890,7 @@
           <button data-br-tab="implementacion">🪑 Implementación</button>
           <button data-br-tab="inversion">💰 Inversión</button>
           <button data-br-tab="monitores">👷 Monitores</button>
+          <button data-br-tab="mantenedor" title="Cambiar el nombre y los datos base de los bosques, o agregar uno (solo Administrador)">🛠️ Mantenedor</button>
         </div>
       </div>
       <div class="pat-toolbar-right" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -2596,5 +2601,6 @@
 <script src="js/49-usuarios-patrullaje.js"></script>
 <script src="js/50-monitores-bosque.js"></script>
 <script src="js/51-apps-del-sistema.js"></script>
+<script src="js/52-mantenedor-bosques.js"></script>
 </body>
 </html>

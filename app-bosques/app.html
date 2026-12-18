@@ -18,7 +18,7 @@
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { margin:0; height:100%; background:#fff; }
   body { font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; font-size:18px; line-height:1.35; color:var(--txt); overflow:hidden; touch-action:manipulation; }
-  button, input, textarea { font:inherit; color:inherit; }
+  button, input, textarea, select { font:inherit; color:inherit; }
   button { cursor:pointer; touch-action:manipulation; }
   button:focus-visible, input:focus-visible, textarea:focus-visible { outline:4px solid #FACC15; outline-offset:2px; }
   [hidden] { display:none !important; }
@@ -92,8 +92,11 @@
   .paso { display:flex; gap:14px; align-items:flex-start; } .paso i { flex:none; width:44px; height:44px; border-radius:50%; background:var(--v); color:#fff; font:900 22px/44px system-ui; text-align:center; } .paso b { display:block; font-size:20px; }
 
   #login { position:fixed; inset:0; z-index:40; background:linear-gradient(180deg,#14532D,#15803D); overflow-y:auto; padding:calc(24px + env(safe-area-inset-top)) 18px 30px; }
-  #login form { max-width:440px; margin:0 auto; background:#fff; border-radius:24px; padding:22px 20px 24px; display:flex; flex-direction:column; gap:16px; } #login label { font-weight:800; font-size:19px; display:block; margin-bottom:6px; }
+  #login form, #l-reg { max-width:440px; margin:0 auto; background:#fff; border-radius:24px; padding:22px 20px 24px; display:flex; flex-direction:column; gap:16px; } #login label { font-weight:800; font-size:19px; display:block; margin-bottom:6px; }
   #login .logo { text-align:center; color:#fff; margin:2vh 0 18px; } #login .logo img { width:104px; height:104px; border-radius:26px; box-shadow:0 10px 26px rgba(0,0,0,.3); } #login .logo h1 { font-size:29px; margin-top:12px; } #login .logo p { font-size:18px; }
+  #l-ios { max-width:440px; margin:0 auto 14px; } .enlace { border:0; background:none; min-height:48px; font-weight:700; font-size:18px; color:var(--v); text-decoration:underline; }
+  .campos { display:flex; flex-direction:column; gap:16px; } .rot { font-weight:800; font-size:19px; display:block; margin-bottom:6px; } .rot small { display:block; font-weight:500; font-size:15px; color:var(--sub); } select.campo { appearance:auto; }
+  .tallas { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; } .tallas button { min-height:60px; border:3px solid var(--borde); background:#fff; border-radius:14px; font-size:20px; font-weight:800; } .tallas button.on { border-color:var(--v); background:#DCFCE7; color:var(--vo); }
   .clave { position:relative; } .clave .campo { padding-right:96px; } .clave button { position:absolute; right:8px; top:8px; bottom:8px; border:0; background:#E2E8F0; border-radius:11px; padding:0 16px; font-weight:800; font-size:17px; }
 
   #listo { position:fixed; inset:0; z-index:90; background:var(--v); color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px; gap:12px; } #listo i { font-style:normal; font-size:100px; line-height:1; } #listo b { font-size:32px; line-height:1.15; } #listo span { font-size:20px; max-width:420px; }
@@ -109,14 +112,19 @@
 
 <div id="login" hidden>
   <div class="logo"><img src="icon-192.png" alt=""><h1>Monitor de Bosque</h1><p>Bosques recreativos</p></div>
+  <div id="l-ios" class="aviso" hidden></div>
   <form id="l-form" autocomplete="on">
     <div id="l-err" class="aviso mal" role="alert" hidden></div>
+    <div id="l-ok" class="aviso ok" role="status" hidden>✅ Tu cuenta fue aprobada. Entra con tu usuario y tu clave.</div>
     <div><label for="l-usuario">Tu usuario</label><input class="campo" id="l-usuario" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
     <div><label for="l-clave">Tu clave</label><div class="clave"><input class="campo" id="l-clave" name="password" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false"><button type="button" id="l-ver">Ver</button></div></div>
     <button class="bt xl" id="l-btn" type="submit">ENTRAR</button>
     <button class="bt gris" id="l-seguir" type="button" hidden>Ahora no, seguir trabajando</button>
-    <p class="sub" style="text-align:center">¿No tienes usuario o se te olvidó la clave? Pídela a tu Jefe de Área.</p>
+    <button class="bt gris" id="l-crear" type="button" data-a="crearCuenta">📝 CREAR MI CUENTA</button>
+    <button class="enlace" id="l-espera" type="button" data-a="esperaReg" hidden>Ver cómo va mi cuenta nueva</button>
+    <p class="sub" style="text-align:center">¿Se te olvidó la clave? Pídela a tu Jefe de Área.</p>
   </form>
+  <div id="l-reg" hidden></div>
 </div>
 
 <div id="app" hidden>
@@ -147,11 +155,12 @@
  * UNA SOLA CONEXIÓN por cuenta (SQL 239): la cuenta queda tomada por el primer teléfono que entra (`idTelefono`, `conexion`). Se revisa al enviar,
  * DESPUÉS de mandar lo pendiente, para que nada se pierda. La suelta «Salir de mi cuenta» o el Administrador (🔓 Liberar).
  * SIN SEÑAL toda la jornada: visitas, avisos con foto y revisión quedan en el teléfono; las fallas pasajeras se reintentan solas.
+ * CREAR MI CUENTA (SQL 242): el QR de la web abre app.html?registro=1; el Administrador aprueba y la app entra sola. Ver el bloque «Crear mi cuenta».
  * Versión: subir el MISMO número en APP_VERSION, en VERSION de sw-bosques.js y en version.json.
  * ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const DOMINIO_CUENTAS = 'monitores.copamientoterritorial.cl';   // = Edge Function admin-cuentas-monitores
 const CLAVE_SESION = 'sig-bosques-app', BUCKET = 'bosques-fotos', MAX_FOTOS = 5, DIAS = 30;
 // Con señal débil una consulta puede quedar colgada: se corta y cuenta como «sin señal»
@@ -467,6 +476,7 @@ function cerrar() { if (F) history.back(); }
 function quitarPantalla() { if (F && F.fotos) F.fotos.forEach(x => URL.revokeObjectURL(x.url)); F = null; $('pant').innerHTML = ''; cacheDel('borrador'); pintar(); if (S.fuera) actualizar(); else if (S.versionLista) buscarVersion(); }   // xss-ok: datos con esc(); lo marcado es condición o parámetro
 window.addEventListener('popstate', () => {
   if (!F) return;
+  if (F.p === 'registro' && F.paso > 1 && !F.guardado) { history.pushState({ pant: 1 }, ''); F.paso--; F.pintada = ''; guardarReg(); pintarF(); return; }   // vuelve un paso; lo escrito queda guardado
   const enEdicion = F.tocado && !F.guardado && ['visita', 'problema2', 'revision'].includes(F.p);
   if (F.p === 'problema2' && F.urgente == null && !F.fotos.length && !F.obs) { history.pushState({ pant: 1 }, ''); F.p = 'problema1'; F.tocado = false; pintarF(); return; }   // aún no escribe nada: vuelve a elegir qué pasó
   if (enEdicion && !confirm('¿Salir sin guardar?')) { history.pushState({ pant: 1 }, ''); return; }
@@ -527,16 +537,16 @@ const PANT = {
 };
 function telefonos(solo) { return TELEFONOS.filter(x => !solo || solo.includes(x[1])).map(x => '<a class="tel" href="tel:' + esc(x[1]) + '"><span>📞 ' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></a>').join(''); }   // xss-ok: datos con esc(); lo marcado es condición o parámetro
 function pintarF() {
-  const P = PANT[F.p], c0 = document.querySelector('.pant > .cont'), y = c0 && F.pintada === F.p ? c0.scrollTop : 0;
-  let h = '<div class="pant" role="dialog" aria-modal="true"><div class="cab"><button type="button" class="volver" data-a="volver">← Volver</button><h2>' + esc(P.t()) + (F.id_br ? '<small>🌳 ' + esc(bosque(F.id_br).nombre) + '</small>' : '') + '</h2></div>';   // xss-ok: lo marcado es condición; los datos van con esc()
+  const P = PANT[F.p], bt = typeof P.b === 'function' ? P.b() : P.b, c0 = document.querySelector('.pant > .cont'), y = c0 && F.pintada === F.p ? c0.scrollTop : 0;
+  let h = '<div class="pant" role="dialog" aria-modal="true"><div class="cab"><button type="button" class="volver" data-a="volver">← Volver</button><h2>' + esc(P.t()) + (F.id_br ? '<small>🌳 ' + esc(bosque(F.id_br).nombre) + '</small>' : P.sub ? '<small>' + esc(P.sub()) + '</small>' : '') + '</h2></div>';   // xss-ok: lo marcado es condición; los datos van con esc()
   h += '<div class="cont"><div>' + P.h() + '</div></div>';
-  if (P.b) h += '<div class="pie"><div><button type="button" class="bt' + (P.rojo ? ' rojo' : '') + '" id="f-guardar" data-a="guardar">' + esc(P.b) + '</button></div></div>';   // xss-ok: datos con esc(); lo marcado es condición o parámetro
+  if (bt) h += '<div class="pie"><div><button type="button" class="bt' + (P.rojo ? ' rojo' : '') + '" id="f-guardar" data-a="guardar">' + esc(bt) + '</button></div></div>';   // xss-ok: datos con esc(); lo marcado es condición o parámetro
   $('pant').innerHTML = h + '</div>';
   document.querySelector('.pant > .cont').scrollTop = y; F.pintada = F.p;
   if ($('gps')) pintarGps();
 }
 // Si el teléfono cierra la app al abrir la cámara (pasa en equipos con poca memoria), lo escrito se recupera al volver
-const guardarBorrador = () => { if (F && ['visita', 'problema2', 'revision'].includes(F.p)) cacheSet('borrador', Object.assign({}, F, { uid: S.uid, t: Date.now(), fotos: (F.fotos || []).map(f => ({ id: f.id, blob: f.blob, t: f.t })) })); };
+const guardarBorrador = () => { if (F && F.p === 'registro') guardarReg(); else if (F && ['visita', 'problema2', 'revision'].includes(F.p)) cacheSet('borrador', Object.assign({}, F, { uid: S.uid, t: Date.now(), fotos: (F.fotos || []).map(f => ({ id: f.id, blob: f.blob, t: f.t })) })); };
 async function recuperarBorrador() {
   const b = await cacheGet('borrador'); if (!b) return;
   if (b.uid !== S.uid || Date.now() - b.t > 45 * 60000 || !b.id_br) { cacheDel('borrador'); return; }
@@ -569,6 +579,7 @@ const itemsFotos = (tipo, rid, idBr, hora) => (F.fotos || []).map(f => ({ tipo: 
 /* ───────── Guardar ───────── */
 async function guardar() {
   if (F.p === 'ayuda') { guardarLS('bosques-ayuda', '1'); cerrar(); return; }
+  if (F.p === 'registro') { await seguirReg(); return; }
   const ahora = new Date().toISOString(), br = F.id_br;
   const btn = $('f-guardar');
   let items, titulo, detalle = '';
@@ -691,7 +702,7 @@ const ACC = {
   },
   async reintentar(b) { const x = S.cola.find(y => y.n === +b.dataset.n); if (x) { delete x.error; await idb('cola', 'readwrite', s => s.put(x)); ACC.enviarAhora(); } },
   async descartar(b) { if (!confirm('Se borrará este registro del teléfono y no se enviará. ¿Seguro?')) return; await idb('cola', 'readwrite', s => s.delete(+b.dataset.n)); await leerCola(); pintar(); },
-  async instalar() { const e = S.instalar; S.instalar = null; if (e) { e.prompt(); await e.userChoice.catch(() => {}); } pintar(); },
+  async instalar() { const e = S.instalar; S.instalar = null; if (e) { e.prompt(); await e.userChoice.catch(() => {}); } pintar(); if (!$('l-reg').hidden) mostrarRegistro(); },
   pedirClave() { mostrarLogin('', true); },
   /** Botón «Actualizar la app»: envía lo pendiente, trae los datos (bosques, respuestas) e instala la última versión publicada. */
   async actualizarApp() {
@@ -712,19 +723,175 @@ const ACC = {
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled && ACC[b.dataset.a]) ACC[b.dataset.a](b); });
 document.addEventListener('input', e => {
   const k = e.target.dataset && e.target.dataset.k; if (!F || !k) return;
-  F.tocado = true; F[k] = e.target.type === 'number' ? entero(e.target.value) : e.target.value;
+  F.tocado = true; F[k] = e.target.type === 'number' ? entero(e.target.value) : e.target.value; if (k === 'usuario') F.usuarioPropio = true;
   clearTimeout(S.tBorr); S.tBorr = setTimeout(guardarBorrador, 400);
 });
 document.addEventListener('focusin', e => { if (e.target.matches && e.target.matches('.step input')) e.target.select(); });
 $('f-camara').addEventListener('change', e => agregarFotos(e.target));
 $('f-galeria').addEventListener('change', e => agregarFotos(e.target));
 
+/* ───────── Crear mi cuenta desde el QR (SQL 242, 17-12-2026) ─────────
+ * QR = app.html?registro=1. El monitor llena 4 pasos y queda «esperando aprobación»; al aprobarlo el Administrador, la app entra sola.
+ * REG (localStorage bosques-registro) = { llave, datos, estado, usuario, motivo, clave }. La llave identifica a este teléfono ante el servidor.
+ * La clave se guarda aquí SOLO mientras espera (para entrar sola) y se borra al entrar, al rechazarse o si ya no sirve.
+ * En un navegador que no comparte sus datos con la app instalada (Safari de iPhone, visor de un lector de QR) NO entra sola: la cuenta
+ * quedaría tomada por ese navegador y la app instalada no podría abrirla. */
+const CLAVE_REG = 'bosques-registro';
+const TALLAS = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'];   // = CHECK del SQL 237 / 242
+const esIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const navegadorSuelto = () => (esIphone() && !navigator.standalone) || /; wv\)/.test(navigator.userAgent);
+const leerReg = () => { try { return JSON.parse(leerLS(CLAVE_REG) || 'null'); } catch (e) { return null; } };
+const ponerReg = r => guardarLS(CLAVE_REG, r ? JSON.stringify(r) : '');
+const soloLetras = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+const limpio = t => String(t || '').replace(/\s+/g, ' ').trim();
+function rutTxt(s) {   // 12345678k → 12.345.678-K · '' si está mal escrito
+  const t = String(s || '').toUpperCase().replace(/[^0-9K]/g, ''), c = t.slice(0, -1), dv = t.slice(-1);
+  if (!/^\d{6,8}$/.test(c)) return '';
+  let suma = 0, m = 2; for (let i = c.length - 1; i >= 0; i--) { suma += +c[i] * m; m = m === 7 ? 2 : m + 1; }
+  const r = 11 - suma % 11; return dv === (r === 11 ? '0' : r === 10 ? 'K' : String(r)) ? c.replace(/\B(?=(\d{3})+$)/g, '.') + '-' + dv : '';
+}
+const celular = s => { const d = String(s || '').replace(/\D/g, '').slice(-9); return /^9\d{8}$/.test(d) ? d : ''; };
+const llaveNueva = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+async function abrirRegistro() {
+  if ((leerReg() || {}).estado === 'pendiente') { await revisarReg(); if ((leerReg() || {}).estado !== 'pendiente') return; }   // ¿la aprobaron recién? Entonces no hay nada que corregir
+  espera('Abriendo…');
+  try { if (!S.cat) S.cat = await llamar('br_registro_catalogo'); }
+  catch (e) { espera(''); alert(esSinSenal(e) ? 'Para crear tu cuenta necesitas señal de internet. Intenta de nuevo.' : 'No se pudo abrir el registro: ' + (e.message || '')); return; }
+  espera('');
+  const R = leerReg() || {}, d = R.datos || {};
+  abrir(Object.assign({ nombres: '', apellido_paterno: '', apellido_materno: '', rut: '', telefono: '', talla: '', area: null, bosques: [], sector: '', empresa: '', inicio: hoyISO(), usuario: '' }, d, { p: 'registro', paso: 1, clave: '', clave2: '' }));
+}
+function guardarReg() {   // lo escrito no se pierde si cierra la app (la clave no se guarda hasta enviar)
+  const R = leerReg() || {}, d = {}; ['nombres', 'apellido_paterno', 'apellido_materno', 'rut', 'telefono', 'talla', 'area', 'bosques', 'sector', 'empresa', 'inicio', 'usuario', 'usuarioPropio'].forEach(k => { d[k] = F[k]; });
+  R.datos = d; R.llave = R.llave || llaveNueva(); ponerReg(R);
+}
+const cEntrada = (k, txt, op) => '<div><label class="rot" for="r-' + esc(k) + '">' + esc(txt) + '</label><input class="campo" id="r-' + esc(k) + '" data-k="' + esc(k) + '" value="' + esc(F[k] || '') + '" ' + op + '></div>';   // xss-ok: op es texto fijo del código
+const cLista = (k, txt, ops, nota) => '<div><label class="rot" for="r-' + esc(k) + '">' + esc(txt) + (nota ? '<small>' + esc(nota) + '</small>' : '') + '</label><select class="campo" id="r-' + esc(k) + '" data-k="' + esc(k) + '">' + ops.map(o => '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(F[k] ?? '') ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select></div>';   // xss-ok: cada opción va con esc()
+const NOMBRE_OP = 'autocapitalize="words" autocorrect="off" spellcheck="false" maxlength="60" ';
+const elegido = (on, a, id, t, s) => '<button type="button" class="bosque' + (on ? ' on' : '') + '" data-a="' + esc(a) + '" data-id="' + esc(id) + '" aria-pressed="' + (on ? 'true' : 'false') + '"><i>' + (on ? '✓' : '') + '</i><span><b>' + esc(t) + '</b>' + (s ? '<small>' + esc(s) + '</small>' : '') + '</span></button>';   // xss-ok: lo marcado es condición; los datos van con esc()
+const areaReg = () => S.cat.areas.find(a => a.id === F.area), bosquesReg = () => S.cat.bosques.filter(b => b.area === F.area);
+const PASOS_REG = [null,
+  { t: '¿Quién eres?', h: () => '<div class="card campos">' +
+      cEntrada('nombres', 'Nombre', NOMBRE_OP + 'autocomplete="given-name"') + cEntrada('apellido_paterno', 'Apellido paterno', NOMBRE_OP + 'autocomplete="family-name"') + cEntrada('apellido_materno', 'Apellido materno', NOMBRE_OP + 'autocomplete="off"') +   // xss-ok: cEntrada() escapa por dentro
+      cEntrada('rut', 'RUT', 'autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14" placeholder="12.345.678-9"') + cEntrada('telefono', 'Celular', 'type="tel" inputmode="tel" autocomplete="tel-national" maxlength="16" placeholder="9 1234 5678"') + '</div>' +   // xss-ok: cEntrada() escapa por dentro
+      '<div class="card"><div class="preg">👕 Talla de polera</div><div class="tallas">' + TALLAS.map(t => '<button type="button" data-a="regTalla" data-t="' + esc(t) + '" class="' + (F.talla === t ? 'on' : '') + '">' + esc(t) + '</button>').join('') + '</div></div>' },   // xss-ok: lo marcado es condición; la talla va con esc()
+  { t: '¿Dónde trabajas?', h: () => {
+    const bs = bosquesReg(), sec = S.cat.sectores.filter(s => s.area === F.area), suyas = S.cat.empresas.filter(e => e.areas.includes(F.area)), emps = suyas.length ? suyas : S.cat.empresas;
+    if (!F.area) return '<div class="preg" style="margin:0">Elige tu Área de Relacionamiento</div>' + S.cat.areas.map(a => elegido(false, 'regArea', a.id, a.nombre, plural(S.cat.bosques.filter(b => b.area === a.id).length, 'bosque', 'bosques'))).join('');   // xss-ok: elegido() escapa por dentro
+    let h = '<div class="turno"><span>Tu Área de Relacionamiento</span><b>' + esc(areaReg().nombre) + '</b><button type="button" class="bt gris" data-a="regCambiarArea" style="min-height:52px;font-size:17px;margin-top:10px">Cambiar de área</button></div>';
+    h += '<div class="preg" style="margin:6px 0 0">¿En qué bosques trabajas?<small>Puedes marcar más de uno.</small></div>' + bs.map(b => elegido(F.bosques.includes(b.id), 'regBosque', b.id, b.nombre, b.comuna)).join('');   // xss-ok: elegido() escapa por dentro
+    if (!F.bosques.length) return h;
+    return h + '<div class="card campos">' + cLista('sector', 'Sector', [['', 'No sé']].concat(sec.map(s => [s.id, s.nombre])), 'Viene puesto según tu bosque. Si no sabes, déjalo así.') +   // xss-ok: cLista() escapa por dentro
+      cLista('empresa', 'Empresa donde trabajas', [['', 'No sé']].concat(emps.map(e => [e.nombre, e.nombre]))) + cEntrada('inicio', '¿Qué día empiezas o empezaste?', 'type="date"') + '</div>';   // xss-ok: cLista() y cEntrada() escapan por dentro
+  } },
+  { t: 'Tu usuario y tu clave', h: () => '<div class="card campos">' + cEntrada('usuario', 'Tu usuario', 'autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40" style="text-transform:uppercase;font-weight:800"') +   // xss-ok: cEntrada() escapa por dentro
+      '<p class="sub" style="margin-top:-6px">Con este nombre entrarás a la app. Puedes dejarlo así.</p>' +
+      cEntrada('clave', 'Inventa una clave', 'type="' + (F.ver ? 'text' : 'password') + '" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="60"') +   // xss-ok: lo marcado es condición
+      cEntrada('clave2', 'Escribe la clave otra vez', 'type="' + (F.ver ? 'text' : 'password') + '" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="60"') +   // xss-ok: lo marcado es condición
+      '<button type="button" class="bt gris" data-a="regVer">' + (F.ver ? '🙈 Tapar la clave' : '👁️ Ver la clave') + '</button></div><div class="aviso">🔑 Mínimo 6 letras o números. Anótala: la necesitas para entrar.</div>' },   // xss-ok: lo marcado es condición
+  { t: 'Revisa tus datos', h: () => {
+    const sec = S.cat.sectores.find(s => s.area === F.area && String(s.id) === String(F.sector));
+    const filas = [['Nombre', limpio([F.nombres, F.apellido_paterno, F.apellido_materno].join(' '))], ['RUT', rutTxt(F.rut)], ['Celular', celular(F.telefono)], ['Talla de polera', F.talla], ['Área', areaReg().nombre],
+      ['Bosques', F.bosques.map(id => (S.cat.bosques.find(b => b.id === id) || {}).nombre).join(', ')], ['Sector', sec ? sec.nombre : 'No sé'], ['Empresa', F.empresa || 'No sé'], ['Empieza', F.inicio ? F.inicio.split('-').reverse().join('-') : '—'], ['Usuario', F.usuario.toUpperCase()]];
+    return '<div class="card">' + filas.map(f => '<div class="dato"><span>' + esc(f[0]) + '</span><b>' + esc(f[1]) + '</b></div>').join('') + '</div><div class="aviso">Al enviar, el Administrador revisa tus datos y activa tu cuenta.</div>';   // xss-ok: cada dato va con esc()
+  } }];
+/** Revisa el paso antes de seguir. Devuelve qué falta ('' = está bien). */
+function faltaReg() {
+  if (F.paso === 1) {
+    if (limpio(F.nombres).length < 2) return 'Escribe tu nombre.';
+    if (limpio(F.apellido_paterno).length < 2) return 'Escribe tu apellido paterno.';
+    if (!rutTxt(F.rut)) return 'El RUT no está bien escrito. Revísalo.';
+    if (!celular(F.telefono)) return 'Escribe tu celular con 9 números. Ejemplo: 9 1234 5678.';
+    if (!F.talla) return 'Elige tu talla de polera.';
+    if (!limpio(F.apellido_materno) && !confirm('No escribiste tu apellido materno.\n\n¿Seguir sin él?')) return '-';
+  } else if (F.paso === 2) { if (!F.area) return 'Toca tu Área de Relacionamiento.'; if (!F.bosques.length) return 'Marca al menos un bosque.'; }
+  else if (F.paso === 3) {
+    if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(F.usuario.trim().toLowerCase())) return 'El usuario debe tener 3 o más letras o números, sin espacios ni tildes.';
+    if (F.clave.length < 6) return 'La clave debe tener al menos 6 letras o números.';
+    if (F.clave !== F.clave2) return 'Las dos claves no son iguales. Escríbelas otra vez.';
+  }
+  return '';
+}
+async function seguirReg() {
+  const m = faltaReg(); if (m) { if (m !== '-') alert(m); return; }
+  if (F.paso < 4) {
+    F.paso++;
+    if (F.paso === 3 && !F.usuarioPropio) F.usuario = (soloLetras(F.nombres).slice(0, 1) + soloLetras(F.apellido_paterno)).slice(0, 38);
+    F.pintada = ''; guardarReg(); pintarF(); return;
+  }
+  espera('Enviando…');
+  try {
+    const R = leerReg() || {}; R.llave = R.llave || llaveNueva();
+    const r = await llamar('br_registro_solicitar', { p: { llave: R.llave, nombres: limpio(F.nombres), apellido_paterno: limpio(F.apellido_paterno), apellido_materno: limpio(F.apellido_materno), rut: rutTxt(F.rut), telefono: celular(F.telefono), talla_polera: F.talla,
+      usuario: F.usuario.trim().toLowerCase(), clave: F.clave, id_area: F.area, id_sector: F.sector || null, empresa: F.empresa, fecha_inicio: F.inicio, bosques: F.bosques, dispositivo: navigator.userAgent.slice(0, 200) } });
+    const clave = F.clave; guardarReg();
+    ponerReg(Object.assign(leerReg(), { llave: R.llave, estado: 'pendiente', usuario: r.usuario, motivo: '', clave: navegadorSuelto() ? '' : clave }));
+    espera(''); F.guardado = true; cerrar(); mostrarRegistro(); listo('¡Datos enviados!', 'Ahora espera la aprobación.');
+  } catch (e) { espera(''); alert(esSinSenal(e) ? 'No hay señal. Tus datos no se pierden: intenta de nuevo cuando tengas.' : e.message || 'No se pudo enviar.'); }
+}
+/** Pantalla mientras se espera al Administrador (en el lugar del formulario de entrada). */
+function mostrarRegistro() {
+  const R = leerReg(); if (!R || !R.estado) { verCaja(false); return; }
+  const nom = primerNombre(R.datos && R.datos.nombres);
+  const usu = '<div class="aviso ok" style="text-align:center">Tu usuario es<br><b style="font-size:28px">' + esc(String(R.usuario || '').toUpperCase()) + '</b></div>';
+  let h;
+  if (R.estado === 'rechazada') h = '<div class="hola">Falta corregir algo</div><div class="aviso mal">' + esc(R.motivo || 'El Administrador no aprobó tus datos. Habla con tu Jefe de Área.') + '</div><button type="button" class="bt xl" data-a="crearCuenta">CORREGIR Y ENVIAR</button>';
+  else if (R.estado === 'aprobada') h = '<div class="hola">✅ ¡Tu cuenta está lista!</div>' + usu + (esIphone() ? '<p>1. Toca <b>Compartir</b> y luego <b>Agregar a inicio</b>.<br>2. Abre la app desde tu pantalla.<br>3. Entra con tu usuario y tu clave.</p>' : '<p>Abre la app desde tu pantalla y entra con tu usuario y tu clave.</p>') + '<button type="button" class="bt gris" data-a="tengoCuenta">Entrar aquí mismo</button>';   // xss-ok: usu lleva esc()
+  else h = '<div style="text-align:center;font-size:64px;line-height:1">⏳</div><div class="hola" style="text-align:center">' + esc(nom ? nom + ', falta la aprobación' : 'Falta la aprobación') + '</div><p>El Administrador está revisando tus datos. ' + (navegadorSuelto() ? 'Vuelve a abrir esta página más tarde.' : 'Cuando los apruebe, la app se abre sola.') + '</p>' + usu +   // xss-ok: usu lleva esc(); lo marcado es condición
+    '<button type="button" class="bt" data-a="revisarReg">REVISAR AHORA</button>' + (S.instalar ? '<button type="button" class="bt azul" data-a="instalar">📲 Poner la app en mi pantalla</button>' : '') + '<button type="button" class="bt gris" data-a="crearCuenta">✏️ Corregir mis datos</button>';
+  $('l-reg').innerHTML = h + '<button type="button" class="enlace" data-a="tengoCuenta">Ya tengo usuario y clave</button>';   // xss-ok: h armado aquí con esc()
+  verCaja(true);
+}
+const verCaja = reg => { $('l-reg').hidden = !reg; $('l-form').hidden = reg; };
+async function revisarReg(aviso) {
+  const R = leerReg(); if (!R || R.estado !== 'pendiente' || S.uid || F || S.revReg || $('login').hidden) return;
+  S.revReg = true;
+  try {
+    const r = await llamar('br_registro_estado', { p_llave: R.llave }), act = leerReg() || R;
+    if (r.estado === 'pendiente') { if (aviso) alert('Todavía no la aprueban. Si es urgente, habla con tu Jefe de Área.'); return; }
+    if (r.estado === 'aprobada') {
+      if (R.clave) {
+        espera('¡Cuenta aprobada! Entrando…');
+        try { await entrar(r.usuario, R.clave); return; }
+        catch (e) { espera(''); if (esSinSenal(e)) return; }   // señal débil: se intenta otra vez en la próxima revisión
+        ponerReg(null); mostrarLogin(''); $('l-usuario').value = String(r.usuario || '').toUpperCase(); $('l-ok').hidden = false; return;
+      }
+      ponerReg(Object.assign(act, { estado: 'aprobada', usuario: r.usuario })); guardarLS('bosques-usuario', r.usuario);
+    } else if (r.estado === 'rechazada') ponerReg(Object.assign(act, { estado: 'rechazada', motivo: r.motivo || '', clave: '' }));
+    else { ponerReg(Object.assign(act, { estado: '', clave: '' })); mostrarLogin(''); return; }   // ya no existe: puede crearla otra vez
+    mostrarRegistro();
+  } catch (e) { if (aviso) alert(esSinSenal(e) ? 'No hay señal de internet. Intenta de nuevo.' : 'No se pudo revisar: ' + (e.message || '')); }
+  finally { S.revReg = false; }
+}
+Object.assign(ACC, {
+  crearCuenta() { abrirRegistro(); },
+  tengoCuenta() { verCaja(false); $('l-crear').hidden = true; $('l-espera').hidden = false; $('l-usuario').focus(); },
+  esperaReg() { mostrarRegistro(); revisarReg(); },
+  revisarReg() { revisarReg(true); },
+  regTalla(b) { F.talla = b.dataset.t; guardarReg(); pintarF(); },
+  regArea(b) { F.area = +b.dataset.id; F.bosques = []; F.sector = ''; F.empresa = ''; F.pintada = ''; guardarReg(); pintarF(); },
+  regCambiarArea() { F.area = null; F.bosques = []; F.sector = ''; F.empresa = ''; F.pintada = ''; guardarReg(); pintarF(); },
+  regBosque(b) {
+    const id = b.dataset.id, i = F.bosques.indexOf(id), antes = F.bosques[0]; if (i >= 0) F.bosques.splice(i, 1); else F.bosques.push(id);
+    if (F.bosques[0] !== antes) { const x = S.cat.bosques.find(y => y.id === F.bosques[0]); F.sector = x && S.cat.sectores.some(s => s.area === F.area && s.id === x.sector) ? x.sector : ''; }   // el sector lo pone el primer bosque
+    guardarReg(); pintarF();
+  },
+  regVer() { F.ver = !F.ver; pintarF(); },
+});
+PANT.registro = { t: () => PASOS_REG[F.paso].t, b: () => F.paso === 4 ? 'ENVIAR' : F.paso === 2 && !F.area ? '' : 'SEGUIR', sub: () => 'Paso ' + F.paso + ' de 4', h: () => PASOS_REG[F.paso].h() };
+setInterval(() => { if (document.visibilityState === 'visible') revisarReg(); }, 20000);
+
 /* ───────── Sesión ───────── */
 function mostrarLogin(msg, puedeVolver) {   // puedeVolver: la sesión se perdió, pero la persona puede seguir anotando
   $('l-seguir').hidden = !puedeVolver;
   espera(''); if (F) quitarPantalla(); $('app').hidden = true; $('login').hidden = false;
   $('l-usuario').value = leerLS('bosques-usuario').toUpperCase(); $('l-clave').value = '';
-  $('l-err').hidden = !msg; $('l-err').textContent = msg || '';
+  $('l-err').hidden = !msg; $('l-err').textContent = msg || ''; $('l-ok').hidden = true;
+  const R = leerReg() || {}; $('l-crear').hidden = !!puedeVolver || !!R.estado; $('l-espera').hidden = !!puedeVolver || !R.estado;
+  if (R.estado && !puedeVolver && !msg) mostrarRegistro(); else verCaja(false);   // con una solicitud enviada, lo primero que se ve es cómo va
+  const suelto = navegadorSuelto() && !R.estado && !puedeVolver; $('l-ios').hidden = !suelto;
+  if (suelto) $('l-ios').innerHTML = esIphone() ? '📲 <b>Primero pon la app en tu pantalla:</b> toca <b>Compartir</b> y luego <b>Agregar a inicio</b>. Ábrela desde ahí y sigue.' : '🌐 <b>Abre esta página en Chrome:</b> toca los tres puntos ⋮ y luego <b>Abrir en Chrome</b>.';   // xss-ok: textos fijos
 }
 async function salir(msg) {
   S.salidaPropia = true;
@@ -762,17 +929,22 @@ async function revisarSinSenal() {
 }
 $('l-seguir').onclick = () => { $('login').hidden = true; $('app').hidden = false; pintar(); };
 $('l-ver').onclick = () => { const c = $('l-clave'), v = c.type === 'password'; c.type = v ? 'text' : 'password'; $('l-ver').textContent = v ? 'Tapar' : 'Ver'; };
+/** Ingreso con usuario y clave (formulario, o sola al aprobarse la cuenta). Lanza el error para que quien llama lo explique. */
+async function entrar(u, clave) {
+  const { data, error } = await sb.auth.signInWithPassword({ email: u.includes('@') ? u : u + '@' + DOMINIO_CUENTAS, password: clave });
+  if (error) throw error;
+  const motivo = await conexion('br_app_tomar_sesion');   // una sola conexión por cuenta
+  if (motivo) { S.salidaPropia = true; await sb.auth.signOut({ scope: 'local' }).catch(() => {}); S.salidaPropia = false; throw new Error('conexion:' + motivo); }
+  ponerReg(null); if (location.search) history.replaceState(null, '', 'app.html');
+  guardarLS('bosques-usuario', u); espera(''); await mostrarApp(data.user.id);
+}
 $('l-form').addEventListener('submit', async e => {
   e.preventDefault();
   const u = $('l-usuario').value.trim().toLowerCase(), clave = $('l-clave').value, err = t => { $('l-err').hidden = false; $('l-err').textContent = t; };
   if (!u || !clave) { err('Escribe tu usuario y tu clave.'); return; }
   $('l-btn').disabled = true; espera('Entrando…');
   try {
-    const { data, error } = await sb.auth.signInWithPassword({ email: u.includes('@') ? u : u + '@' + DOMINIO_CUENTAS, password: clave });
-    if (error) throw error;
-    const motivo = await conexion('br_app_tomar_sesion');   // una sola conexión por cuenta
-    if (motivo) { S.salidaPropia = true; await sb.auth.signOut({ scope: 'local' }).catch(() => {}); S.salidaPropia = false; throw new Error('conexion:' + motivo); }
-    guardarLS('bosques-usuario', u); espera(''); await mostrarApp(data.user.id);
+    await entrar(u, clave);
   } catch (x) {
     espera('');
     const mot = /^conexion:(\w+)/.exec(x.message || '');
@@ -804,8 +976,8 @@ async function buscarVersion() {
 /* ───────── Arranque ───────── */
 window.addEventListener('online', () => { S.senal = true; pintar(); actualizar(); buscarVersion(); });
 window.addEventListener('offline', () => pintar());
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { pintar(); actualizar(); buscarVersion(); } });
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.instalar = e; pintar(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { pintar(); actualizar(); revisarReg(); buscarVersion(); } });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.instalar = e; pintar(); if (!$('l-reg').hidden) mostrarRegistro(); });
 setInterval(() => { if (document.visibilityState === 'visible' && S.uid && (S.cola.some(x => !x.error) || !S.senal || !((S.ctx && S.ctx.bosques) || []).length)) actualizar(); }, 60000);
 setInterval(() => { if (document.visibilityState === 'visible' && S.uid) actualizar(); }, 5 * 60000);   // datos al día y una sola conexión
 setInterval(buscarVersion, 15 * 60000);
@@ -813,7 +985,11 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw-bosques.j
 (async () => {
   let uid = ''; try { uid = (JSON.parse(leerLS(CLAVE_SESION) || '{}').user || {}).id || ''; } catch (e) { /* sesión ilegible: se pide de nuevo */ }
   uid = uid || leerLS('bosques-uid');
-  if (uid) await mostrarApp(uid); else mostrarLogin('');
+  if (uid) await mostrarApp(uid);
+  else {
+    mostrarLogin(''); const R = leerReg() || {};
+    if (R.estado) revisarReg(); else if (/[?&]registro=1/.test(location.search) && !navegadorSuelto()) abrirRegistro();   // viene del QR
+  }
   buscarVersion();
 })();
 </script>

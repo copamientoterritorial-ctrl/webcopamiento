@@ -335,6 +335,9 @@ path.ameba-n5 { animation: amebaLatido5 1.3s ease-in-out infinite; }
 .tt-bar i{display:block;height:100%;border-radius:99px;}
 .tt-na{color:var(--text-tertiary);}
 .turnos-tabla thead .col-rec{z-index:4;}
+/* Sin un área elegida (subgerencia / empresa): título por área */
+.turnos-fila-area td{background:var(--cobalt-soft) !important;color:var(--cobalt-dark);font-size:11.5px;font-weight:800;padding:5px 8px;}
+.turnos-fila-area small{font-weight:700;opacity:.7;}
 .turnos-tabla tfoot .col-rec{z-index:4;background:var(--bg-light);text-align:left;padding:6px 10px;}
 .turnos-tabla .col-total{text-align:center;min-width:48px;font-weight:800;border-left:1px solid var(--border);color:var(--text-secondary);}
 .turnos-dia-th{padding:5px 1px;text-align:center;min-width:32px;cursor:pointer;user-select:none;}

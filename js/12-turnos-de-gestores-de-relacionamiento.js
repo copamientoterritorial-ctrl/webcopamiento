@@ -897,6 +897,9 @@ state.turnosData = state.turnosData || {};   // { 'recursoId|YYYY-MM-DD': true }
 state.turnosFiltroTipo = state.turnosFiltroTipo || '';
 state.turnosBusqueda = state.turnosBusqueda || '';
 state.turnosFiltroSector = state.turnosFiltroSector || '';   // 🧩 sector del área (12-12-2026)
+state.turnosFiltroSubg = state.turnosFiltroSubg || '';         // 🏛️ subgerencia (17-12-2026)
+state.turnosFiltroEmpresa = state.turnosFiltroEmpresa || '';   // 🏢 empresa (17-12-2026): clave turnosEmpresaClave_
+state.turnosTodos = state.turnosTodos || [];                   // recursos de TODAS las áreas del usuario (de aquí salen las opciones y el alcance)
 
 /* ── 🧩 FILTRO POR SECTOR (12-12-2026, pedido del usuario) ──
  * El sector del recurso viene en recursos_disponibles_area_geojson (id_sector + sector de referencia_recursos; desde los SQL 158 / 179 el texto y el
@@ -942,6 +945,73 @@ function turnosSectorTxt_(recs, clave) {
   if (!clave) return '';
   const r = (recs || []).find(x => turnosSectorClave_(x) === clave);
   return r ? turnosSectorEtq_(r) : '';
+}
+
+/* ── 🏢 EMPRESA y 🏛️ SUBGERENCIA (17-12-2026, pedido del usuario) ──
+ * Definen el ALCANCE del calendario junto con el área: con una subgerencia o una empresa elegida ya no hace falta elegir área (se ven todas
+ * las del usuario que calzan, separadas por área). La empresa también filtra 📊 Seguimiento y 🗓️ Semana por tipo (la subgerencia ya estaba). */
+function turnosEmpresaClave_(r) { return areaClave_(r && r.empresa) || 'SIN'; }
+function turnosEmpresaEtq_(r) { return String((r && r.empresa) || '').trim() || 'Sin empresa'; }
+/** Llena un <select> de empresas con las de `recs` (con su cantidad). Devuelve el valor vigente ('' si la elegida no está en `recs`). */
+function turnosPoblarEmpresa_(selId, recs, valor) {
+  const sel = document.getElementById(selId);
+  if (!sel) return '';
+  const m = new Map();
+  (recs || []).forEach(r => {
+    const k = turnosEmpresaClave_(r);
+    if (!m.has(k)) m.set(k, { k, etq: turnosEmpresaEtq_(r), n: 0 });
+    m.get(k).n++;
+  });
+  m.forEach(o => { o.txt = o.etq + ' (' + o.n + ')'; });
+  const ops = [...m.values()].sort((a, b) => (a.k === 'SIN') - (b.k === 'SIN') || a.etq.localeCompare(b.etq, 'es'));
+  const v = ops.some(o => o.k === valor) ? valor : '';
+  const nEmp = ops.filter(o => o.k !== 'SIN').length;
+  sel.innerHTML = '<option value="">🏢 Todas las empresas (' + Number(nEmp) + ')</option>' +
+    ops.map(({ k, txt }) => '<option value="' + escapeHtml_(k) + '">' + escapeHtml_(txt) + '</option>').join('');
+  sel.value = v;
+  sel.style.display = esSupervisor_() ? 'none' : '';   // el Supervisor EESS solo ve los de su empresa
+  return v;
+}
+function turnosEmpresaTxt_(recs, clave) {
+  const r = clave && (recs || []).find(x => turnosEmpresaClave_(x) === clave);
+  return r ? turnosEmpresaEtq_(r) : '';
+}
+/** Selectores Subgerencia / Área / Empresa del Calendario según lo elegido; descarta lo que ya no calza (manda el área sobre la subgerencia). */
+function turnosPoblarAlcance_() {
+  const todos = state.turnosTodos, k = areaClave_(state.turnosArea);
+  const subgs = [...new Set(todos.map(r => r.subgerencia).filter(Boolean))].sort();
+  const enSubg = s => new Set(todos.filter(r => r.subgerencia === s).map(r => areaClave_(r.area)));
+  if (!subgs.includes(state.turnosFiltroSubg) || (k && !enSubg(state.turnosFiltroSubg).has(k))) state.turnosFiltroSubg = '';
+  const s = state.turnosFiltroSubg;
+  const selS = document.getElementById('turnos-subg-select');
+  selS.innerHTML = '<option value="">🏛️ Todas las subgerencias</option>' + subgs.map(x => [x, aTitulo_(x)]).map(([v, txt]) => '<option value="' + escapeHtml_(v) + '">Subgerencia ' + escapeHtml_(txt) + '</option>').join('');
+  selS.value = s;
+  selS.style.display = subgs.length > 1 ? '' : 'none';   // con una sola subgerencia no hay qué elegir
+  const enS = state.turnosTodos.filter(r => (!s || r.subgerencia === s) && (!k || areaClave_(r.area) === k));
+  state.turnosFiltroEmpresa = turnosPoblarEmpresa_('turnos-empresa-select', enS, state.turnosFiltroEmpresa);
+  const claves = s ? enSubg(s) : null;
+  const areas = turnosMisAreas_().filter(a => !claves || claves.has(areaClave_(a))).sort((a, b) => String(a).localeCompare(String(b), 'es'));
+  const selA = document.getElementById('turnos-area-select');
+  const sinArea = s || state.turnosFiltroEmpresa ? '🧭 Todas las áreas' : '— Selecciona un área —';
+  selA.innerHTML = '<option value="">' + escapeHtml_(sinArea) + '</option>' + areas.map(x => [x]).map(([v]) => '<option value="' + escapeHtml_(v) + '">' + escapeHtml_(v) + '</option>').join('');
+  selA.value = state.turnosArea || '';
+}
+/** Recursos del alcance elegido ([] si no se eligió área, subgerencia ni empresa). */
+function turnosRecursosAlcance_() {
+  const k = areaClave_(state.turnosArea), s = state.turnosFiltroSubg, e = state.turnosFiltroEmpresa;
+  if (!k && !s && !e) return [];
+  return state.turnosTodos.filter(r => (!k || areaClave_(r.area) === k) && (!s || r.subgerencia === s) && (!e || turnosEmpresaClave_(r) === e));
+}
+/** Texto del alcance para los PDF: área, o subgerencia / todas, + sector y empresa. */
+function turnosAlcanceTxt_() {
+  const sec = turnosSectorTxt_(state.turnosRecursos, state.turnosFiltroSector), emp = turnosEmpresaTxt_(state.turnosTodos, state.turnosFiltroEmpresa);
+  return (state.turnosArea ? 'Área ' + state.turnosArea : state.turnosFiltroSubg ? 'Subgerencia ' + state.turnosFiltroSubg : tgEsAdmin_() ? 'Todas las áreas' : 'Mis áreas') +
+    (sec ? ' · Sector ' + sec : '') + (emp ? ' · Empresa ' + emp : '');
+}
+/** Parte del nombre de archivo de los PDF según el alcance. */
+function turnosAlcanceArchivo_() {
+  const emp = turnosEmpresaTxt_(state.turnosTodos, state.turnosFiltroEmpresa);
+  return normalizarTextoTurnos_((state.turnosArea || state.turnosFiltroSubg || 'areas') + (emp ? ' ' + emp : '')).toUpperCase().replace(/[^\w.-]+/g, '_');
 }
 
 /* ── 🧭 ÁREAS QUE VE CADA PERFIL en 📅 Turnos y 👥 Turnos de Gestores (12-12-2026, pedido del usuario) ──
@@ -1083,11 +1153,10 @@ async function abrirCalendarioTurnos_() {
     iniciarListenersTurnos_();
   }
   actualizarControlesTurnos_();
-  if (state.turnosArea) await cargarRecursosTurnos_();
+  if (areas.length) await cargarRecursosTurnos_();   // también sin área: llena Subgerencia y Empresa
   else {
     turnosPoblarSector_('turnos-sector-select', [], '', false);
-    document.getElementById('turnos-grid').innerHTML = '<div class="turnos-vacio">' + (areas.length ? 'Selecciona un área para ver y planificar sus recursos.'
-      : 'Tu perfil no tiene áreas de relacionamiento asignadas. Pide al Administrador que te asigne tu área (Administración › Usuarios).') + '</div>';
+    document.getElementById('turnos-grid').innerHTML = '<div class="turnos-vacio">Tu perfil no tiene áreas de relacionamiento asignadas. Pide al Administrador que te asigne tu área (Administración › Usuarios).</div>';
     renderKpisTurnos_();
   }
 }
@@ -1098,13 +1167,20 @@ function iniciarListenersTurnos_() {
   sel.addEventListener('change', () => {
     state.turnosArea = sel.value || null;
     state.turnosFiltroTipo = ''; state.turnosFiltroRecurso = ''; state.turnosFiltroSector = ''; document.getElementById('turnos-tipo-select').value = '';
-    if (state.turnosArea) cargarRecursosTurnos_();
-    else {
-      state.turnosRecursos = []; state.turnosData = {};
-      turnosPoblarSector_('turnos-sector-select', [], '', false);
-      document.getElementById('turnos-grid').innerHTML = '<div class="turnos-vacio">Selecciona un área para ver y planificar sus recursos.</div>';
-      renderKpisTurnos_();
-    }
+    turnosPoblarAlcance_();
+    cargarRecursosTurnos_();
+  });
+  // 🏛️ Subgerencia y 🏢 Empresa (17-12-2026): cambian el alcance, así que vuelven a leer los turnos
+  document.getElementById('turnos-subg-select').addEventListener('change', (e) => {
+    const s = state.turnosFiltroSubg = e.target.value, k = areaClave_(state.turnosArea);
+    if (s && k && !state.turnosTodos.some(r => r.subgerencia === s && areaClave_(r.area) === k)) { state.turnosArea = null; state.turnosFiltroSector = ''; }   // el área elegida es de la otra subgerencia
+    turnosPoblarAlcance_();
+    cargarRecursosTurnos_();
+  });
+  document.getElementById('turnos-empresa-select').addEventListener('change', (e) => {
+    state.turnosFiltroEmpresa = e.target.value;
+    turnosPoblarAlcance_();
+    cargarRecursosTurnos_();
   });
   document.getElementById('turnos-tipo-select').addEventListener('change', (e) => {
     state.turnosFiltroTipo = e.target.value;
@@ -1254,39 +1330,39 @@ function poblarClavesTurnos_() {
       escapeHtml_((claveIdRecurso_(r) || 'Sin clave') + (tipo ? '' : ' · ' + aTitulo_(r.tipo_recurso || ''))) + '</option>').join('');
 }
 
+let turnosCarga_ = 0;   // n.º de la última carga: si se cambian varios filtros seguidos, solo dibuja la más nueva
 async function cargarRecursosTurnos_() {
-  if (!state.turnosArea) return;
   const grid = document.getElementById('turnos-grid');
+  const nCarga = ++turnosCarga_;
   // Guardar cualquier cambio pendiente antes de recargar
   await guardarTurnosPendientes_();
+  if (nCarga !== turnosCarga_) return;
   grid.innerHTML = '<div class="turnos-vacio">Cargando recursos…</div>';
 
-  // El área elegida viene sin tilde (perfil_areas / catálogo) y los recursos con tilde.
-  const { data: recursos, error } = await recursosDeAreas_(state.turnosArea, 'tipo_recurso');
+  // Recursos de todas las áreas del usuario (recursosDeAreas_ compara las áreas sin tildes); el alcance se filtra aquí
+  const { data: recursos, error } = await recursosDeAreas_(turnosMisAreas_(), 'tipo_recurso');
+  if (nCarga !== turnosCarga_) return;
   if (error) {
     grid.innerHTML = '<div class="turnos-vacio">No se pudieron cargar los recursos: ' + escapeHtml_(error.message) + '</div>';
     return;
   }
-  // Orden: tipo de recurso (orden del sistema) y, dentro, clave radial (FRA6.1, FRA6.2 … orden natural)
   // Supervisor de empresa (SQL 195): solo los recursos de su empresa
-  state.turnosRecursos = (recursos || []).filter(r => esRecursoSupervisado_(r.id)).sort((a, b) =>
+  state.turnosTodos = (recursos || []).filter(r => esRecursoSupervisado_(r.id));
+  turnosPoblarAlcance_();
+  // Orden: área (si hay varias), tipo de recurso (orden del sistema) y, dentro, clave radial (FRA6.1, FRA6.2 … orden natural)
+  state.turnosRecursos = turnosRecursosAlcance_().sort((a, b) =>
+    (state.turnosArea ? 0 : String(a.area || '').localeCompare(String(b.area || ''), 'es')) ||
     compararTipoRecurso_(a.tipo_recurso, b.tipo_recurso) ||
     String(claveRecurso_(a) || '~').localeCompare(String(claveRecurso_(b) || '~'), 'es', { numeric: true }));
-  // Ruta del escenario Normal de cada recurso (mismo enlace por id que en Planificar; SQL 79)
-  state.turnosRutaNormal = {};
-  const idsT = state.turnosRecursos.map(r => r.id);
-  if (idsT.length) {
-    const { data: rn } = await supabaseClient.from('v_recurso_ruta_normal').select('recurso_id, descripcion, km').in('recurso_id', idsT);
-    (rn || []).forEach(x => { state.turnosRutaNormal[x.recurso_id] = x; });
-  }
 
   // Tipos para el filtro
   const tipos = [...new Set(state.turnosRecursos.map(r => r.tipo_recurso || 'Sin tipo'))].sort(compararTipoRecurso_);
   if (state.turnosFiltroTipo && !tipos.includes(state.turnosFiltroTipo)) state.turnosFiltroTipo = '';
   document.getElementById('turnos-tipo-select').innerHTML = '<option value="">Todos los tipos (' + state.turnosRecursos.length + ')</option>' +
     tipos.map(t => '<option value="' + escapeHtml_(t) + '"' + (t === state.turnosFiltroTipo ? ' selected' : '') + '>' + escapeHtml_(t) + '</option>').join('');
+  actualizarSel_('turnos-tipo-select');   // descarta ya los tipos elegidos que no existen en este alcance
   // 🧩 Sectores del área elegida (12-12-2026)
-  state.turnosFiltroSector = turnosPoblarSector_('turnos-sector-select', state.turnosRecursos, state.turnosFiltroSector, true);
+  state.turnosFiltroSector = turnosPoblarSector_('turnos-sector-select', state.turnosRecursos, state.turnosFiltroSector, !!state.turnosArea);
   // Filtro rápido por clave radial (un recurso), limitado al tipo y al sector elegidos
   poblarClavesTurnos_();
 
@@ -1298,16 +1374,18 @@ async function cargarRecursosTurnos_() {
   state.turnosHoy = new Set();
   if (ids.length) {
     const hoyISO = fechaISO_(new Date());
-    const [{ data: turnos, error: e1 }, { data: turnosHoy }] = await Promise.all([
-      supabaseClient.from('recurso_turnos').select('recurso_id, fecha, activo').in('recurso_id', ids).gte('fecha', desde).lte('fecha', hasta),
-      supabaseClient.from('recurso_turnos').select('recurso_id').in('recurso_id', ids).eq('fecha', hoyISO).eq('activo', true),
-    ]);
+    // Paginado: con varias áreas el mes pasa de las 1.000 filas que entrega cada consulta
+    let turnos = [], turnosHoy = [], e1 = null;
+    try {
+      [turnos, turnosHoy] = await Promise.all([turnosDeRecursosRango_(ids, desde, hasta), turnosDeRecursosRango_(ids, hoyISO, hoyISO)]);
+    } catch (e) { e1 = e; }
+    if (nCarga !== turnosCarga_) return;
     if (e1) {
-      grid.innerHTML = '<div class="turnos-vacio">No se pudieron cargar los turnos: ' + escapeHtml_(e1.message) + '<br><small>¿Ejecutaste 51_calendario_turnos_v2.sql en Supabase?</small></div>';
+      grid.innerHTML = '<div class="turnos-vacio">No se pudieron cargar los turnos: ' + escapeHtml_(e1.message || String(e1)) + '<br><small>¿Ejecutaste 51_calendario_turnos_v2.sql en Supabase?</small></div>';
       return;
     }
-    (turnos || []).forEach(t => { if (t.activo) state.turnosData[t.recurso_id + '|' + String(t.fecha).slice(0, 10)] = true; });
-    (turnosHoy || []).forEach(t => state.turnosHoy.add(String(t.recurso_id)));
+    turnos.forEach(t => { if (t.activo) state.turnosData[t.recurso_id + '|' + String(t.fecha).slice(0, 10)] = true; });
+    turnosHoy.forEach(t => { if (t.activo) state.turnosHoy.add(String(t.recurso_id)); });
   }
   actualizarControlesTurnos_();
   renderGridTurnos_();
@@ -1344,6 +1422,11 @@ function renderGridTurnos_() {
   const recs = recursosTurnosVisibles_();
   renderKpisTurnos_();
 
+  if (!state.turnosArea && !state.turnosFiltroSubg && !state.turnosFiltroEmpresa) {
+    grid.innerHTML = '<div class="turnos-vacio">' + (esSupervisor_() ? 'Selecciona un área para ver y planificar sus recursos.'
+      : 'Selecciona un área, una subgerencia o una empresa para ver y planificar sus recursos.') + '</div>';
+    return;
+  }
   if (!state.turnosRecursos.length) {
     grid.innerHTML = '<div class="turnos-vacio">' + (esSupervisor_() ? 'Tu empresa (' + escapeHtml_(state.supervisor.empresa) + ') no tiene recursos en esta área.'
       : 'Esta área no tiene recursos asignados. Asígnalos desde Administración → Recursos por Área.') + '</div>';
@@ -1366,7 +1449,14 @@ function renderGridTurnos_() {
   });
   html += '<th class="col-total" title="Días trabajados (en turno) / días que opera el recurso en el periodo, y % completado">Avance</th></tr></thead><tbody>';
 
+  let areaFila = null;   // sin un área elegida: una fila de título por cada área
+  const porArea = {};
+  if (!state.turnosArea) recs.forEach(r => { porArea[r.area || ''] = (porArea[r.area || ''] || 0) + 1; });
   recs.forEach(r => {
+    if (!state.turnosArea && (r.area || '') !== areaFila) {
+      areaFila = r.area || '';
+      html += '<tr class="turnos-fila-area"><td class="col-rec">🧭 ' + escapeHtml_(areaFila || 'Sin área') + ' <small>' + Number(porArea[areaFila]) + '</small></td><td colspan="' + (isos.length + 1) + '"></td></tr>';
+    }
     const rid = escapeHtml_(String(r.id));
     const inst = r.instituciones || { nombre: '', color_hex: '#64748B' };
     const ini = inicioRecursoISO_(r);
@@ -1378,7 +1468,7 @@ function renderGridTurnos_() {
     // La ruta y la fecha de inicio salen de la vista (la fecha queda en el botón 📅 y en el título).
     const claveR = claveRecurso_(r);
     html += '<tr><td class="col-rec"><div class="turnos-rec-compacta"><div class="turnos-rec-txt">' +
-      '<div class="turnos-rec-clave" title="' + escapeHtml_((claveR || '') + (r.codigo_ref ? ' · ID ' + r.codigo_ref : '') + (inst.nombre ? ' · ' + inst.nombre : '') + ' · ' + chipTxt.replace(/^\S+\s/, '')) + '">' +
+      '<div class="turnos-rec-clave" title="' + escapeHtml_((claveR || '') + (r.codigo_ref ? ' · ID ' + r.codigo_ref : '') + (inst.nombre ? ' · ' + inst.nombre : '') + (r.empresa ? ' · 🏢 ' + r.empresa : '') + ' · ' + chipTxt.replace(/^\S+\s/, '')) + '">' +
         '<span class="turnos-swatch" style="background:' + escapeHtml_(inst.color_hex || plColorTipo_(r.tipo_recurso)) + ';"></span>📻 ' + escapeHtml_(claveR || 'Sin clave') +
         (r.codigo_ref && r.codigo_ref !== claveR ? ' <small>' + escapeHtml_(r.codigo_ref) + '</small>' : '') + '</div>' +
       '<div class="turnos-rec-sub" title="' + escapeHtml_(r.tipo_recurso || '') + '">' + escapeHtml_(aTitulo_(r.tipo_recurso || '—')) + (r.sector ? ' · ' + escapeHtml_(r.sector) : '') + '</div></div>' +
@@ -1428,7 +1518,7 @@ async function turnosDeRecursosRango_(ids, desde, hasta, columnas) {
     const tanda = ids.slice(i, i + 100);
     for (let d = 0; ; d += 1000) {
       const { data, error } = await supabaseClient.from('recurso_turnos').select(columnas || 'recurso_id, fecha, activo')
-        .in('recurso_id', tanda).gte('fecha', desde).lte('fecha', hasta).order('fecha').range(d, d + 999);
+        .in('recurso_id', tanda).gte('fecha', desde).lte('fecha', hasta).order('fecha').order('recurso_id').range(d, d + 999);
       if (error) throw error;
       filas.push(...(data || []));
       if (!data || data.length < 1000) break;
@@ -1461,8 +1551,7 @@ async function generarPdfPanoramaTurnos_(todas) {
       alcance = esAdmin ? 'Todas las áreas' : 'Mis áreas (' + areas.length + ')';
     } else {
       recs = recursosTurnosVisibles_();
-      const sec = turnosSectorTxt_(state.turnosRecursos, state.turnosFiltroSector);
-      alcance = 'Área ' + (state.turnosArea || '—') + (sec ? ' · Sector ' + sec : '');
+      alcance = turnosAlcanceTxt_();
     }
   } catch (e) { setEstadoTurnos_('error', 'Error'); mostrarToast_('No se pudieron leer los recursos: ' + (e.message || e)); return; }
   if (!recs.length) { setEstadoTurnos_('', ''); mostrarToast_('No hay recursos para el PDF.'); return; }
@@ -1663,7 +1752,7 @@ async function generarPdfPanoramaTurnos_(todas) {
     doc.text('Copamiento Territorial · Calendario de Turnos · «Días T» = días de turno del recurso en el mes', M, H - 4);
     doc.text('Hoja ' + i + ' de ' + nPag, W - M, H - 4, { align: 'right' });
   }
-  const etq = todas ? 'todas' : normalizarTextoTurnos_(state.turnosArea || 'area').toUpperCase().replace(/[^\w.-]+/g, '_');
+  const etq = todas ? 'todas' : turnosAlcanceArchivo_();
   doc.save('panorama_turnos_' + etq + '_' + y + '-' + String(m + 1).padStart(2, '0') + '.pdf');
   setEstadoTurnos_('ok', 'PDF listo');
   mostrarToast_('✅ Panorama descargado: ' + recs.length + ' recursos, ' + nPag + ' hoja(s).');
@@ -1739,7 +1828,7 @@ async function generarPdfTurnosMensual_() {
     doc.text('Hoja ' + (idx + 1) + ' de ' + recs.length, W - M, 287, { align: 'right' });
     doc.setTextColor(15, 23, 42);
   });
-  const nombre = 'turnos_' + normalizarTextoTurnos_(recs.length === 1 ? (claveRecurso_(recs[0]) || 'recurso') : (state.turnosArea || 'area')).toUpperCase().replace(/[^\w.-]+/g, '_') +
+  const nombre = 'turnos_' + (recs.length === 1 ? normalizarTextoTurnos_(claveRecurso_(recs[0]) || 'recurso').toUpperCase().replace(/[^\w.-]+/g, '_') : turnosAlcanceArchivo_()) +
     '_' + y + '-' + String(m + 1).padStart(2, '0') + '.pdf';
   doc.save(nombre);
   setEstadoTurnos_('ok', 'PDF generado');
@@ -1757,7 +1846,7 @@ function cambiarModoTurnos_(modo) {
   document.getElementById('turnos-vista-sem').style.display = modo === 'sem' ? '' : 'none';
   if (modo === 'seg') cargarSeguimientoTurnos_();
   else if (modo === 'sem') cargarSemanaTipo_();
-  else if (state.turnosArea) cargarRecursosTurnos_();
+  else cargarRecursosTurnos_();
 }
 
 /* ── Seguimiento: qué recursos falta actualizar en el calendario de turnos (13-10-2026) ──
@@ -1773,6 +1862,7 @@ function iniciarListenersSeguimiento_() {
   document.getElementById('seg-subg').addEventListener('change', () => { state.seg.areaSel = ''; poblarFiltrosSeguimiento_(); re(); });
   document.getElementById('seg-area').addEventListener('change', () => { poblarSectorSeguimiento_(); re(); });
   document.getElementById('seg-sector').addEventListener('change', re);
+  document.getElementById('seg-empresa').addEventListener('change', re);
   document.getElementById('seg-estado').addEventListener('change', re);
   const mover = (n) => { const b = state.seg.mes; state.seg.mes = new Date(b.getFullYear(), b.getMonth() + n, 1); cargarSeguimientoTurnos_(); };
   document.getElementById('seg-prev').addEventListener('click', () => mover(-1));
@@ -1790,7 +1880,7 @@ function irAlCalendarioDesdeSeguimiento_(area, idRec) {
   // Abre el calendario en el área, el mes evaluado y el recurso (filtro por clave radial)
   const areas = turnosMisAreas_();
   state.turnosArea = areas.find(a => areaClave_(a) === areaClave_(area)) || area;
-  state.turnosFiltroTipo = ''; state.turnosFiltroRecurso = idRec || ''; state.turnosFiltroSector = ''; document.getElementById('turnos-tipo-select').value = '';
+  state.turnosFiltroTipo = ''; state.turnosFiltroRecurso = idRec || ''; state.turnosFiltroSector = ''; state.turnosFiltroSubg = ''; state.turnosFiltroEmpresa = ''; document.getElementById('turnos-tipo-select').value = '';
   state.turnosSoloOperativos = false; document.getElementById('turnos-operativos-select').value = '';   // que el recurso pedido se vea siempre
   state.turnosVista = 'mes'; state.turnosFechaBase = new Date(state.seg.mes);
   document.getElementById('turnos-area-select').value = state.turnosArea;
@@ -1850,10 +1940,12 @@ function poblarFiltrosSeguimiento_() {
   sA.value = areas.includes(vA) ? vA : '';
   poblarSectorSeguimiento_();
 }
-/** 🧩 Sectores del área elegida en el Seguimiento (sin área: deshabilitado). */
+/** 🧩 Sectores del área elegida en el Seguimiento (sin área: deshabilitado) y 🏢 empresas de la subgerencia / área. */
 function poblarSectorSeguimiento_() {
   const fA = document.getElementById('seg-area').value, sec = document.getElementById('seg-sector');
   turnosPoblarSector_('seg-sector', state.seg.recursos.filter(r => r.area === fA), sec ? sec.value : '', !!fA);
+  const fS = document.getElementById('seg-subg').value;
+  turnosPoblarEmpresa_('seg-empresa', state.seg.recursos.filter(r => (!fS || r.subgerencia === fS) && (!fA || r.area === fA)), document.getElementById('seg-empresa').value);
 }
 function estadoSeguimiento_(r) {
   const ini = inicioRecursoISO_(r);
@@ -1865,7 +1957,8 @@ function renderSeguimientoTurnos_() {
   const cont = document.getElementById('turnos-seguimiento');
   const fS = document.getElementById('seg-subg').value, fA = document.getElementById('seg-area').value, fE = document.getElementById('seg-estado').value;
   const fSec = fA ? document.getElementById('seg-sector').value : '';
-  const base = state.seg.recursos.filter(r => (!fS || r.subgerencia === fS));
+  const fEmp = document.getElementById('seg-empresa').value;
+  const base = state.seg.recursos.filter(r => (!fS || r.subgerencia === fS) && (!fEmp || turnosEmpresaClave_(r) === fEmp));
   const enArea = base.filter(r => (!fA || r.area === fA) && (!fSec || turnosSectorClave_(r) === fSec));
   const lista = enArea.filter(r => !fE || estadoSeguimiento_(r) === fE);
   const ETQ = { pendiente: '🔴 Falta actualizar', al_dia: '🟢 Al día', no_inicia: '⏳ Aún no inicia', sin_inicio: '⚪ Sin fecha de inicio' };
@@ -1897,12 +1990,12 @@ function renderSeguimientoTurnos_() {
   const orden = { pendiente: 0, sin_inicio: 1, al_dia: 2, no_inicia: 3 };
   const det = lista.slice().sort((a, b) => orden[estadoSeguimiento_(a)] - orden[estadoSeguimiento_(b)] || String(a.area).localeCompare(String(b.area), 'es') ||
     String(claveRecurso_(a)).localeCompare(String(claveRecurso_(b)), 'es', { numeric: true }));
-  const secTxt = turnosSectorTxt_(state.seg.recursos.filter(r => r.area === fA), fSec);
-  html += '<div class="seg-card"><h3>📻 Recursos' + (fA ? ' de ' + escapeHtml_(fA) : '') + (secTxt ? ' · 🧩 Sector ' + escapeHtml_(secTxt) : '') + ' <small style="font-weight:600;color:var(--text-tertiary);">' + det.length + '</small></h3><div class="seg-scroll"><table class="seg-tabla"><thead><tr>' +
-    '<th>Clave radial</th><th>Tipo</th><th>Área</th><th>Sector</th><th>Inicio</th><th>Días de turno en el mes</th><th>Última actualización</th><th>Estado</th><th></th></tr></thead><tbody>' +
+  const secTxt = turnosSectorTxt_(state.seg.recursos.filter(r => r.area === fA), fSec), empTxt = turnosEmpresaTxt_(state.seg.recursos, fEmp);
+  html += '<div class="seg-card"><h3>📻 Recursos' + (fA ? ' de ' + escapeHtml_(fA) : '') + (secTxt ? ' · 🧩 Sector ' + escapeHtml_(secTxt) : '') + (empTxt ? ' · 🏢 ' + escapeHtml_(empTxt) : '') + ' <small style="font-weight:600;color:var(--text-tertiary);">' + det.length + '</small></h3><div class="seg-scroll"><table class="seg-tabla"><thead><tr>' +
+    '<th>Clave radial</th><th>Tipo</th><th>Área</th><th>Sector</th><th>Empresa</th><th>Inicio</th><th>Días de turno en el mes</th><th>Última actualización</th><th>Estado</th><th></th></tr></thead><tbody>' +
     det.map(r => { const e = estadoSeguimiento_(r);
       return '<tr><td><b>📻 ' + escapeHtml_(claveRecurso_(r) || 'Sin clave') + '</b> <small style="color:var(--text-tertiary);">' + escapeHtml_(r.codigo_ref || '') + '</small></td>' +
-        '<td>' + escapeHtml_(aTitulo_(r.tipo_recurso || '—')) + '</td><td>' + escapeHtml_(r.area || '—') + '</td><td>' + escapeHtml_(r.sector || '—') + '</td>' +
+        '<td>' + escapeHtml_(aTitulo_(r.tipo_recurso || '—')) + '</td><td>' + escapeHtml_(r.area || '—') + '</td><td>' + escapeHtml_(r.sector || '—') + '</td><td>' + escapeHtml_(r.empresa || '—') + '</td>' +
         '<td>' + fecha(inicioRecursoISO_(r)) + '</td><td class="num">' + (state.seg.turnos[String(r.id)] || 0) + '</td><td>' + fecha(state.seg.ultima[String(r.id)]) + '</td>' +
         '<td><span class="seg-est ' + e + '">' + ETQ[e] + '</span></td>' +
         '<td><button class="turnos-btn" data-seg-ir="' + escapeHtml_(String(r.id)) + '" data-seg-area="' + escapeHtml_(r.area || '') + '" title="Abrir su calendario del mes">📅 Abrir</button></td></tr>'; }).join('') +
@@ -1946,13 +2039,15 @@ function semCuenta_(rs, iso) {
 }
 function semRecursosFiltrados_() {
   const fS = document.getElementById('sem-subg').value, fA = document.getElementById('sem-area').value;
-  const fSec = fA ? document.getElementById('sem-sector').value : '';
-  return (state.sem.recursos || []).filter(r => (!fS || r.subgerencia === fS) && (!fA || r.area === fA) && (!fSec || turnosSectorClave_(r) === fSec));
+  const fSec = fA ? document.getElementById('sem-sector').value : '', fEmp = document.getElementById('sem-empresa').value;
+  return (state.sem.recursos || []).filter(r => (!fS || r.subgerencia === fS) && (!fA || r.area === fA) && (!fSec || turnosSectorClave_(r) === fSec) && (!fEmp || turnosEmpresaClave_(r) === fEmp));
 }
-/** 🧩 Sectores del área elegida en Semana por tipo (sin área: deshabilitado). */
+/** 🧩 Sectores del área elegida en Semana por tipo (sin área: deshabilitado) y 🏢 empresas de la subgerencia / área. */
 function poblarSectorSemana_() {
   const fA = document.getElementById('sem-area').value, sec = document.getElementById('sem-sector');
   turnosPoblarSector_('sem-sector', (state.sem.recursos || []).filter(r => r.area === fA), sec ? sec.value : '', !!fA);
+  const fS = document.getElementById('sem-subg').value;
+  turnosPoblarEmpresa_('sem-empresa', (state.sem.recursos || []).filter(r => (!fS || r.subgerencia === fS) && (!fA || r.area === fA)), document.getElementById('sem-empresa').value);
 }
 
 function iniciarListenersSemanaTipo_() {
@@ -1960,6 +2055,7 @@ function iniciarListenersSemanaTipo_() {
   document.getElementById('sem-subg').addEventListener('change', () => { poblarFiltrosSemana_(); re(); });
   document.getElementById('sem-area').addEventListener('change', () => { poblarSectorSemana_(); re(); });
   document.getElementById('sem-sector').addEventListener('change', re);
+  document.getElementById('sem-empresa').addEventListener('change', re);
   const mover = (n) => { const d = new Date(state.sem.lunes); d.setDate(d.getDate() + 7 * n); state.sem.lunes = d; cargarSemanaTipo_(); };
   document.getElementById('sem-prev').addEventListener('click', () => mover(-1));
   document.getElementById('sem-next').addEventListener('click', () => mover(1));
@@ -2122,8 +2218,9 @@ function semCuadroEstado_(recs, tipos, isos, hoyISO) {
   return h;
 }
 
-function descargarSemanaTipo_() {
-  if (typeof XLSX === 'undefined') { mostrarToast_('No se pudo cargar la librería de Excel.'); return; }
+async function descargarSemanaTipo_() {
+  let XLSX;
+  try { XLSX = await tbCargarSheetJs_(); } catch (e) { mostrarToast_('No se pudo cargar la librería de Excel.'); return; }
   const recs = semRecursosFiltrados_();
   if (!recs.length) { mostrarToast_('No hay recursos para descargar.'); return; }
   const isos = semIsos_();
@@ -2136,11 +2233,11 @@ function descargarSemanaTipo_() {
   const largo = [['Tipo de recurso', 'Fecha', 'Día', 'Total', 'Activos', 'Con turno', 'Libre', 'Sin turno']];
   tipos.forEach(t => { const rs = recs.filter(r => (r.tipo_recurso || 'Sin tipo') === t);
     isos.forEach(iso => { const x = semCuenta_(rs, iso); largo.push([aTitulo_(t), formatoFechaCorta_(iso), SEM_DIAS[parseISOLocal_(iso).getDay()], x.total, x.act, x.tur, x.lib, x.sin]); }); });
-  const detalle = [['Subgerencia', 'Área', 'Sector', 'Tipo de recurso', 'Clave radial', 'ID', 'Inicio de operación'].concat(isos.map(semDiaTxt_), ['Días con turno'])];
+  const detalle = [['Subgerencia', 'Área', 'Sector', 'Empresa', 'Tipo de recurso', 'Clave radial', 'ID', 'Inicio de operación'].concat(isos.map(semDiaTxt_), ['Días con turno'])];
   recs.slice().sort((x, y) => compararTipoRecurso_(x.tipo_recurso, y.tipo_recurso) || String(x.area || '').localeCompare(String(y.area || ''), 'es') ||
     String(claveRecurso_(x) || '~').localeCompare(String(claveRecurso_(y) || '~'), 'es', { numeric: true })).forEach(r => {
     const est = isos.map(iso => semEstado_(r, iso));
-    detalle.push([r.subgerencia || '', r.area || '', turnosSectorEtq_(r), aTitulo_(r.tipo_recurso || 'Sin tipo'), claveRecurso_(r) || '', r.codigo_ref || '',
+    detalle.push([r.subgerencia || '', r.area || '', turnosSectorEtq_(r), r.empresa || '', aTitulo_(r.tipo_recurso || 'Sin tipo'), claveRecurso_(r) || '', r.codigo_ref || '',
       inicioRecursoISO_(r) ? formatoFechaCorta_(inicioRecursoISO_(r)) : 'Sin fecha'].concat(est.map(e => SEM_ETQ[e]), [est.filter(e => e === 'tur').length]));
   });
   const wb = XLSX.utils.book_new();
@@ -2151,8 +2248,10 @@ function descargarSemanaTipo_() {
   const fA = document.getElementById('sem-area').value, fS = document.getElementById('sem-subg').value;
   const fSec = fA ? document.getElementById('sem-sector').value : '';
   const secTxt = turnosSectorTxt_((state.sem.recursos || []).filter(r => r.area === fA), fSec);
+  const empTxt = turnosEmpresaTxt_(state.sem.recursos, document.getElementById('sem-empresa').value);
   const sufijo = (fA ? '_' + normalizarBusqueda_(fA).toUpperCase().replace(/[^\w.-]+/g, '_') : fS ? '_' + fS : '') +
-    (secTxt ? '_SECTOR_' + normalizarBusqueda_(secTxt).toUpperCase().replace(/[^\w.-]+/g, '_') : '');
+    (secTxt ? '_SECTOR_' + normalizarBusqueda_(secTxt).toUpperCase().replace(/[^\w.-]+/g, '_') : '') +
+    (empTxt ? '_' + normalizarBusqueda_(empTxt).toUpperCase().replace(/[^\w.-]+/g, '_') : '');
   XLSX.writeFile(wb, 'turnos_semana_' + isos[0] + sufijo + '.xlsx');
 }
 
@@ -2238,6 +2337,9 @@ function alternarDiaCompletoTurnos_(iso) {
   const recs = recursosTurnosVisibles_().filter(r => turnoPermitido_(r, iso));
   if (!recs.length) { mostrarToast_('Ningún recurso visible opera el ' + formatoFechaCorta_(iso) + '.'); return; }
   const todosActivos = recs.every(r => state.turnosData[r.id + '|' + iso]);
+  // Con varias áreas a la vista un clic cambia muchos recursos: se confirma
+  if (!state.turnosArea && recs.length > 1 && !confirm((todosActivos ? 'Se quitará' : 'Se marcará') + ' el turno del ' + formatoFechaCorta_(iso) + ' en los ' + recs.length +
+    ' recursos visibles de varias áreas. ¿Continuar?')) return;
   let n = 0;
   recs.forEach(r => { if (cambiarTurnoLocal_(String(r.id), iso, !todosActivos)) n++; });
   renderGridTurnos_();
@@ -2276,12 +2378,10 @@ async function repetirSemanaAnteriorTurnos_() {
   if (!confirm('Se reemplazarán los turnos de esta semana (' + etiquetaPeriodo_() + ') para ' + recs.length +
     ' recurso(s) visibles con el patrón de la semana anterior. Los días antes de la fecha de inicio de cada recurso se respetan. ¿Continuar?')) return;
   await guardarTurnosPendientes_();
-  const { data, error } = await supabaseClient.from('recurso_turnos')
-    .select('recurso_id, fecha, activo')
-    .in('recurso_id', recs.map(r => r.id))
-    .gte('fecha', prev[0]).lte('fecha', prev[6]);
-  if (error) { mostrarToast_('No se pudo leer la semana anterior: ' + error.message); return; }
-  const previo = new Set((data || []).filter(t => t.activo).map(t => t.recurso_id + '|' + String(t.fecha).slice(0, 10)));
+  let data;
+  try { data = await turnosDeRecursosRango_(recs.map(r => r.id), prev[0], prev[6]); }
+  catch (e) { mostrarToast_('No se pudo leer la semana anterior: ' + (e.message || e)); return; }
+  const previo = new Set(data.filter(t => t.activo).map(t => t.recurso_id + '|' + String(t.fecha).slice(0, 10)));
   if (!previo.size) { mostrarToast_('La semana anterior no tiene turnos para estos recursos.'); return; }
   let n = 0, omitidos = 0;
   turnosPasadosOmitidos_ = 0;

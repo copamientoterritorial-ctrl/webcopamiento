@@ -30,10 +30,10 @@ const APPS_SISTEMA = [
     cuentas: { seccion: 'usuariosPatrullaje', texto: '📱 Ver solicitudes' } },
   { id: 'bosques', carpeta: 'app-bosques', nombre: 'Monitor de Bosque', ico: '🌳', color: '#15803D',
     para: 'Monitores de los bosques recreativos',
-    sirve: 'Empezar el turno, anotar las visitas y avisar problemas con foto.',
-    entra: 'Usuario y clave que entrega el Administrador.',
-    mensaje: 'Entra con el usuario y la clave que te entregaron.',
-    cuentas: { seccion: 'usuariosMonitores', texto: '🌳 Crear usuario' } },
+    sirve: 'Anotar las visitas, avisar problemas con foto y revisar el bosque.',
+    entra: 'Crea su cuenta en la app y el Administrador la aprueba, o usa el usuario y clave que le entregan.',
+    mensaje: 'Entra con el usuario y la clave que te entregaron, o toca «Crear mi cuenta» y espera la aprobación.',
+    cuentas: { seccion: 'usuariosMonitores', texto: '🌳 Usuarios y QR de registro' } },
   { id: 'agricultores', carpeta: 'app-agricultores', nombre: 'Agricultores Malleco', ico: '🌾', color: '#4D7C0F',
     para: 'Asociación de Agricultores Malleco',
     sirve: 'Registrar visitas y actividades con los agricultores, también sin señal.',
@@ -181,8 +181,10 @@ function apsVerQr_(a) {
   ov.querySelector('[data-cerrar]').addEventListener('click', () => ov.classList.remove('show'));
   ov.querySelector('#aps-qr-png').addEventListener('click', () => apsQrPng_(a));
 }
-async function apsQrPng_(a) {
-  const m = apsQr_(apsUrlManual_(a)), W = 900, cv = document.createElement('canvas'); cv.width = W; cv.height = 1120;
+/** op (opcional): { url, sub, archivo } para otro código de la misma app (p. ej. el QR de registro de js/50). */
+async function apsQrPng_(a, op) {
+  const o = Object.assign({ url: apsUrlManual_(a), sub: 'Instálala en tu celular', archivo: 'qr_app_' + a.id + '.png' }, op);
+  const m = apsQr_(o.url), W = 900, cv = document.createElement('canvas'); cv.width = W; cv.height = 1120;
   const g = cv.getContext('2d'), mod = Math.floor(720 / m.length), x0 = Math.round((W - mod * m.length) / 2), y0 = 250;
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, cv.height);
   g.fillStyle = a.color; g.fillRect(0, 0, W, 190);
@@ -190,11 +192,11 @@ async function apsQrPng_(a) {
   try { await img.decode(); g.drawImage(img, 40, 35, 120, 120); } catch (e) { /* sin ícono */ }
   g.fillStyle = '#fff'; g.textBaseline = 'middle';
   g.font = '800 52px Inter, Arial, sans-serif'; g.fillText(a.nombre, 190, 75, 670);
-  g.font = '500 30px Inter, Arial, sans-serif'; g.fillText('Instálala en tu celular', 190, 130, 670);
+  g.font = '500 30px Inter, Arial, sans-serif'; g.fillText(o.sub, 190, 130, 670);
   g.fillStyle = '#000'; m.forEach((f, y) => f.forEach((b, x) => { if (b) g.fillRect(x0 + x * mod, y0 + y * mod, mod, mod); }));
   g.fillStyle = '#0F172A'; g.textAlign = 'center';
   g.font = '700 34px Inter, Arial, sans-serif'; g.fillText('Apunta la cámara del celular al código', W / 2, 1025);
-  g.fillStyle = '#475569'; g.font = '400 25px Inter, Arial, sans-serif'; g.fillText(apsUrlManual_(a).replace('https://', ''), W / 2, 1072, 840);
-  const l = document.createElement('a'); l.href = cv.toDataURL('image/png'); l.download = 'qr_app_' + a.id + '.png'; l.click();
+  g.fillStyle = '#475569'; g.font = '400 25px Inter, Arial, sans-serif'; g.fillText(o.url.replace('https://', ''), W / 2, 1072, 840);
+  const l = document.createElement('a'); l.href = cv.toDataURL('image/png'); l.download = o.archivo; l.click();
   mostrarToast_('✅ Imagen descargada');
 }

@@ -6,6 +6,31 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-17-monitores-qr', fecha: '17-12-2026', titulo: 'Los monitores de bosque crean su propia cuenta con un código QR',
+    items: [
+      { ico: '🔳', t: 'Administración › Usuarios › Monitores de bosque › QR de registro', perfiles: ['admin'],
+        d: 'El monitor apunta su celular al código, escribe sus datos, elige su <b>Área de Relacionamiento</b> y uno o más bosques de esa área. La cuenta queda en <b>Solicitudes por aprobar</b>.' },
+      { ico: '✅', t: 'Apruebas, modificas o rechazas', perfiles: ['admin'],
+        d: 'Con <b>✏️ Revisar y modificar</b> corriges cualquier dato, también el usuario. Al aprobar, la app del monitor se abre sola con todo habilitado. El nombre ahora va en tres campos: nombre, apellido paterno y apellido materno.' }
+    ]
+  },
+  {
+    id: '2026-12-17-turnos-empresa-subgerencia', fecha: '17-12-2026', titulo: 'Calendario de Turnos: filtra por empresa y por subgerencia',
+    items: [
+      { ico: '🏢', t: 'Filtro por empresa', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'En <b>📅 Turnos de Recursos</b>, elige una empresa y ves sus recursos en un área o en <b>todas tus áreas</b> a la vez, separados por área. También está en 📊 Seguimiento y 🗓️ Semana por tipo, y los PDF y el Excel salen con lo filtrado.' },
+      { ico: '🏛️', t: 'Filtro por subgerencia', perfiles: ['admin'],
+        d: 'Elige Norte o Sur para ver todas sus áreas juntas, o deja solo una.' }
+    ]
+  },
+  {
+    id: '2026-12-17-mantenedor-bosques', fecha: '17-12-2026', titulo: 'Bosques recreativos: corrige sus datos y agrega nuevos',
+    items: [
+      { ico: '🛠️', t: 'Gestión Bosque Recreativo › Mantenedor', perfiles: ['admin'],
+        d: 'Cambia el <b>nombre</b>, área, sector, comuna, fundo, año, estado y ubicación de un bosque. Su <b>ID no cambia</b>, así que conserva visitas, revisiones, inversión y monitores. Con <b>➕ Agregar bosque</b> marcas el punto en el mapa y el sistema propone la comuna, el área, el sector y el fundo.' }
+    ]
+  },
+  {
     id: '2026-12-15-monitores-recurso', fecha: '15-12-2026', titulo: 'Los monitores de bosque ya son recursos del área',
     items: [
       { ico: '🚒', t: 'Monitor de Bosque Recreativo en los recursos y en 📅 Turnos', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
