@@ -1,7 +1,9 @@
 {
-  "version": "1.4.1",
+  "version": "1.4.3",
   "fecha": "2026-12-18",
   "notas": [
+    "🌳 Al crear tu cuenta, al tocar un bosque se abre una ventana para revisar sector, empresa y fecha. Puedes marcar hasta dos bosques.",
+    "👕 Tallas de polera: S, M, L, XL y XXL.",
     "🧹 Inicio más simple: se quitó el botón para llamar por una emergencia.",
     "📅 Nuevo menú «Mis turnos»: ves los días que trabajas, cuántas jornadas tienes y cuáles ya fueron validadas.",
     "🏠 En Inicio te dice si hoy estás de turno y cuándo es el próximo.",

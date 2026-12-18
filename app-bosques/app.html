@@ -58,6 +58,11 @@
   .aviso { border-radius:13px; padding:10px 13px; font-size:15px; background:#FEF3C7; border:2px solid #FCD34D; font-weight:600; } .aviso.mal { background:#FEE2E2; border-color:#FCA5A5; } .aviso.ok { background:#DCFCE7; border-color:#86EFAC; }
   .bosque { width:100%; text-align:left; background:#fff; border:2px solid var(--borde); border-radius:13px; padding:10px 13px; display:flex; gap:12px; align-items:center; min-height:58px; }
   .bosque i { flex:none; width:26px; height:26px; border-radius:50%; border:3px solid var(--borde); display:grid; place-items:center; font-style:normal; color:#fff; font-size:15px; font-weight:900; }
+  .regm { position:fixed; inset:0; z-index:5; background:rgba(15,23,42,.55); display:flex; align-items:flex-end; justify-content:center; padding:12px 10px calc(12px + env(safe-area-inset-bottom)); }   /* ventana del bosque al crear la cuenta (v1.4.3) */
+  .regm-c { position:relative; width:100%; max-width:560px; max-height:100%; overflow-y:auto; background:#fff; border-radius:18px; padding:16px 14px 12px; display:flex; flex-direction:column; gap:10px; box-shadow:0 10px 30px rgba(0,0,0,.3); }
+  .regm-t { font-size:20px; font-weight:900; color:var(--vo); padding-right:44px; line-height:1.2; } .regm-t small { display:block; font-size:14px; font-weight:600; color:var(--sub); margin-top:3px; }
+  .regm-x { position:absolute; top:10px; right:10px; width:40px; height:40px; border-radius:50%; border:0; background:#E2E8F0; font-size:18px; font-weight:900; color:var(--txt); }
+  @media (min-width:640px) { .regm { align-items:center; } }
   .bosque.on { border-color:var(--v); background:#F0FDF4; } .bosque.on i { background:var(--v); border-color:var(--v); } .bosque b { display:block; font-size:17px; } .bosque small { font-size:14px; color:var(--sub); }
 
   /* Pantallas de registro (ocupan todo el teléfono) */
@@ -172,7 +177,7 @@
  * ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 const SUPABASE_URL = 'https://api.copamientoterritorial.cl';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnY25zaGRtbW5qdnVjZGt6cHFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTE2MjMsImV4cCI6MjEwMjI4NzYyM30.NmleQocIOF6XLsBySnh8sMEKpFhx5MSHZJNDacLZvkY';
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.4.3';
 const DOMINIO_CUENTAS = 'monitores.copamientoterritorial.cl';   // = Edge Function admin-cuentas-monitores
 const CLAVE_SESION = 'sig-bosques-app', BUCKET = 'bosques-fotos', MAX_FOTOS = 5, DIAS = 30;
 // Con señal débil una consulta puede quedar colgada: se corta y cuenta como «sin señal»
@@ -532,6 +537,7 @@ function cerrar() { if (F) history.back(); }
 function quitarPantalla() { if (F && F.fotos) F.fotos.forEach(x => URL.revokeObjectURL(x.url)); F = null; $('pant').innerHTML = ''; cacheDel('borrador'); pintar(); if (S.fuera) actualizar(); else if (S.versionLista) buscarVersion(); }   // xss-ok: datos con esc(); lo marcado es condición o parámetro
 window.addEventListener('popstate', () => {
   if (!F) return;
+  if (F.p === 'registro' && F.mb) { history.pushState({ pant: 1 }, ''); F.mb = ''; guardarReg(); pintarF(); return; }   // «atrás» con la ventana del bosque abierta = solo cerrarla
   if (F.p === 'registro' && F.paso > 1 && !F.guardado) { history.pushState({ pant: 1 }, ''); F.paso--; F.pintada = ''; guardarReg(); pintarF(); return; }   // vuelve un paso; lo escrito queda guardado
   const enEdicion = F.tocado && !F.guardado && ['visita', 'problema2', 'revision'].includes(F.p);
   if (F.p === 'problema2' && F.urgente == null && !F.fotos.length && !F.obs) { history.pushState({ pant: 1 }, ''); F.p = 'problema1'; F.tocado = false; pintarF(); return; }   // aún no escribe nada: vuelve a elegir qué pasó
@@ -775,7 +781,7 @@ const ACC = {
     await salir('');
   },
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled && ACC[b.dataset.a]) ACC[b.dataset.a](b); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled && ACC[b.dataset.a]) ACC[b.dataset.a](b, e); });
 document.addEventListener('input', e => {
   const k = e.target.dataset && e.target.dataset.k; if (!F || !k) return;
   F.tocado = true; F[k] = e.target.type === 'number' ? entero(e.target.value) : e.target.value; if (k === 'usuario') F.usuarioPropio = true;
@@ -792,7 +798,7 @@ $('f-galeria').addEventListener('change', e => agregarFotos(e.target));
  * En un navegador que no comparte sus datos con la app instalada (Safari de iPhone, visor de un lector de QR) NO entra sola: la cuenta
  * quedaría tomada por ese navegador y la app instalada no podría abrirla. */
 const CLAVE_REG = 'bosques-registro';
-const TALLAS = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'];   // = CHECK del SQL 237 / 242
+const TALLAS = ['S', 'M', 'L', 'XL', 'XXL'];   // solo estas desde v1.4.2 (pedido del usuario) = MB_TALLAS de js/50; el CHECK del SQL 237 / 242 acepta también XS / 3XL / 4XL
 const esIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 const navegadorSuelto = () => (esIphone() && !navigator.standalone) || /; wv\)/.test(navigator.userAgent);
 const leerReg = () => { try { return JSON.parse(leerLS(CLAVE_REG) || 'null'); } catch (e) { return null; } };
@@ -835,10 +841,13 @@ const PASOS_REG = [null,
     const bs = bosquesReg(), sec = S.cat.sectores.filter(s => s.area === F.area), suyas = S.cat.empresas.filter(e => e.areas.includes(F.area)), emps = suyas.length ? suyas : S.cat.empresas;
     if (!F.area) return '<div class="preg" style="margin:0">Elige tu Área de Relacionamiento</div>' + S.cat.areas.map(a => elegido(false, 'regArea', a.id, a.nombre, plural(S.cat.bosques.filter(b => b.area === a.id).length, 'bosque', 'bosques'))).join('');   // xss-ok: elegido() escapa por dentro
     let h = '<div class="turno"><span>Tu Área de Relacionamiento</span><b>' + esc(areaReg().nombre) + '</b><button type="button" class="bt gris" data-a="regCambiarArea" style="min-height:52px;font-size:17px;margin-top:10px">Cambiar de área</button></div>';
-    h += '<div class="preg" style="margin:6px 0 0">¿En qué bosques trabajas?<small>Puedes marcar más de uno.</small></div>' + bs.map(b => elegido(F.bosques.includes(b.id), 'regBosque', b.id, b.nombre, b.comuna)).join('');   // xss-ok: elegido() escapa por dentro
+    h += '<div class="preg" style="margin:6px 0 0">¿En qué bosques trabajas?<small>Toca tu bosque. Puedes marcar hasta ' + MAX_BOSQUES_REG + '.</small></div>' + bs.map(b => elegido(F.bosques.includes(b.id), 'regBosque', b.id, b.nombre, b.comuna)).join('');   // xss-ok: elegido() escapa por dentro; MAX_BOSQUES_REG es un número fijo
     if (!F.bosques.length) return h;
-    return h + '<div class="card campos">' + cLista('sector', 'Sector', [['', 'No sé']].concat(sec.map(s => [s.id, s.nombre])), 'Viene puesto según tu bosque. Si no sabes, déjalo así.') +   // xss-ok: cLista() escapa por dentro
-      cLista('empresa', 'Empresa donde trabajas', [['', 'No sé']].concat(emps.map(e => [e.nombre, e.nombre]))) + cEntrada('inicio', '¿Qué día empiezas o empezaste?', 'type="date"') + '</div>';   // xss-ok: cLista() y cEntrada() escapan por dentro
+    // Resumen de lo que se eligió en la ventana; ✏️ la vuelve a abrir
+    const sc = sec.find(s => String(s.id) === String(F.sector));
+    h += '<div class="card">' + [['Sector', sc ? sc.nombre : 'No sé'], ['Empresa', F.empresa || 'No sé'], ['Empiezas', F.inicio ? F.inicio.split('-').reverse().join('-') : '—']].map(f => '<div class="dato"><span>' + esc(f[0]) + '</span><b>' + esc(f[1]) + '</b></div>').join('') +   // xss-ok: cada dato va con esc()
+      '<button type="button" class="bt gris" data-a="regMbAbrir" data-id="' + esc(F.bosques[0]) + '" style="margin-top:8px">✏️ Corregir sector, empresa o fecha</button></div>';
+    return h + (F.mb ? htmlBosqueReg(F.mb, sec, emps) : '');
   } },
   { t: 'Tu usuario y tu clave', h: () => '<div class="card campos">' + cEntrada('usuario', 'Tu usuario', 'autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40" style="text-transform:uppercase;font-weight:800"') +   // xss-ok: cEntrada() escapa por dentro
       '<p class="sub" style="margin-top:-6px">Con este nombre entrarás a la app. Puedes dejarlo así.</p>' +
@@ -860,7 +869,11 @@ function faltaReg() {
     if (!celular(F.telefono)) return 'Escribe tu celular con 9 números. Ejemplo: 9 1234 5678.';
     if (!F.talla) return 'Elige tu talla de polera.';
     if (!limpio(F.apellido_materno) && !confirm('No escribiste tu apellido materno.\n\n¿Seguir sin él?')) return '-';
-  } else if (F.paso === 2) { if (!F.area) return 'Toca tu Área de Relacionamiento.'; if (!F.bosques.length) return 'Marca al menos un bosque.'; }
+  } else if (F.paso === 2) {
+    if (!F.area) return 'Toca tu Área de Relacionamiento.'; if (!F.bosques.length) return 'Marca al menos un bosque.';
+    if (F.bosques.length > MAX_BOSQUES_REG) return 'Puedes marcar máximo ' + MAX_BOSQUES_REG + ' bosques. Quita uno.';
+    if (!F.inicio) { F.mb = F.bosques[0]; pintarF(); return 'Escribe qué día empiezas o empezaste.'; }
+  }
   else if (F.paso === 3) {
     if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(F.usuario.trim().toLowerCase())) return 'El usuario debe tener 3 o más letras o números, sin espacios ni tildes.';
     if (F.clave.length < 6) return 'La clave debe tener al menos 6 letras o números.';
@@ -925,15 +938,43 @@ Object.assign(ACC, {
   esperaReg() { mostrarRegistro(); revisarReg(); },
   revisarReg() { revisarReg(true); },
   regTalla(b) { F.talla = b.dataset.t; guardarReg(); pintarF(); },
-  regArea(b) { F.area = +b.dataset.id; F.bosques = []; F.sector = ''; F.empresa = ''; F.pintada = ''; guardarReg(); pintarF(); },
-  regCambiarArea() { F.area = null; F.bosques = []; F.sector = ''; F.empresa = ''; F.pintada = ''; guardarReg(); pintarF(); },
+  regArea(b) { F.mb = ''; F.area = +b.dataset.id; F.bosques = []; F.sector = ''; F.empresa = ''; F.pintada = ''; guardarReg(); pintarF(); },
+  regCambiarArea() { F.mb = ''; F.area = null; F.bosques = []; F.sector = ''; F.empresa = ''; F.pintada = ''; guardarReg(); pintarF(); },
+  /* Bosques al crear la cuenta (v1.4.3, pedido del usuario): al tocar un bosque se marca y se abre una ventana con sector, empresa y fecha para corregir;
+   * se cierra con ✕ / LISTO / «atrás» y se puede marcar otro. Máximo MAX_BOSQUES_REG (2). Tocar uno ya marcado vuelve a abrir su ventana (ahí se quita). */
   regBosque(b) {
-    const id = b.dataset.id, i = F.bosques.indexOf(id), antes = F.bosques[0]; if (i >= 0) F.bosques.splice(i, 1); else F.bosques.push(id);
-    if (F.bosques[0] !== antes) { const x = S.cat.bosques.find(y => y.id === F.bosques[0]); F.sector = x && S.cat.sectores.some(s => s.area === F.area && s.id === x.sector) ? x.sector : ''; }   // el sector lo pone el primer bosque
-    guardarReg(); pintarF();
+    const id = b.dataset.id;
+    if (!F.bosques.includes(id)) {
+      if (F.bosques.length >= MAX_BOSQUES_REG) { alert('Puedes marcar máximo ' + MAX_BOSQUES_REG + ' bosques.\n\nToca uno de los marcados y quítalo para elegir otro.'); return; }
+      F.bosques.push(id); if (F.bosques.length === 1 || !F.sector) regSectorDe(id);
+    }
+    F.mb = id; guardarReg(); pintarF();
+  },
+  regMbAbrir(b) { F.mb = b.dataset.id; pintarF(); },
+  regMbCerrar() { if (!F.inicio) { alert('Escribe qué día empiezas o empezaste.'); return; } F.mb = ''; guardarReg(); pintarF(); },
+  regMbQuitar() {
+    const i = F.bosques.indexOf(F.mb); if (i >= 0) F.bosques.splice(i, 1);
+    if (i === 0 && F.bosques.length) regSectorDe(F.bosques[0]); if (!F.bosques.length) F.sector = '';   // el sector lo pone el primer bosque
+    F.mb = ''; guardarReg(); pintarF();
   },
   regVer() { F.ver = !F.ver; pintarF(); },
 });
+const MAX_BOSQUES_REG = 2;
+/** Pone el sector del bosque (si es uno del área). */
+function regSectorDe(id) { const x = S.cat.bosques.find(y => y.id === id); F.sector = x && S.cat.sectores.some(s => s.area === F.area && s.id === x.sector) ? x.sector : ''; }
+/** Ventana del bosque recién tocado: sus datos y el cuadro de sector, empresa y fecha para corregir. */
+function htmlBosqueReg(id, sec, emps) {
+  const b = S.cat.bosques.find(y => y.id === id) || {}, sb = sec.find(s => s.id === b.sector), n = F.bosques.length;
+  return '<div class="regm" data-a="regMbFondo"><div class="regm-c" role="dialog" aria-modal="true" aria-label="Datos del bosque"><button type="button" class="regm-x" data-a="regMbCerrar" aria-label="Cerrar">✕</button>' +
+    '<div class="regm-t">🌳 ' + esc(b.nombre || id) + '<small>' + esc([b.comuna, sb ? 'Sector ' + sb.nombre : ''].filter(Boolean).join(' · ')) + '</small></div>' +
+    '<div class="aviso ok" style="font-size:14px">Revisa estos datos y corrige lo que no esté bien.</div>' +
+    '<div class="campos">' + cLista('sector', 'Tu sector', [['', 'No sé']].concat(sec.map(s => [s.id, s.nombre])), 'Viene puesto según tu bosque. Si no sabes, déjalo así.') +   // xss-ok: cLista() escapa por dentro
+    cLista('empresa', 'Empresa donde trabajas', [['', 'No sé']].concat(emps.map(e => [e.nombre, e.nombre]))) + cEntrada('inicio', '¿Qué día empiezas o empezaste?', 'type="date"') + '</div>' +   // xss-ok: cLista() y cEntrada() escapan por dentro
+    '<button type="button" class="bt" data-a="regMbCerrar">✅ LISTO</button>' +
+    '<p class="sub" style="text-align:center;margin:0">' + (n < MAX_BOSQUES_REG ? 'Después puedes marcar otro bosque (máximo ' + MAX_BOSQUES_REG + ').' : 'Ya marcaste ' + MAX_BOSQUES_REG + ' bosques: es el máximo.') + '</p>' +   // xss-ok: números fijos
+    '<button type="button" class="enlace" data-a="regMbQuitar" style="color:var(--rojo)">Quitar este bosque</button></div></div>';
+}
+ACC.regMbFondo = (b, e) => { if (e && e.target === b) ACC.regMbCerrar(); };   // tocar fuera de la ventana = cerrar
 PANT.registro = { t: () => PASOS_REG[F.paso].t, b: () => F.paso === 4 ? 'ENVIAR' : F.paso === 2 && !F.area ? '' : 'SEGUIR', sub: () => 'Paso ' + F.paso + ' de 4', h: () => PASOS_REG[F.paso].h() };
 setInterval(() => { if (document.visibilityState === 'visible') revisarReg(); }, 20000);
 

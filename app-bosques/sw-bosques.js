@@ -1,7 +1,7 @@
 // Service worker de «Monitor de Bosque»: abre la app sin señal (la última versión publicada cuando hay red).
 // Los datos NUNCA se guardan aquí: la app los guarda en IndexedDB (cola) y los envía a Supabase cuando hay señal.
 // version.json NO se intercepta: la app lo pide a la red para saber si hay versión nueva.
-const VERSION = 'bosques-v1.4.1';   // = APP_VERSION de app.html = version.json (subir los 3 juntos)
+const VERSION = 'bosques-v1.4.3';   // = APP_VERSION de app.html = version.json (subir los 3 juntos)
 const CDN = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js'];
 const PROPIOS = /\/(app\.html|manifest\.json|icon-192\.png|icon-512\.png|icon-maskable-512\.png|apple-touch-icon\.png)$/;
 

@@ -384,7 +384,10 @@ function mbcPartes_(m) {
   const p = String(m.nombre || '').trim().split(/\s+/), n = p.length;
   return n >= 4 ? [p.slice(0, n - 2).join(' '), p[n - 2], p[n - 1]] : [p[0] || '', p[1] || '', p[2] || ''];
 }
-const mbcTallas_ = () => GRP_TALLAS.find(t => t.k === 'talla_polera').ops;   // js/06: las mismas tallas de las personas de los recursos (= CHECK del SQL 237)
+/* Tallas de polera del monitor: solo S · M · L · XL · XXL (pedido del usuario 18-12-2026; = TALLAS de app-bosques/app.html). La base (CHECK del SQL 237)
+ * acepta también XS / 3XL / 4XL: si un monitor ya tiene una de esas, se sigue mostrando (extras) para no perderla al editar. */
+const MB_TALLAS = ['S', 'M', 'L', 'XL', 'XXL'];
+const mbcTallas_ = (extras) => MB_TALLAS.concat([...new Set((extras || []).filter(x => x && !MB_TALLAS.includes(x)))]);
 /** Guarda datos, talla, bosques y recurso del área (si viene id_area). Devuelve un aviso si a la base le falta algo: SQL 237 (talla) o 239 (recurso). */
 async function mbcGuardar_(p) {
   const { data, error } = await supabaseClient.rpc('br_monitor_guardar', { p });
@@ -420,7 +423,7 @@ function mbcRender_(c) {
     (!q || normalizarBusqueda_([m.nombre, m.usuario, m.rut, m.telefono, m.codigo, m.area, m.sector, m.empresa].concat((m.bosques || []).flatMap(id => { const b = mbcBosque_(id); return [b.nombre, b.area, b.comuna]; })).join(' ')).includes(q)));
   const conMon = new Set(S.filas.filter(m => m.activo).flatMap(m => m.bosques || []));
   const act = S.filas.filter(m => m.activo), sinTalla = act.filter(m => !m.talla_polera).length, sinRec = act.filter(m => !m.recurso_id).length, sinEmp = act.filter(m => m.recurso_id && !m.empresa).length;
-  const porTalla = mbcTallas_().map(t => [t, act.filter(m => m.talla_polera === t).length]).filter(x => x[1]).map(x => x[0] + ': ' + x[1]).join(' · ');
+  const porTalla = mbcTallas_(act.map(m => m.talla_polera)).map(t => [t, act.filter(m => m.talla_polera === t).length]).filter(x => x[1]).map(x => x[0] + ': ' + x[1]).join(' · ');
   const filas = vis.map(m => '<tr><td><b>' + escapeHtml_(m.nombre) + '</b><small style="display:block;color:var(--text-tertiary);">' + escapeHtml_([m.rut, m.telefono].filter(Boolean).join(' · ')) + '</small></td>' +   // xss-ok: los datos del monitor van con escapeHtml_
     '<td style="white-space:nowrap;"><code>' + escapeHtml_(urU_(m.usuario)) + '</code></td>' +
     '<td>' + (m.recurso_id ? '<b>' + escapeHtml_(m.codigo) + '</b><small style="display:block;color:var(--text-secondary);">' + escapeHtml_([m.area, m.sector].filter(Boolean).join(' · ')) + '</small><small style="display:block;color:' + (m.empresa ? 'var(--text-tertiary)' : '#D97706') + ';">' + escapeHtml_(m.empresa || 'Sin empresa') + '</small>' : '<button class="popup-btn" data-mbc-editar="' + escapeHtml_(m.id) + '" title="Agregarlo a los recursos del área">⚠️ Elegir área y sector</button>') + '</td>' +
@@ -537,7 +540,7 @@ function mbcModal_(c, m, soloBosques, sol) {
     (sol && sol.ya_cuenta ? '<div class="gr-aviso">⚠️ Este RUT ya tiene la cuenta <b>' + escapeHtml_(urU_(sol.ya_cuenta)) + '</b>. Si olvidó su clave, rechaza la solicitud y asígnale una con 🔑 Clave.</div>' : '') + '<div' + (soloBosques ? ' hidden' : '') + '>' +
     '<div class="mbc-3col">' + campo('mbc-n', 'Nombre', partes[0], 'Juan') + campo('mbc-ap', 'Apellido paterno', partes[1], 'Pérez') + campo('mbc-am', 'Apellido materno', partes[2], 'Soto') + '</div>' +   // xss-ok: campo() escapa todo
     '<div style="display:grid;grid-template-columns:1fr 1.15fr .9fr;gap:10px;align-items:end;">' + campo('mbc-r', 'RUT', o && o.rut, 'Opcional') + campo('mbc-t', 'Teléfono', o && o.telefono, 'Opcional') +   // xss-ok: campo() escapa todo
-      '<div class="form-group"><label>👕 Talla polera</label><select id="mbc-tp"><option value="">— Elegir —</option>' + mbcTallas_().map(t => '<option value="' + escapeHtml_(t) + '"' + (o && o.talla_polera === t ? ' selected' : '') + '>' + escapeHtml_(t) + '</option>').join('') + '</select></div></div>' +   // xss-ok: t es una talla fija de GRP_TALLAS, con escapeHtml_
+      '<div class="form-group"><label>👕 Talla polera</label><select id="mbc-tp"><option value="">— Elegir —</option>' + mbcTallas_([o && o.talla_polera]).map(t => '<option value="' + escapeHtml_(t) + '"' + (o && o.talla_polera === t ? ' selected' : '') + '>' + escapeHtml_(t) + '</option>').join('') + '</select></div></div>' +   // xss-ok: t es una talla de MB_TALLAS o la guardada, con escapeHtml_
     '<div class="' + (o ? '' : 'br-2col') + '">' + campo('mbc-u', 'Usuario', o && urU_(o.usuario), 'JPEREZ', m ? 'Si lo cambias, el monitor debe ingresar con el nuevo. La clave no cambia.' : sol ? 'Puedes cambiarlo: el monitor ve el definitivo en su celular. La clave es la que él eligió.' : 'Se propone con el nombre. Puede escribirlo en mayúsculas o minúsculas.') +   // xss-ok: campo() escapa todo
       (o ? '' : campo('mbc-k', 'Clave', '', 'Vacía = se crea una fácil de dictar', 'Mínimo 6 caracteres si la escribes.')) + '</div>' +
     '</div><div class="form-group"><label>Bosques donde trabaja <span id="mbc-nb" class="br-id"></span></label><input id="mbc-bq" autocomplete="off" placeholder="Buscar bosque, comuna o área…"><div class="mb-lista" id="mbc-lb"></div></div>' +
