@@ -6,6 +6,15 @@
  * Se pueden volver a ver con «🆕 Novedades» (botón del encabezado de Ayuda, abrirNovedades_(true)). */
 const NOVEDADES = [
   {
+    id: '2026-12-17-claves-radiales-nuevas', fecha: '17-12-2026', titulo: 'Los recursos de Relacionamiento tienen ID y clave radial nuevos',
+    items: [
+      { ico: '📻', t: 'Claves nuevas en todo el sistema', perfiles: ['admin', 'subgerente', 'grt', 'jefe', 'grd', 'visor'],
+        d: 'Ejemplo: <b>AV7.5</b> (VCAM-0705) ahora es <b>AV 5.5</b> (VCAM-CAS-0505). Se ven así en el mapa, Turnos, Gestión de Recursos, Tablero, Bitácora, GPS y las apps. Los turnos, las rutas, las personas y lo registrado siguen con cada recurso.' },
+      { ico: '📄', t: 'Planillas Excel anteriores', perfiles: ['admin', 'subgerente', 'grt', 'jefe'],
+        d: 'En Gestión de Recursos, una planilla con el <b>ID anterior</b> se cruza sola con el recurso correcto, pero su clave radial antigua no se aplica. Descarga una planilla nueva para trabajar con las claves vigentes.' }
+    ]
+  },
+  {
     id: '2026-12-17-monitores-qr', fecha: '17-12-2026', titulo: 'Los monitores de bosque crean su propia cuenta con un código QR',
     items: [
       { ico: '🔳', t: 'Administración › Usuarios › Monitores de bosque › QR de registro', perfiles: ['admin'],
